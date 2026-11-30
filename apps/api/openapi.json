@@ -16105,6 +16105,418 @@
         "tags": ["investments"]
       }
     },
+    "/api/v1/investments/{investmentId}/position": {
+      "get": {
+        "operationId": "InvestmentPositionController_position",
+        "parameters": [
+          {
+            "name": "investmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Derived position of a manual investment. Cost, value and income are separate amounts; nothing is fetched from a market.",
+                  "properties": {
+                    "contributions": {
+                      "description": "Sum of active aportes.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "cost": {
+                      "description": "Weighted average cost, computed exactly and rounded once (HALF_UP).",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "currentValue": {
+                      "description": "The declared current value, or null if none was reported.",
+                      "nullable": true,
+                      "properties": {
+                        "amount": {
+                          "description": "Declared value in the investment currency.",
+                          "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                          "type": "string"
+                        },
+                        "referenceDate": {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "version": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "amount",
+                        "referenceDate",
+                        "updatedAt",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "currentValueVersion": {
+                      "description": "0 while no value was reported; send it as expectedVersion.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "daysInvested": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "effectiveValue": {
+                      "description": "Declared value plus the aportes, reinvested income and minus the resgates dated after its reference date.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "fees": {
+                      "description": "Fees paid.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "incomePaidOut": {
+                      "description": "Income that entered an account.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "incomeReceived": {
+                      "description": "Rendimentos, dividendos e juros.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "incomeReinvested": {
+                      "description": "Income kept inside the investment.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "investmentId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "nominalResult": {
+                      "description": "Effective value + resgates + income paid out − aportes − fees − taxes.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "quantity": {
+                      "description": "Quantity in custody; null for types tracked by value.",
+                      "nullable": true,
+                      "pattern": "^\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "redemptions": {
+                      "description": "Sum of active resgates.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "returnPercent": {
+                      "description": "Nominal result over aportes, in percent with 4 places (HALF_UP); null without aportes.",
+                      "nullable": true,
+                      "pattern": "^-?\\d+\\.\\d{4}$",
+                      "type": "string"
+                    },
+                    "taxes": {
+                      "description": "Taxes paid.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "valueSource": {
+                      "enum": ["reported", "flows-only"],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "contributions",
+                    "cost",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "currentValue",
+                    "currentValueVersion",
+                    "daysInvested",
+                    "effectiveValue",
+                    "fees",
+                    "incomePaidOut",
+                    "incomeReceived",
+                    "incomeReinvested",
+                    "investmentId",
+                    "nominalResult",
+                    "quantity",
+                    "redemptions",
+                    "returnPercent",
+                    "taxes",
+                    "valueSource"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned investment not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read the quantity, cost, effective value, income and return of an owned investment",
+        "tags": ["investments"]
+      }
+    },
+    "/api/v1/investments/{investmentId}/current-value": {
+      "put": {
+        "operationId": "InvestmentPositionController_report",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "investmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "description": "Non-negative value in the investment currency.",
+                    "pattern": "^\\d+(?:\\.\\d+)?$",
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "description": "0 when no value was reported yet",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "referenceDate": {
+                    "description": "Civil date the value refers to; not before the start date nor after today.",
+                    "format": "date",
+                    "type": "string"
+                  }
+                },
+                "required": ["amount", "expectedVersion", "referenceDate"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Derived position of a manual investment. Cost, value and income are separate amounts; nothing is fetched from a market.",
+                  "properties": {
+                    "contributions": {
+                      "description": "Sum of active aportes.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "cost": {
+                      "description": "Weighted average cost, computed exactly and rounded once (HALF_UP).",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "currentValue": {
+                      "description": "The declared current value, or null if none was reported.",
+                      "nullable": true,
+                      "properties": {
+                        "amount": {
+                          "description": "Declared value in the investment currency.",
+                          "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                          "type": "string"
+                        },
+                        "referenceDate": {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "version": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "amount",
+                        "referenceDate",
+                        "updatedAt",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "currentValueVersion": {
+                      "description": "0 while no value was reported; send it as expectedVersion.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "daysInvested": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "effectiveValue": {
+                      "description": "Declared value plus the aportes, reinvested income and minus the resgates dated after its reference date.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "fees": {
+                      "description": "Fees paid.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "incomePaidOut": {
+                      "description": "Income that entered an account.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "incomeReceived": {
+                      "description": "Rendimentos, dividendos e juros.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "incomeReinvested": {
+                      "description": "Income kept inside the investment.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "investmentId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "nominalResult": {
+                      "description": "Effective value + resgates + income paid out − aportes − fees − taxes.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "quantity": {
+                      "description": "Quantity in custody; null for types tracked by value.",
+                      "nullable": true,
+                      "pattern": "^\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "redemptions": {
+                      "description": "Sum of active resgates.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "returnPercent": {
+                      "description": "Nominal result over aportes, in percent with 4 places (HALF_UP); null without aportes.",
+                      "nullable": true,
+                      "pattern": "^-?\\d+\\.\\d{4}$",
+                      "type": "string"
+                    },
+                    "taxes": {
+                      "description": "Taxes paid.",
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "valueSource": {
+                      "enum": ["reported", "flows-only"],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "contributions",
+                    "cost",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "currentValue",
+                    "currentValueVersion",
+                    "daysInvested",
+                    "effectiveValue",
+                    "fees",
+                    "incomePaidOut",
+                    "incomeReceived",
+                    "incomeReinvested",
+                    "investmentId",
+                    "nominalResult",
+                    "quantity",
+                    "redemptions",
+                    "returnPercent",
+                    "taxes",
+                    "valueSource"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid value or idempotency key"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned investment not found"
+          },
+          "409": {
+            "description": "Value changed by another request, or idempotency key reused with a different payload"
+          },
+          "422": {
+            "description": "Investment not active, date out of range or the value is unchanged"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Declare the current value of an investment on a reference date; no account moves",
+        "tags": ["investments"]
+      }
+    },
     "/api/v1/manual-exchange-quotes": {
       "post": {
         "operationId": "ManualExchangeQuoteController_create",
@@ -19957,7 +20369,8 @@
                 "goal-contribution",
                 "budget",
                 "investment",
-                "investment-event"
+                "investment-event",
+                "investment-current-value"
               ],
               "type": "string"
             }
@@ -20027,7 +20440,8 @@
                           "goal-contribution",
                           "budget",
                           "investment",
-                          "investment-event"
+                          "investment-event",
+                          "investment-current-value"
                         ]
                       },
                       "resourceId": {

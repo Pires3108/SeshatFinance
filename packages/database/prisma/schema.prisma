@@ -399,6 +399,7 @@ enum FinancialAuditResourceType {
   budget
   investment
   investment_event      @map("investment-event")
+  investment_current_value @map("investment-current-value")
 
   @@map("financial_audit_resource_type")
 }
@@ -916,6 +917,7 @@ model Investment {
   updatedAt              DateTime  @map("updated_at") @db.Timestamptz(6)
   version                Int
   events                 InvestmentEvent[]
+  currentValue           InvestmentCurrentValue?
 
   @@unique([id, ownerId])
   @@index([ownerId, createdAt])
@@ -949,4 +951,23 @@ model InvestmentEvent {
   @@unique([transactionId, ownerId])
   @@index([ownerId, investmentId, occurredOn])
   @@map("investment_events")
+}
+
+/// US-056 / ADR-044 (RN-074): the declared current value of an investment,
+/// one versioned row per investment. Nothing here moves an account.
+model InvestmentCurrentValue {
+  investmentId           String     @id @map("investment_id") @db.Uuid
+  ownerId                String     @map("owner_id") @db.Uuid
+  amountMinorUnits       Decimal    @map("amount_minor_units") @db.Decimal(1000, 0)
+  currencyCode           String     @map("currency_code") @db.Char(3)
+  currencyMinorUnitScale Int        @map("currency_minor_unit_scale") @db.SmallInt
+  referenceDate          DateTime   @map("reference_date") @db.Date
+  createdAt              DateTime   @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime   @map("updated_at") @db.Timestamptz(6)
+  version                Int
+  investment             Investment @relation(fields: [investmentId, ownerId], references: [id, ownerId], onDelete: Restrict, onUpdate: Cascade, map: "investment_current_values_investment_fkey")
+
+  @@unique([investmentId, ownerId])
+  @@index([ownerId])
+  @@map("investment_current_values")
 }

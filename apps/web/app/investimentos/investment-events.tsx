@@ -95,7 +95,8 @@ const rejectionMessages: Readonly<Record<number, string>> = {
  */
 export function InvestmentEvents({
   investment,
-}: Readonly<{ investment: Investment }>): ReactNode {
+  onChanged,
+}: Readonly<{ investment: Investment; onChanged?: () => void }>): ReactNode {
   const [events, setEvents] = useState<readonly EventView[] | null>(null);
   const [accounts, setAccounts] = useState<readonly AccountWithBalance[]>([]);
   const [kind, setKind] = useState<EventKind>('contribution');
@@ -202,6 +203,7 @@ export function InvestmentEvents({
       setQuantity('');
       setUnitPrice('');
       setNote('');
+      onChanged?.();
       await load();
     } catch {
       setError('Não foi possível registrar o evento.');
@@ -232,6 +234,7 @@ export function InvestmentEvents({
             : 'Não foi possível alterar o evento. Atualize a página e tente novamente.',
         );
       } else {
+        onChanged?.();
         setStatus(
           action === 'trash'
             ? `${eventKindLabels[item.kind]} movido para a lixeira`

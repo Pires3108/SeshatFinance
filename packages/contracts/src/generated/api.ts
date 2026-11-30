@@ -1142,6 +1142,40 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/investments/{investmentId}/position": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Read the quantity, cost, effective value, income and return of an owned investment */
+        readonly get: operations["InvestmentPositionController_position"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/investments/{investmentId}/current-value": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        /** Declare the current value of an investment on a reference date; no account moves */
+        readonly put: operations["InvestmentPositionController_report"];
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/manual-exchange-quotes": {
         readonly parameters: {
             readonly query?: never;
@@ -8539,6 +8573,202 @@ export interface operations {
             };
         };
     };
+    readonly InvestmentPositionController_position: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly investmentId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @description Sum of active aportes. */
+                        readonly contributions: string;
+                        /** @description Weighted average cost, computed exactly and rounded once (HALF_UP). */
+                        readonly cost: string;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        /** @description The declared current value, or null if none was reported. */
+                        readonly currentValue: {
+                            /** @description Declared value in the investment currency. */
+                            readonly amount: string;
+                            /** Format: date */
+                            readonly referenceDate: string;
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            readonly version: number;
+                        } | null;
+                        /** @description 0 while no value was reported; send it as expectedVersion. */
+                        readonly currentValueVersion: number;
+                        readonly daysInvested: number;
+                        /** @description Declared value plus the aportes, reinvested income and minus the resgates dated after its reference date. */
+                        readonly effectiveValue: string;
+                        /** @description Fees paid. */
+                        readonly fees: string;
+                        /** @description Income that entered an account. */
+                        readonly incomePaidOut: string;
+                        /** @description Rendimentos, dividendos e juros. */
+                        readonly incomeReceived: string;
+                        /** @description Income kept inside the investment. */
+                        readonly incomeReinvested: string;
+                        /** Format: uuid */
+                        readonly investmentId: string;
+                        /** @description Effective value + resgates + income paid out − aportes − fees − taxes. */
+                        readonly nominalResult: string;
+                        /** @description Quantity in custody; null for types tracked by value. */
+                        readonly quantity: string | null;
+                        /** @description Sum of active resgates. */
+                        readonly redemptions: string;
+                        /** @description Nominal result over aportes, in percent with 4 places (HALF_UP); null without aportes. */
+                        readonly returnPercent: string | null;
+                        /** @description Taxes paid. */
+                        readonly taxes: string;
+                        /** @enum {string} */
+                        readonly valueSource: "reported" | "flows-only";
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned investment not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly InvestmentPositionController_report: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409. */
+                readonly "Idempotency-Key": string;
+            };
+            readonly path: {
+                readonly investmentId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** @description Non-negative value in the investment currency. */
+                    readonly amount: string;
+                    /** @description 0 when no value was reported yet */
+                    readonly expectedVersion: number;
+                    /**
+                     * Format: date
+                     * @description Civil date the value refers to; not before the start date nor after today.
+                     */
+                    readonly referenceDate: string;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @description Sum of active aportes. */
+                        readonly contributions: string;
+                        /** @description Weighted average cost, computed exactly and rounded once (HALF_UP). */
+                        readonly cost: string;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        /** @description The declared current value, or null if none was reported. */
+                        readonly currentValue: {
+                            /** @description Declared value in the investment currency. */
+                            readonly amount: string;
+                            /** Format: date */
+                            readonly referenceDate: string;
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            readonly version: number;
+                        } | null;
+                        /** @description 0 while no value was reported; send it as expectedVersion. */
+                        readonly currentValueVersion: number;
+                        readonly daysInvested: number;
+                        /** @description Declared value plus the aportes, reinvested income and minus the resgates dated after its reference date. */
+                        readonly effectiveValue: string;
+                        /** @description Fees paid. */
+                        readonly fees: string;
+                        /** @description Income that entered an account. */
+                        readonly incomePaidOut: string;
+                        /** @description Rendimentos, dividendos e juros. */
+                        readonly incomeReceived: string;
+                        /** @description Income kept inside the investment. */
+                        readonly incomeReinvested: string;
+                        /** Format: uuid */
+                        readonly investmentId: string;
+                        /** @description Effective value + resgates + income paid out − aportes − fees − taxes. */
+                        readonly nominalResult: string;
+                        /** @description Quantity in custody; null for types tracked by value. */
+                        readonly quantity: string | null;
+                        /** @description Sum of active resgates. */
+                        readonly redemptions: string;
+                        /** @description Nominal result over aportes, in percent with 4 places (HALF_UP); null without aportes. */
+                        readonly returnPercent: string | null;
+                        /** @description Taxes paid. */
+                        readonly taxes: string;
+                        /** @enum {string} */
+                        readonly valueSource: "reported" | "flows-only";
+                    };
+                };
+            };
+            /** @description Invalid value or idempotency key */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned investment not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Value changed by another request, or idempotency key reused with a different payload */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Investment not active, date out of range or the value is unchanged */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     readonly ManualExchangeQuoteController_list: {
         readonly parameters: {
             readonly query?: never;
@@ -10491,7 +10721,7 @@ export interface operations {
         readonly parameters: {
             readonly query?: {
                 readonly resourceId?: unknown;
-                readonly resourceType?: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event";
+                readonly resourceType?: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value";
                 readonly limit?: number;
                 readonly afterSequence?: string;
             };
@@ -10516,7 +10746,7 @@ export interface operations {
                         readonly actorId: string;
                         readonly action: string;
                         /** @enum {string} */
-                        readonly resourceType: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event";
+                        readonly resourceType: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value";
                         /** Format: uuid */
                         readonly resourceId: string;
                         /** @enum {string} */

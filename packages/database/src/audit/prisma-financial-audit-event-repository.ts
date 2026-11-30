@@ -168,6 +168,8 @@ function toPersistedResourceType(
       return 'goal_contribution';
     case 'investment-event':
       return 'investment_event';
+    case 'investment-current-value':
+      return 'investment_current_value';
     default:
       return resourceType;
   }
@@ -197,6 +199,8 @@ function fromPersistedResourceType(
       return 'goal-contribution';
     case 'investment_event':
       return 'investment-event';
+    case 'investment_current_value':
+      return 'investment-current-value';
     default:
       return resourceType;
   }

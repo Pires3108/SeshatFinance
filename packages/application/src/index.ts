@@ -132,6 +132,22 @@ export {
   type RecordInvestmentEventCommand,
 } from './investments/record-investment-event.js';
 export {
+  InvestmentCalendar,
+  InvestmentCurrentValueVersionConflictError,
+  InvestmentUnavailableForValueError,
+  parseCurrentValueResponse,
+  REPORT_INVESTMENT_CURRENT_VALUE_OPERATION,
+  ReportInvestmentCurrentValueUseCase,
+  serializeCurrentValueResponse,
+  type InvestmentCurrentValueRepository,
+  type InvestmentCurrentValueWrite,
+  type ReportInvestmentCurrentValueCommand,
+} from './investments/report-investment-current-value.js';
+export {
+  ReadInvestmentPositionUseCase,
+  type InvestmentPositionView,
+} from './investments/read-investment-position.js';
+export {
   CategoryVersionConflictError,
   CategoryLinkedError,
   CreateCategoryUseCase,

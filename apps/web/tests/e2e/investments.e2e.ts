@@ -222,7 +222,7 @@ test('an aporte with an account lowers the balance once, is undone by the trash 
     .filter({
       has: page.getByRole('heading', { name: 'Petrobras PN (PETR4)' }),
     });
-  await card.getByRole('button', { name: 'Movimentações' }).click();
+  await card.getByRole('button', { name: 'Posição e movimentações' }).click();
   const panel = page.getByRole('region', {
     name: 'Movimentações de Petrobras PN',
   });
@@ -263,4 +263,92 @@ test('an aporte with an account lowers the balance once, is undone by the trash 
   await events.getByRole('button', { name: 'Restaurar aporte' }).click();
   await expect(events).not.toContainText('Na lixeira');
   expect(await balance()).toMatchObject({ amount: '3500.00' });
+});
+
+test('the declared current value drives the position and an aporte alone does not create a result (US-056)', async ({
+  page,
+  context,
+  request,
+}) => {
+  const headers = { Cookie: cookie };
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  const registered = await request.post(`${apiUrl}/api/v1/investments`, {
+    headers: { ...headers, 'Idempotency-Key': randomUUID() },
+    data: {
+      code: 'VALE3',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      institution: 'Corretora Exemplo',
+      liquidity: { days: 2, kind: 'd-plus' },
+      name: 'Vale ON',
+      startDate: '2026-01-02',
+      type: 'stock',
+    },
+  });
+  expect(registered.status()).toBe(201);
+  const investment = (await registered.json()) as { id: string };
+  const aporte = await request.post(
+    `${apiUrl}/api/v1/investments/${investment.id}/events`,
+    {
+      headers: { ...headers, 'Idempotency-Key': randomUUID() },
+      data: {
+        accountId: null,
+        amount: '1000.00',
+        kind: 'contribution',
+        occurredAt: '2026-03-10T15:00:00.000Z',
+        quantity: '10',
+        timeZone: 'America/Sao_Paulo',
+      },
+    },
+  );
+  expect(aporte.status()).toBe(201);
+
+  await page.goto('/investimentos');
+  const card = page
+    .getByRole('list', { name: 'Investimentos' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: 'Vale ON (VALE3)' }) });
+  await card.getByRole('button', { name: 'Posição e movimentações' }).click();
+  const position = page.getByRole('region', { name: 'Posição de Vale ON' });
+  const indicators = position.getByRole('definition');
+  await expect(position).toContainText('valor atual não informado');
+  await expect(indicators.nth(0)).toHaveText('10');
+  await expect(indicators.nth(1)).toHaveText('BRL 1000,00');
+
+  await position.getByLabel('Valor atual (BRL)').fill('1200,00');
+  await position.getByLabel('Data de referência').fill('2026-03-31');
+  await position.getByRole('button', { name: 'Informar valor atual' }).click();
+  await expect(position.getByRole('status')).toContainText(
+    'Valor atual de Vale ON informado',
+  );
+  await expect(position).toContainText('informado em 31/03/2026');
+  await expect(indicators.nth(2)).toContainText('BRL 1200,00');
+  await expect(indicators.nth(5)).toHaveText('BRL 200,00');
+  await expect(indicators.nth(6)).toHaveText('20,0000%');
+
+  // Cenário: um aporte posterior soma ao valor, sem criar resultado (INV-027).
+  const events = page.getByRole('region', {
+    name: 'Movimentações de Vale ON',
+  });
+  await events.getByLabel('Tipo de evento').selectOption('contribution');
+  await events.getByLabel('Valor (BRL)').fill('500');
+  await events.getByLabel('Quantidade').fill('5');
+  await events.getByLabel('Data').fill('2026-04-10T12:00');
+  await events.getByRole('button', { name: 'Registrar evento' }).click();
+  await expect(events.getByRole('status')).toContainText(
+    'Aporte registrado em Vale ON',
+  );
+  await expect(indicators.nth(0)).toHaveText('15');
+  await expect(indicators.nth(2)).toContainText('BRL 1700,00');
+  await expect(indicators.nth(5)).toHaveText('BRL 200,00');
 });

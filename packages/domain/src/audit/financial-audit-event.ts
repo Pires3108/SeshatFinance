@@ -32,6 +32,7 @@ export const financialAuditResourceTypes = [
   'budget',
   'investment',
   'investment-event',
+  'investment-current-value',
 ] as const;
 
 export type FinancialAuditResourceType =
