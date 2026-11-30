@@ -1176,6 +1176,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/net-worth": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Consolidated net worth in BRL: account balances plus invested values, with manual quotes */
+        readonly get: operations["NetWorthController_read"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/manual-exchange-quotes": {
         readonly parameters: {
             readonly query?: never;
@@ -8762,6 +8779,92 @@ export interface operations {
             };
             /** @description Investment not active, date out of range or the value is unchanged */
             readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly NetWorthController_read: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        readonly accounts: readonly {
+                            /** @description Original amount, never changed. */
+                            readonly amount: string;
+                            /** @description Amount in BRL; null when no quote is in force. */
+                            readonly convertedAmount: string | null;
+                            /** @enum {string} */
+                            readonly conversionStatus: "same-currency" | "available" | "unavailable";
+                            readonly currencyCode: string;
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @description Manual quote used for the conversion; null in BRL or without a quote. */
+                            readonly quote: {
+                                /** Format: date-time */
+                                readonly effectiveAt: string;
+                                /** Format: uuid */
+                                readonly id: string;
+                                readonly inverted: boolean;
+                                readonly rate: string;
+                                readonly source: string;
+                            } | null;
+                        }[];
+                        /** @description Book balances of active and archived accounts, in BRL. */
+                        readonly accountsTotal: string;
+                        /** Format: date-time */
+                        readonly at: string;
+                        /** @enum {string} */
+                        readonly currencyCode: "BRL";
+                        /** @description Effective values of active and archived investments, in BRL. */
+                        readonly investedTotal: string;
+                        readonly investments: readonly {
+                            /** @description Original amount, never changed. */
+                            readonly amount: string;
+                            /** @description Amount in BRL; null when no quote is in force. */
+                            readonly convertedAmount: string | null;
+                            /** @enum {string} */
+                            readonly conversionStatus: "same-currency" | "available" | "unavailable";
+                            readonly currencyCode: string;
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @description Manual quote used for the conversion; null in BRL or without a quote. */
+                            readonly quote: {
+                                /** Format: date-time */
+                                readonly effectiveAt: string;
+                                /** Format: uuid */
+                                readonly id: string;
+                                readonly inverted: boolean;
+                                readonly rate: string;
+                                readonly source: string;
+                            } | null;
+                            /** @enum {string} */
+                            readonly lifecycle: "active" | "archived";
+                            readonly name: string;
+                            /** @enum {string} */
+                            readonly valueSource: "reported" | "flows-only";
+                        }[];
+                        /** @description Net worth: accounts total plus invested total. */
+                        readonly total: string;
+                        /** @description Items left out of the totals because no quote is in force (never counted as zero). */
+                        readonly unconvertedCount: number;
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

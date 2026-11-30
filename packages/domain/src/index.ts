@@ -193,6 +193,18 @@ export {
   type InvestmentValueSource,
 } from './investments/investment-position.js';
 export {
+  consolidateNetWorth,
+  convertedAmount,
+  NET_WORTH_CURRENCY,
+  type NetWorth,
+  type NetWorthItem,
+} from './investments/net-worth.js';
+export {
+  convertForPresentation,
+  InvalidPresentationQuoteError,
+  type PresentationConversion,
+} from './money/presentation-conversion.js';
+export {
   FamilyGroup,
   FamilyGroupMembership,
   InvalidFamilyGroupError,

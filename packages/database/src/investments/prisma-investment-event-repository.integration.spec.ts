@@ -5,6 +5,9 @@ import {
   ChangeInvestmentEventLifecycleUseCase,
   ChangeInvestmentLifecycleUseCase,
   CreateInvestmentUseCase,
+  GetNetWorthUseCase,
+  GetOwnedAccountBalanceUseCase,
+  GetOwnedBalanceSummaryUseCase,
   InvestmentCalendar,
   InvestmentCurrentValueVersionConflictError,
   InvestmentUnavailableForValueError,
@@ -471,5 +474,54 @@ describe('investment events and position in PostgreSQL (US-055, US-056, RN-073, 
           '2026-03-31', ${now}, ${now}, 1)
       `,
     ).rejects.toThrow(/investment_current_values_amount_check/u);
+  });
+  it('keeps net worth unchanged by an aporte with account and moves it with the reported value (US-057, INV-027)', async () => {
+    const accounts = new PrismaAccountRepository(prisma());
+    const netWorth = new GetNetWorthUseCase(
+      new GetOwnedBalanceSummaryUseCase(
+        accounts,
+        new GetOwnedAccountBalanceUseCase(
+          accounts,
+          new PrismaTransactionRepository(prisma()),
+        ),
+      ),
+      new PrismaInvestmentRepository(prisma()),
+      new PrismaInvestmentEventRepository(prisma()),
+      new PrismaInvestmentCurrentValueRepository(prisma()),
+      { execute: () => Promise.resolve([]) },
+      new InvestmentCalendar({ findById: () => Promise.resolve(null) }, clock),
+      clock,
+    );
+    const total = async (): Promise<string> =>
+      (await netWorth.execute(ownerId)).netWorth.total.toDecimal();
+    const before = await total();
+    const unquotedBefore = (await netWorth.execute(ownerId)).netWorth
+      .unconvertedCount;
+
+    const investmentId = await createStock();
+    await useCases().record.execute(command(investmentId));
+    expect(await total()).toBe(before);
+
+    const current = await positionUseCases().read.execute({
+      actorId: ownerId,
+      investmentId,
+    });
+    await positionUseCases().report.execute({
+      actorId: ownerId,
+      amount: current.position.effectiveValue
+        .add(Money.fromDecimal('250.00', brl))
+        .toDecimal(),
+      expectedVersion: 0,
+      idempotencyKey: randomUUID(),
+      investmentId,
+      referenceDate: '2026-11-27',
+    });
+    const after = await netWorth.execute(ownerId);
+    expect(
+      after.netWorth.total.subtract(Money.fromDecimal(before, brl)).toDecimal(),
+    ).toBe('250.00');
+    // The USD account has no quote: it stays apart, never as zero.
+    expect(after.netWorth.unconvertedCount).toBe(unquotedBefore);
+    expect(unquotedBefore).toBeGreaterThanOrEqual(1);
   });
 });

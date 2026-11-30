@@ -14,6 +14,7 @@ import type { paths } from '@seshat/contracts';
 
 import { InvestmentEvents } from './investment-events';
 import { InvestmentPosition } from './investment-position';
+import { NetWorthSummary } from './net-worth-summary';
 
 type InvestmentView =
   paths['/api/v1/investments']['get']['responses'][200]['content']['application/json'][number];
@@ -164,6 +165,7 @@ export function InvestmentManager(): ReactNode {
       }
       setInvestments(data);
       setState('ready');
+      setPositionRevision((current) => current + 1);
     } catch {
       setState('unavailable');
     }
@@ -345,6 +347,7 @@ export function InvestmentManager(): ReactNode {
             </button>
           )}
         </div>
+        {state === 'ready' && <NetWorthSummary revision={positionRevision} />}
         {message !== null && (
           <p
             className={message.kind === 'error' ? 'form-message error' : ''}

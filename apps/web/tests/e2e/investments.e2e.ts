@@ -352,3 +352,97 @@ test('the declared current value drives the position and an aporte alone does no
   await expect(indicators.nth(2)).toContainText('BRL 1700,00');
   await expect(indicators.nth(5)).toHaveText('BRL 200,00');
 });
+
+test('net worth counts an aporte with account once and lists unquoted items apart (US-057)', async ({
+  page,
+  context,
+  request,
+}) => {
+  const headers = { Cookie: cookie };
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  const netWorth = async (): Promise<{
+    total: string;
+    unconvertedCount: number;
+  }> =>
+    (
+      await request.get(`${apiUrl}/api/v1/net-worth`, { headers })
+    ).json() as Promise<{ total: string; unconvertedCount: number }>;
+  const before = await netWorth();
+
+  const created = await request.post(`${apiUrl}/api/v1/accounts`, {
+    headers,
+    data: {
+      name: 'Conta em euro',
+      typeKey: 'checking-account',
+      initialBalance: '200.00',
+      currencyCode: 'EUR',
+      currencyMinorUnitScale: 2,
+      color: null,
+      description: null,
+      icon: null,
+      institution: null,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const afterEuro = await netWorth();
+  expect(afterEuro.total).toBe(before.total);
+  expect(afterEuro.unconvertedCount).toBe(before.unconvertedCount + 1);
+
+  const accounts = (await (
+    await request.get(`${apiUrl}/api/v1/accounts?lifecycle=active`, { headers })
+  ).json()) as { account: { id: string; currencyCode: string } }[];
+  const brlAccount = accounts.find(
+    ({ account }) => account.currencyCode === 'BRL',
+  );
+  expect(brlAccount).toBeDefined();
+  const registered = await request.post(`${apiUrl}/api/v1/investments`, {
+    headers: { ...headers, 'Idempotency-Key': randomUUID() },
+    data: {
+      code: null,
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      institution: 'Banco Exemplo',
+      liquidity: { kind: 'daily' },
+      name: 'CDB Liquidez',
+      startDate: '2026-01-02',
+      type: 'cdb',
+    },
+  });
+  expect(registered.status()).toBe(201);
+  const investment = (await registered.json()) as { id: string };
+  const aporte = await request.post(
+    `${apiUrl}/api/v1/investments/${investment.id}/events`,
+    {
+      headers: { ...headers, 'Idempotency-Key': randomUUID() },
+      data: {
+        accountId: brlAccount?.account.id ?? null,
+        amount: '400.00',
+        kind: 'contribution',
+        occurredAt: '2026-03-10T15:00:00.000Z',
+        timeZone: 'America/Sao_Paulo',
+      },
+    },
+  );
+  expect(aporte.status()).toBe(201);
+  const afterAporte = await netWorth();
+  expect(afterAporte.total).toBe(before.total);
+
+  await page.goto('/investimentos');
+  const summary = page.getByRole('region', { name: 'Patrimônio consolidado' });
+  await expect(summary.getByRole('definition').nth(2)).toHaveText(
+    `BRL ${afterAporte.total.replace('.', ',')}`,
+  );
+  await expect(
+    summary.getByRole('list', { name: 'Sem conversão' }),
+  ).toContainText('Conta: EUR 200,00 (sem conversão)');
+});

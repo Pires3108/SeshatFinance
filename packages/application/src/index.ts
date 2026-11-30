@@ -148,6 +148,11 @@ export {
   type InvestmentPositionView,
 } from './investments/read-investment-position.js';
 export {
+  GetNetWorthUseCase,
+  type NetWorthInvestment,
+  type NetWorthView,
+} from './investments/consolidate-net-worth.js';
+export {
   CategoryVersionConflictError,
   CategoryLinkedError,
   CreateCategoryUseCase,

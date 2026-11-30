@@ -128,6 +128,7 @@ import {
   InvestmentCalendar,
   ReadInvestmentPositionUseCase,
   ReportInvestmentCurrentValueUseCase,
+  GetNetWorthUseCase,
   type InvestmentCurrentValueRepository,
   CreateInvestmentUseCase,
   GetInvestmentUseCase,
@@ -249,6 +250,7 @@ import { InvestmentTypeController } from './investments/investment-type.controll
 import { InvestmentController } from './investments/investment.controller.js';
 import { InvestmentEventController } from './investments/investment-event.controller.js';
 import { InvestmentPositionController } from './investments/investment-position.controller.js';
+import { NetWorthController } from './investments/net-worth.controller.js';
 import { LazyInvestmentCurrentValueRepository } from './investments/lazy-investment-current-value-repository.js';
 import { LazyInvestmentEventRepository } from './investments/lazy-investment-event-repository.js';
 import { LazyInvestmentRepository } from './investments/lazy-investment-repository.js';
@@ -308,6 +310,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     InvestmentController,
     InvestmentEventController,
     InvestmentPositionController,
+    NetWorthController,
     ManualExchangeQuoteController,
     PasswordRecoveryController,
     SessionController,
@@ -328,6 +331,34 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     LazyInvestmentRepository,
     LazyInvestmentEventRepository,
     LazyInvestmentCurrentValueRepository,
+    {
+      inject: [
+        GetOwnedBalanceSummaryUseCase,
+        LazyInvestmentRepository,
+        LazyInvestmentEventRepository,
+        LazyInvestmentCurrentValueRepository,
+        ListOwnedManualExchangeQuotesUseCase,
+        LazyUserProfileRepository,
+      ],
+      provide: GetNetWorthUseCase,
+      useFactory: (
+        balances: GetOwnedBalanceSummaryUseCase,
+        investments: InvestmentRepository,
+        events: InvestmentEventRepository,
+        values: InvestmentCurrentValueRepository,
+        quotes: ListOwnedManualExchangeQuotesUseCase,
+        profiles: UserProfileRepository,
+      ): GetNetWorthUseCase =>
+        new GetNetWorthUseCase(
+          balances,
+          investments,
+          events,
+          values,
+          quotes,
+          new InvestmentCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+        ),
+    },
     {
       inject: [
         LazyInvestmentRepository,

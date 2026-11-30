@@ -16517,6 +16517,239 @@
         "tags": ["investments"]
       }
     },
+    "/api/v1/net-worth": {
+      "get": {
+        "operationId": "NetWorthController_read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Presentation only: conversions never change stored amounts; items without a quote stay apart.",
+                  "properties": {
+                    "accounts": {
+                      "items": {
+                        "properties": {
+                          "amount": {
+                            "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                            "type": "string",
+                            "description": "Original amount, never changed."
+                          },
+                          "convertedAmount": {
+                            "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                            "type": "string",
+                            "description": "Amount in BRL; null when no quote is in force.",
+                            "nullable": true
+                          },
+                          "conversionStatus": {
+                            "enum": [
+                              "same-currency",
+                              "available",
+                              "unavailable"
+                            ],
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "quote": {
+                            "description": "Manual quote used for the conversion; null in BRL or without a quote.",
+                            "nullable": true,
+                            "properties": {
+                              "effectiveAt": {
+                                "format": "date-time",
+                                "type": "string"
+                              },
+                              "id": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "inverted": {
+                                "type": "boolean"
+                              },
+                              "rate": {
+                                "pattern": "^\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              },
+                              "source": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "effectiveAt",
+                              "id",
+                              "inverted",
+                              "rate",
+                              "source"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "amount",
+                          "convertedAmount",
+                          "conversionStatus",
+                          "currencyCode",
+                          "id",
+                          "quote"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "accountsTotal": {
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string",
+                      "description": "Book balances of active and archived accounts, in BRL."
+                    },
+                    "at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "enum": ["BRL"],
+                      "type": "string"
+                    },
+                    "investedTotal": {
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string",
+                      "description": "Effective values of active and archived investments, in BRL."
+                    },
+                    "investments": {
+                      "items": {
+                        "properties": {
+                          "amount": {
+                            "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                            "type": "string",
+                            "description": "Original amount, never changed."
+                          },
+                          "convertedAmount": {
+                            "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                            "type": "string",
+                            "description": "Amount in BRL; null when no quote is in force.",
+                            "nullable": true
+                          },
+                          "conversionStatus": {
+                            "enum": [
+                              "same-currency",
+                              "available",
+                              "unavailable"
+                            ],
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "quote": {
+                            "description": "Manual quote used for the conversion; null in BRL or without a quote.",
+                            "nullable": true,
+                            "properties": {
+                              "effectiveAt": {
+                                "format": "date-time",
+                                "type": "string"
+                              },
+                              "id": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "inverted": {
+                                "type": "boolean"
+                              },
+                              "rate": {
+                                "pattern": "^\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              },
+                              "source": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "effectiveAt",
+                              "id",
+                              "inverted",
+                              "rate",
+                              "source"
+                            ],
+                            "type": "object"
+                          },
+                          "lifecycle": {
+                            "enum": ["active", "archived"],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "valueSource": {
+                            "enum": ["reported", "flows-only"],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "amount",
+                          "convertedAmount",
+                          "conversionStatus",
+                          "currencyCode",
+                          "id",
+                          "quote",
+                          "lifecycle",
+                          "name",
+                          "valueSource"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "total": {
+                      "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                      "type": "string",
+                      "description": "Net worth: accounts total plus invested total."
+                    },
+                    "unconvertedCount": {
+                      "description": "Items left out of the totals because no quote is in force (never counted as zero).",
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "accounts",
+                    "accountsTotal",
+                    "at",
+                    "currencyCode",
+                    "investedTotal",
+                    "investments",
+                    "total",
+                    "unconvertedCount"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consolidated net worth in BRL: account balances plus invested values, with manual quotes",
+        "tags": ["investments"]
+      }
+    },
     "/api/v1/manual-exchange-quotes": {
       "post": {
         "operationId": "ManualExchangeQuoteController_create",
