@@ -25,3 +25,4 @@ O status de uma decisão não comprova a conclusão da implementação. As evid�
 - [ADR-042 — Parcelamento, juros e empréstimos declarados](0042-parcelamento-juros-e-emprestimos.md)
 - [ADR-043 — Metas, contribuições, reservas e orçamentos](0043-metas-contribuicoes-e-reservas.md)
 - [ADR-044 — Investimentos manuais: posição, eventos e consolidação](0044-investimentos-manuais.md)
+- [ADR-045 — Recorrências, eventos futuros e confirmação declarada](0045-recorrencias-e-eventos-futuros.md)

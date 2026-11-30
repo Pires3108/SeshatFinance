@@ -38,7 +38,7 @@
 - **RN-025:** recorrências nunca geram registros efetivados sem declaração do usuário e jamais executam a ocorrência fora da plataforma.
 - **RN-026:** projeções usam apenas dados cadastrados; não inferem consumo pelo histórico na primeira versão.
 - **RN-027:** conversão de evento projetado é idempotente e não pode gerar duas movimentações.
-- **RN-028:** evento opcional vencido é arquivado após 14 dias; obrigação vencida permanece pendente e notificável.
+- **RN-028:** evento opcional vencido sai da lista ativa 48 horas após o vencimento e tem o arquivo persistido após 14 dias; evento sem data não expira; obrigação vencida permanece pendente e notificável (ADR-045).
 - **RN-029:** cada cenário é cópia independente e não altera dados reais ou outros cenários.
 - **RN-030:** o horizonte máximo apresentado é de 12 meses.
 

@@ -112,7 +112,7 @@ A primeira versão será uma aplicação web responsiva e instalável como PWA, 
 - **RF-058 — Fontes:** usar somente recorrências, parcelas, metas e eventos futuros explicitamente cadastrados, sem inferir hábitos pelo histórico.
 - **RF-059 — Evento futuro:** cadastrar possível receita ou despesa com os mesmos campos essenciais de um registro efetivado.
 - **RF-060 — Confirmação organizacional:** após o usuário declarar que o evento aconteceu fora da plataforma, convertê-lo em registro efetivado por formulário pré-preenchido e editável, sem duplicidade.
-- **RF-061 — Vencimento:** arquivar visualmente eventos opcionais vencidos; manter obrigações vencidas visíveis em vermelho e com notificações até resolução.
+- **RF-061 — Vencimento:** retirar da lista ativa eventos opcionais 48 horas após o vencimento e arquivá-los; manter obrigações vencidas visíveis em vermelho, com rótulo textual, até resolução. As notificações dependem do RII-023 (ADR-045).
 - **RF-062 — Cenários:** criar cenários como cópias independentes da projeção e permitir alternar entre eles sem alterar dados reais.
 - **RF-063 — Gerenciamento:** permitir restaurar, reagendar, descartar e consultar eventos futuros arquivados.
 
