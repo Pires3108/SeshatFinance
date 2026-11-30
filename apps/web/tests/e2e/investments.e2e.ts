@@ -398,13 +398,23 @@ test('net worth counts an aporte with account once and lists unquoted items apar
   expect(afterEuro.total).toBe(before.total);
   expect(afterEuro.unconvertedCount).toBe(before.unconvertedCount + 1);
 
-  const accounts = (await (
-    await request.get(`${apiUrl}/api/v1/accounts?lifecycle=active`, { headers })
-  ).json()) as { account: { id: string; currencyCode: string } }[];
-  const brlAccount = accounts.find(
-    ({ account }) => account.currencyCode === 'BRL',
-  );
-  expect(brlAccount).toBeDefined();
+  const brl = await request.post(`${apiUrl}/api/v1/accounts`, {
+    headers,
+    data: {
+      name: 'Conta para o CDB',
+      typeKey: 'checking-account',
+      initialBalance: '1000.00',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      color: null,
+      description: null,
+      icon: null,
+      institution: null,
+    },
+  });
+  expect(brl.status()).toBe(201);
+  const brlAccount = (await brl.json()) as { id: string };
+  const withBrl = await netWorth();
   const registered = await request.post(`${apiUrl}/api/v1/investments`, {
     headers: { ...headers, 'Idempotency-Key': randomUUID() },
     data: {
@@ -425,7 +435,7 @@ test('net worth counts an aporte with account once and lists unquoted items apar
     {
       headers: { ...headers, 'Idempotency-Key': randomUUID() },
       data: {
-        accountId: brlAccount?.account.id ?? null,
+        accountId: brlAccount.id,
         amount: '400.00',
         kind: 'contribution',
         occurredAt: '2026-03-10T15:00:00.000Z',
@@ -435,7 +445,7 @@ test('net worth counts an aporte with account once and lists unquoted items apar
   );
   expect(aporte.status()).toBe(201);
   const afterAporte = await netWorth();
-  expect(afterAporte.total).toBe(before.total);
+  expect(afterAporte.total).toBe(withBrl.total);
 
   await page.goto('/investimentos');
   const summary = page.getByRole('region', { name: 'Patrimônio consolidado' });
