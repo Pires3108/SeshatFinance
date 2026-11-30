@@ -159,6 +159,21 @@ describe('calculateInvestmentPosition (US-056, RF-054, INV-028)', () => {
     expect(position.returnPercent).toBe('6.3333');
   });
 
+  it('treats flows on the reference date as part of the declared value', () => {
+    const position = calculateInvestmentPosition({
+      currentValue: reported('1000.00', '2026-03-10'),
+      events: [
+        event('contribution', '1000.00', '2026-03-10', { quantity: '10' }),
+        event('yield', '15.00', '2026-03-10', { account: false }),
+      ],
+      investment: investment(),
+      today,
+    });
+    expect(position.effectiveValue.toDecimal()).toBe('1000.00');
+    expect(position.cost.toDecimal()).toBe('1000.00');
+    expect(position.incomeReinvested.toDecimal()).toBe('15.00');
+  });
+
   it('counts income paid to an account in the result, not in the value', () => {
     const position = calculateInvestmentPosition({
       currentValue: reported('1000.00', '2026-03-31'),
