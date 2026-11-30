@@ -16750,6 +16750,3058 @@
         "tags": ["investments"]
       }
     },
+    "/api/v1/recurrences": {
+      "post": {
+        "operationId": "RecurrenceRuleController_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "accountId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "amount": {
+                    "description": "Positive decimal string in the currency (never a number).",
+                    "pattern": "^\\d+(?:\\.\\d+)?$",
+                    "type": "string"
+                  },
+                  "categoryId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "costCenterId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "counterpartyId": {
+                    "description": "Owned active counterparty; exclusive with counterpartyName.",
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "counterpartyName": {
+                    "maxLength": 120,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "currencyCode": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "currencyMinorUnitScale": {
+                    "maximum": 18,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "customUnit": {
+                    "description": "Only for the custom frequency.",
+                    "enum": ["day", "week", "month", "year"],
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "description": {
+                    "maxLength": 255,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "endOn": {
+                    "description": "Inclusive end date; not together with occurrenceCount.",
+                    "format": "date",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "frequency": {
+                    "enum": [
+                      "daily",
+                      "weekly",
+                      "biweekly",
+                      "monthly",
+                      "yearly",
+                      "custom"
+                    ],
+                    "type": "string"
+                  },
+                  "intervalCount": {
+                    "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                    "maximum": 999,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "enum": ["income", "expense"],
+                    "type": "string"
+                  },
+                  "mandatory": {
+                    "type": "boolean"
+                  },
+                  "missingDayPolicy": {
+                    "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                    "enum": ["last-valid-day", "skip"],
+                    "type": "string"
+                  },
+                  "occurrenceCount": {
+                    "description": "Inclusive count over the series, paused and skipped dates included.",
+                    "maximum": 9999,
+                    "minimum": 1,
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "subcategoryId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "startOn": {
+                    "description": "Anchor and first occurrence; fixed after creation.",
+                    "format": "date",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "currencyCode",
+                  "currencyMinorUnitScale",
+                  "description",
+                  "frequency",
+                  "kind",
+                  "mandatory",
+                  "startOn"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A recurrence rule. It only projects expected events: Seshat Finance never pays, transfers or receives anything, and a rule never changes a balance.",
+                  "properties": {
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "current": {
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "amount": {
+                          "description": "Positive decimal string in the currency (never a number).",
+                          "pattern": "^\\d+(?:\\.\\d+)?$",
+                          "type": "string"
+                        },
+                        "categoryId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "costCenterId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "counterpartyId": {
+                          "description": "Owned active counterparty; exclusive with counterpartyName.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "counterpartyName": {
+                          "maxLength": 120,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "customUnit": {
+                          "description": "Only for the custom frequency.",
+                          "enum": ["day", "week", "month", "year"],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "description": {
+                          "maxLength": 255,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "endOn": {
+                          "description": "Inclusive end date; not together with occurrenceCount.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "frequency": {
+                          "enum": [
+                            "daily",
+                            "weekly",
+                            "biweekly",
+                            "monthly",
+                            "yearly",
+                            "custom"
+                          ],
+                          "type": "string"
+                        },
+                        "intervalCount": {
+                          "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                          "maximum": 999,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "enum": ["income", "expense"],
+                          "type": "string"
+                        },
+                        "mandatory": {
+                          "type": "boolean"
+                        },
+                        "missingDayPolicy": {
+                          "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                          "enum": ["last-valid-day", "skip"],
+                          "type": "string"
+                        },
+                        "occurrenceCount": {
+                          "description": "Inclusive count over the series, paused and skipped dates included.",
+                          "maximum": 9999,
+                          "minimum": 1,
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "subcategoryId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "effectiveFrom": {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        "number": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "enum": ["active", "paused"],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "amount",
+                        "categoryId",
+                        "costCenterId",
+                        "counterpartyId",
+                        "counterpartyName",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "customUnit",
+                        "description",
+                        "endOn",
+                        "frequency",
+                        "intervalCount",
+                        "kind",
+                        "mandatory",
+                        "missingDayPolicy",
+                        "occurrenceCount",
+                        "subcategoryId",
+                        "effectiveFrom",
+                        "number",
+                        "status"
+                      ],
+                      "type": "object"
+                    },
+                    "currentVersion": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "endedOn": {
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "lifecycle": {
+                      "enum": ["active", "ended", "trashed"],
+                      "type": "string"
+                    },
+                    "nextOccurrences": {
+                      "description": "Up to three next projected dates from today within 12 months.",
+                      "items": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "startOn": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "versions": {
+                      "items": {
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "pattern": "^\\d+(?:\\.\\d+)?$",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "description": "Owned active counterparty; exclusive with counterpartyName.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "maxLength": 120,
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "customUnit": {
+                            "description": "Only for the custom frequency.",
+                            "enum": ["day", "week", "month", "year"],
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "description": {
+                            "maxLength": 255,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "endOn": {
+                            "description": "Inclusive end date; not together with occurrenceCount.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "daily",
+                              "weekly",
+                              "biweekly",
+                              "monthly",
+                              "yearly",
+                              "custom"
+                            ],
+                            "type": "string"
+                          },
+                          "intervalCount": {
+                            "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                            "maximum": 999,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "missingDayPolicy": {
+                            "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                            "enum": ["last-valid-day", "skip"],
+                            "type": "string"
+                          },
+                          "occurrenceCount": {
+                            "description": "Inclusive count over the series, paused and skipped dates included.",
+                            "maximum": 9999,
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "effectiveFrom": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "number": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "status": {
+                            "enum": ["active", "paused"],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "customUnit",
+                          "description",
+                          "endOn",
+                          "frequency",
+                          "intervalCount",
+                          "kind",
+                          "mandatory",
+                          "missingDayPolicy",
+                          "occurrenceCount",
+                          "subcategoryId",
+                          "effectiveFrom",
+                          "number",
+                          "status"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "createdAt",
+                    "current",
+                    "currentVersion",
+                    "endedOn",
+                    "id",
+                    "lifecycle",
+                    "nextOccurrences",
+                    "startOn",
+                    "timeZone",
+                    "updatedAt",
+                    "version",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or key"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "409": {
+            "description": "Idempotency key reused"
+          },
+          "422": {
+            "description": "Impossible combination or reference not available"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register a recurrence rule; it never creates a transaction nor changes a balance",
+        "tags": ["recurrences"]
+      },
+      "get": {
+        "operationId": "RecurrenceRuleController_list",
+        "parameters": [
+          {
+            "name": "lifecycle",
+            "required": false,
+            "in": "query",
+            "description": "Only rules in this lifecycle; without it, trashed are hidden.",
+            "schema": {
+              "enum": ["active", "ended", "trashed"],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "description": "A recurrence rule. It only projects expected events: Seshat Finance never pays, transfers or receives anything, and a rule never changes a balance.",
+                    "properties": {
+                      "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "current": {
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "pattern": "^\\d+(?:\\.\\d+)?$",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "description": "Owned active counterparty; exclusive with counterpartyName.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "maxLength": 120,
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "customUnit": {
+                            "description": "Only for the custom frequency.",
+                            "enum": ["day", "week", "month", "year"],
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "description": {
+                            "maxLength": 255,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "endOn": {
+                            "description": "Inclusive end date; not together with occurrenceCount.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "daily",
+                              "weekly",
+                              "biweekly",
+                              "monthly",
+                              "yearly",
+                              "custom"
+                            ],
+                            "type": "string"
+                          },
+                          "intervalCount": {
+                            "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                            "maximum": 999,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "missingDayPolicy": {
+                            "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                            "enum": ["last-valid-day", "skip"],
+                            "type": "string"
+                          },
+                          "occurrenceCount": {
+                            "description": "Inclusive count over the series, paused and skipped dates included.",
+                            "maximum": 9999,
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "effectiveFrom": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "number": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "status": {
+                            "enum": ["active", "paused"],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "customUnit",
+                          "description",
+                          "endOn",
+                          "frequency",
+                          "intervalCount",
+                          "kind",
+                          "mandatory",
+                          "missingDayPolicy",
+                          "occurrenceCount",
+                          "subcategoryId",
+                          "effectiveFrom",
+                          "number",
+                          "status"
+                        ],
+                        "type": "object"
+                      },
+                      "currentVersion": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "endedOn": {
+                        "format": "date",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "lifecycle": {
+                        "enum": ["active", "ended", "trashed"],
+                        "type": "string"
+                      },
+                      "nextOccurrences": {
+                        "description": "Up to three next projected dates from today within 12 months.",
+                        "items": {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      "startOn": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "timeZone": {
+                        "type": "string"
+                      },
+                      "updatedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "version": {
+                        "description": "Concurrency version to send in If-Match.",
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "versions": {
+                        "items": {
+                          "properties": {
+                            "accountId": {
+                              "format": "uuid",
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "amount": {
+                              "description": "Positive decimal string in the currency (never a number).",
+                              "pattern": "^\\d+(?:\\.\\d+)?$",
+                              "type": "string"
+                            },
+                            "categoryId": {
+                              "format": "uuid",
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "costCenterId": {
+                              "format": "uuid",
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "counterpartyId": {
+                              "description": "Owned active counterparty; exclusive with counterpartyName.",
+                              "format": "uuid",
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "counterpartyName": {
+                              "maxLength": 120,
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "currencyCode": {
+                              "pattern": "^[A-Z]{3}$",
+                              "type": "string"
+                            },
+                            "currencyMinorUnitScale": {
+                              "maximum": 18,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "customUnit": {
+                              "description": "Only for the custom frequency.",
+                              "enum": ["day", "week", "month", "year"],
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "description": {
+                              "maxLength": 255,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "endOn": {
+                              "description": "Inclusive end date; not together with occurrenceCount.",
+                              "format": "date",
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "frequency": {
+                              "enum": [
+                                "daily",
+                                "weekly",
+                                "biweekly",
+                                "monthly",
+                                "yearly",
+                                "custom"
+                              ],
+                              "type": "string"
+                            },
+                            "intervalCount": {
+                              "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                              "maximum": 999,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "kind": {
+                              "enum": ["income", "expense"],
+                              "type": "string"
+                            },
+                            "mandatory": {
+                              "type": "boolean"
+                            },
+                            "missingDayPolicy": {
+                              "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                              "enum": ["last-valid-day", "skip"],
+                              "type": "string"
+                            },
+                            "occurrenceCount": {
+                              "description": "Inclusive count over the series, paused and skipped dates included.",
+                              "maximum": 9999,
+                              "minimum": 1,
+                              "nullable": true,
+                              "type": "integer"
+                            },
+                            "subcategoryId": {
+                              "format": "uuid",
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "effectiveFrom": {
+                              "format": "date",
+                              "type": "string"
+                            },
+                            "number": {
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "status": {
+                              "enum": ["active", "paused"],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "accountId",
+                            "amount",
+                            "categoryId",
+                            "costCenterId",
+                            "counterpartyId",
+                            "counterpartyName",
+                            "currencyCode",
+                            "currencyMinorUnitScale",
+                            "customUnit",
+                            "description",
+                            "endOn",
+                            "frequency",
+                            "intervalCount",
+                            "kind",
+                            "mandatory",
+                            "missingDayPolicy",
+                            "occurrenceCount",
+                            "subcategoryId",
+                            "effectiveFrom",
+                            "number",
+                            "status"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "createdAt",
+                      "current",
+                      "currentVersion",
+                      "endedOn",
+                      "id",
+                      "lifecycle",
+                      "nextOccurrences",
+                      "startOn",
+                      "timeZone",
+                      "updatedAt",
+                      "version",
+                      "versions"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown lifecycle"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the holder recurrence rules (active and ended by default)",
+        "tags": ["recurrences"]
+      }
+    },
+    "/api/v1/recurrences/{ruleId}": {
+      "get": {
+        "operationId": "RecurrenceRuleController_get",
+        "parameters": [
+          {
+            "name": "ruleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A recurrence rule. It only projects expected events: Seshat Finance never pays, transfers or receives anything, and a rule never changes a balance.",
+                  "properties": {
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "current": {
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "amount": {
+                          "description": "Positive decimal string in the currency (never a number).",
+                          "pattern": "^\\d+(?:\\.\\d+)?$",
+                          "type": "string"
+                        },
+                        "categoryId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "costCenterId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "counterpartyId": {
+                          "description": "Owned active counterparty; exclusive with counterpartyName.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "counterpartyName": {
+                          "maxLength": 120,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "customUnit": {
+                          "description": "Only for the custom frequency.",
+                          "enum": ["day", "week", "month", "year"],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "description": {
+                          "maxLength": 255,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "endOn": {
+                          "description": "Inclusive end date; not together with occurrenceCount.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "frequency": {
+                          "enum": [
+                            "daily",
+                            "weekly",
+                            "biweekly",
+                            "monthly",
+                            "yearly",
+                            "custom"
+                          ],
+                          "type": "string"
+                        },
+                        "intervalCount": {
+                          "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                          "maximum": 999,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "enum": ["income", "expense"],
+                          "type": "string"
+                        },
+                        "mandatory": {
+                          "type": "boolean"
+                        },
+                        "missingDayPolicy": {
+                          "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                          "enum": ["last-valid-day", "skip"],
+                          "type": "string"
+                        },
+                        "occurrenceCount": {
+                          "description": "Inclusive count over the series, paused and skipped dates included.",
+                          "maximum": 9999,
+                          "minimum": 1,
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "subcategoryId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "effectiveFrom": {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        "number": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "enum": ["active", "paused"],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "amount",
+                        "categoryId",
+                        "costCenterId",
+                        "counterpartyId",
+                        "counterpartyName",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "customUnit",
+                        "description",
+                        "endOn",
+                        "frequency",
+                        "intervalCount",
+                        "kind",
+                        "mandatory",
+                        "missingDayPolicy",
+                        "occurrenceCount",
+                        "subcategoryId",
+                        "effectiveFrom",
+                        "number",
+                        "status"
+                      ],
+                      "type": "object"
+                    },
+                    "currentVersion": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "endedOn": {
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "lifecycle": {
+                      "enum": ["active", "ended", "trashed"],
+                      "type": "string"
+                    },
+                    "nextOccurrences": {
+                      "description": "Up to three next projected dates from today within 12 months.",
+                      "items": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "startOn": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "versions": {
+                      "items": {
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "pattern": "^\\d+(?:\\.\\d+)?$",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "description": "Owned active counterparty; exclusive with counterpartyName.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "maxLength": 120,
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "customUnit": {
+                            "description": "Only for the custom frequency.",
+                            "enum": ["day", "week", "month", "year"],
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "description": {
+                            "maxLength": 255,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "endOn": {
+                            "description": "Inclusive end date; not together with occurrenceCount.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "daily",
+                              "weekly",
+                              "biweekly",
+                              "monthly",
+                              "yearly",
+                              "custom"
+                            ],
+                            "type": "string"
+                          },
+                          "intervalCount": {
+                            "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                            "maximum": 999,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "missingDayPolicy": {
+                            "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                            "enum": ["last-valid-day", "skip"],
+                            "type": "string"
+                          },
+                          "occurrenceCount": {
+                            "description": "Inclusive count over the series, paused and skipped dates included.",
+                            "maximum": 9999,
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "effectiveFrom": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "number": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "status": {
+                            "enum": ["active", "paused"],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "customUnit",
+                          "description",
+                          "endOn",
+                          "frequency",
+                          "intervalCount",
+                          "kind",
+                          "mandatory",
+                          "missingDayPolicy",
+                          "occurrenceCount",
+                          "subcategoryId",
+                          "effectiveFrom",
+                          "number",
+                          "status"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "createdAt",
+                    "current",
+                    "currentVersion",
+                    "endedOn",
+                    "id",
+                    "lifecycle",
+                    "nextOccurrences",
+                    "startOn",
+                    "timeZone",
+                    "updatedAt",
+                    "version",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned rule not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read one owned recurrence rule",
+        "tags": ["recurrences"]
+      },
+      "patch": {
+        "operationId": "RecurrenceRuleController_revise",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Current rule version. Missing: 428. Stale: 409.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ruleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "accountId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "amount": {
+                    "description": "Positive decimal string in the currency (never a number).",
+                    "pattern": "^\\d+(?:\\.\\d+)?$",
+                    "type": "string"
+                  },
+                  "categoryId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "costCenterId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "counterpartyId": {
+                    "description": "Owned active counterparty; exclusive with counterpartyName.",
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "counterpartyName": {
+                    "maxLength": 120,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "currencyCode": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "currencyMinorUnitScale": {
+                    "maximum": 18,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "customUnit": {
+                    "description": "Only for the custom frequency.",
+                    "enum": ["day", "week", "month", "year"],
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "description": {
+                    "maxLength": 255,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "endOn": {
+                    "description": "Inclusive end date; not together with occurrenceCount.",
+                    "format": "date",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "frequency": {
+                    "enum": [
+                      "daily",
+                      "weekly",
+                      "biweekly",
+                      "monthly",
+                      "yearly",
+                      "custom"
+                    ],
+                    "type": "string"
+                  },
+                  "intervalCount": {
+                    "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                    "maximum": 999,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "enum": ["income", "expense"],
+                    "type": "string"
+                  },
+                  "mandatory": {
+                    "type": "boolean"
+                  },
+                  "missingDayPolicy": {
+                    "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                    "enum": ["last-valid-day", "skip"],
+                    "type": "string"
+                  },
+                  "occurrenceCount": {
+                    "description": "Inclusive count over the series, paused and skipped dates included.",
+                    "maximum": 9999,
+                    "minimum": 1,
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "subcategoryId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "effectiveFrom": {
+                    "format": "date",
+                    "type": "string"
+                  }
+                },
+                "required": ["effectiveFrom"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A recurrence rule. It only projects expected events: Seshat Finance never pays, transfers or receives anything, and a rule never changes a balance.",
+                  "properties": {
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "current": {
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "amount": {
+                          "description": "Positive decimal string in the currency (never a number).",
+                          "pattern": "^\\d+(?:\\.\\d+)?$",
+                          "type": "string"
+                        },
+                        "categoryId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "costCenterId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "counterpartyId": {
+                          "description": "Owned active counterparty; exclusive with counterpartyName.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "counterpartyName": {
+                          "maxLength": 120,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "customUnit": {
+                          "description": "Only for the custom frequency.",
+                          "enum": ["day", "week", "month", "year"],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "description": {
+                          "maxLength": 255,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "endOn": {
+                          "description": "Inclusive end date; not together with occurrenceCount.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "frequency": {
+                          "enum": [
+                            "daily",
+                            "weekly",
+                            "biweekly",
+                            "monthly",
+                            "yearly",
+                            "custom"
+                          ],
+                          "type": "string"
+                        },
+                        "intervalCount": {
+                          "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                          "maximum": 999,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "enum": ["income", "expense"],
+                          "type": "string"
+                        },
+                        "mandatory": {
+                          "type": "boolean"
+                        },
+                        "missingDayPolicy": {
+                          "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                          "enum": ["last-valid-day", "skip"],
+                          "type": "string"
+                        },
+                        "occurrenceCount": {
+                          "description": "Inclusive count over the series, paused and skipped dates included.",
+                          "maximum": 9999,
+                          "minimum": 1,
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "subcategoryId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "effectiveFrom": {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        "number": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "enum": ["active", "paused"],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "amount",
+                        "categoryId",
+                        "costCenterId",
+                        "counterpartyId",
+                        "counterpartyName",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "customUnit",
+                        "description",
+                        "endOn",
+                        "frequency",
+                        "intervalCount",
+                        "kind",
+                        "mandatory",
+                        "missingDayPolicy",
+                        "occurrenceCount",
+                        "subcategoryId",
+                        "effectiveFrom",
+                        "number",
+                        "status"
+                      ],
+                      "type": "object"
+                    },
+                    "currentVersion": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "endedOn": {
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "lifecycle": {
+                      "enum": ["active", "ended", "trashed"],
+                      "type": "string"
+                    },
+                    "nextOccurrences": {
+                      "description": "Up to three next projected dates from today within 12 months.",
+                      "items": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "startOn": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "versions": {
+                      "items": {
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "pattern": "^\\d+(?:\\.\\d+)?$",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "description": "Owned active counterparty; exclusive with counterpartyName.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "maxLength": 120,
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "customUnit": {
+                            "description": "Only for the custom frequency.",
+                            "enum": ["day", "week", "month", "year"],
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "description": {
+                            "maxLength": 255,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "endOn": {
+                            "description": "Inclusive end date; not together with occurrenceCount.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "daily",
+                              "weekly",
+                              "biweekly",
+                              "monthly",
+                              "yearly",
+                              "custom"
+                            ],
+                            "type": "string"
+                          },
+                          "intervalCount": {
+                            "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                            "maximum": 999,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "missingDayPolicy": {
+                            "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                            "enum": ["last-valid-day", "skip"],
+                            "type": "string"
+                          },
+                          "occurrenceCount": {
+                            "description": "Inclusive count over the series, paused and skipped dates included.",
+                            "maximum": 9999,
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "effectiveFrom": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "number": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "status": {
+                            "enum": ["active", "paused"],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "customUnit",
+                          "description",
+                          "endOn",
+                          "frequency",
+                          "intervalCount",
+                          "kind",
+                          "mandatory",
+                          "missingDayPolicy",
+                          "occurrenceCount",
+                          "subcategoryId",
+                          "effectiveFrom",
+                          "number",
+                          "status"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "createdAt",
+                    "current",
+                    "currentVersion",
+                    "endedOn",
+                    "id",
+                    "lifecycle",
+                    "nextOccurrences",
+                    "startOn",
+                    "timeZone",
+                    "updatedAt",
+                    "version",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or If-Match"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned rule not found"
+          },
+          "409": {
+            "description": "Stale If-Match version"
+          },
+          "422": {
+            "description": "Impossible combination, reference or lifecycle"
+          },
+          "428": {
+            "description": "If-Match missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Change the terms from effectiveFrom on (version v+1); earlier dates keep theirs",
+        "tags": ["recurrences"]
+      }
+    },
+    "/api/v1/recurrences/{ruleId}/pause": {
+      "post": {
+        "operationId": "RecurrenceRuleController_pause",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Current rule version. Missing: 428. Stale: 409.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ruleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "format": "date",
+                    "type": "string"
+                  }
+                },
+                "required": ["from"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A recurrence rule. It only projects expected events: Seshat Finance never pays, transfers or receives anything, and a rule never changes a balance.",
+                  "properties": {
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "current": {
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "amount": {
+                          "description": "Positive decimal string in the currency (never a number).",
+                          "pattern": "^\\d+(?:\\.\\d+)?$",
+                          "type": "string"
+                        },
+                        "categoryId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "costCenterId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "counterpartyId": {
+                          "description": "Owned active counterparty; exclusive with counterpartyName.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "counterpartyName": {
+                          "maxLength": 120,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "customUnit": {
+                          "description": "Only for the custom frequency.",
+                          "enum": ["day", "week", "month", "year"],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "description": {
+                          "maxLength": 255,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "endOn": {
+                          "description": "Inclusive end date; not together with occurrenceCount.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "frequency": {
+                          "enum": [
+                            "daily",
+                            "weekly",
+                            "biweekly",
+                            "monthly",
+                            "yearly",
+                            "custom"
+                          ],
+                          "type": "string"
+                        },
+                        "intervalCount": {
+                          "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                          "maximum": 999,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "enum": ["income", "expense"],
+                          "type": "string"
+                        },
+                        "mandatory": {
+                          "type": "boolean"
+                        },
+                        "missingDayPolicy": {
+                          "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                          "enum": ["last-valid-day", "skip"],
+                          "type": "string"
+                        },
+                        "occurrenceCount": {
+                          "description": "Inclusive count over the series, paused and skipped dates included.",
+                          "maximum": 9999,
+                          "minimum": 1,
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "subcategoryId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "effectiveFrom": {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        "number": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "enum": ["active", "paused"],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "amount",
+                        "categoryId",
+                        "costCenterId",
+                        "counterpartyId",
+                        "counterpartyName",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "customUnit",
+                        "description",
+                        "endOn",
+                        "frequency",
+                        "intervalCount",
+                        "kind",
+                        "mandatory",
+                        "missingDayPolicy",
+                        "occurrenceCount",
+                        "subcategoryId",
+                        "effectiveFrom",
+                        "number",
+                        "status"
+                      ],
+                      "type": "object"
+                    },
+                    "currentVersion": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "endedOn": {
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "lifecycle": {
+                      "enum": ["active", "ended", "trashed"],
+                      "type": "string"
+                    },
+                    "nextOccurrences": {
+                      "description": "Up to three next projected dates from today within 12 months.",
+                      "items": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "startOn": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "versions": {
+                      "items": {
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "pattern": "^\\d+(?:\\.\\d+)?$",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "description": "Owned active counterparty; exclusive with counterpartyName.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "maxLength": 120,
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "customUnit": {
+                            "description": "Only for the custom frequency.",
+                            "enum": ["day", "week", "month", "year"],
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "description": {
+                            "maxLength": 255,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "endOn": {
+                            "description": "Inclusive end date; not together with occurrenceCount.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "daily",
+                              "weekly",
+                              "biweekly",
+                              "monthly",
+                              "yearly",
+                              "custom"
+                            ],
+                            "type": "string"
+                          },
+                          "intervalCount": {
+                            "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                            "maximum": 999,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "missingDayPolicy": {
+                            "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                            "enum": ["last-valid-day", "skip"],
+                            "type": "string"
+                          },
+                          "occurrenceCount": {
+                            "description": "Inclusive count over the series, paused and skipped dates included.",
+                            "maximum": 9999,
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "effectiveFrom": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "number": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "status": {
+                            "enum": ["active", "paused"],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "customUnit",
+                          "description",
+                          "endOn",
+                          "frequency",
+                          "intervalCount",
+                          "kind",
+                          "mandatory",
+                          "missingDayPolicy",
+                          "occurrenceCount",
+                          "subcategoryId",
+                          "effectiveFrom",
+                          "number",
+                          "status"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "createdAt",
+                    "current",
+                    "currentVersion",
+                    "endedOn",
+                    "id",
+                    "lifecycle",
+                    "nextOccurrences",
+                    "startOn",
+                    "timeZone",
+                    "updatedAt",
+                    "version",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned rule not found"
+          },
+          "409": {
+            "description": "Stale If-Match version"
+          },
+          "422": {
+            "description": "Already paused, not active or date before the newest version"
+          },
+          "428": {
+            "description": "If-Match missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Pause from a date on; paused dates are not projected",
+        "tags": ["recurrences"]
+      }
+    },
+    "/api/v1/recurrences/{ruleId}/resume": {
+      "post": {
+        "operationId": "RecurrenceRuleController_resume",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Current rule version. Missing: 428. Stale: 409.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ruleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "from": {
+                    "format": "date",
+                    "type": "string"
+                  }
+                },
+                "required": ["from"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A recurrence rule. It only projects expected events: Seshat Finance never pays, transfers or receives anything, and a rule never changes a balance.",
+                  "properties": {
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "current": {
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "amount": {
+                          "description": "Positive decimal string in the currency (never a number).",
+                          "pattern": "^\\d+(?:\\.\\d+)?$",
+                          "type": "string"
+                        },
+                        "categoryId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "costCenterId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "counterpartyId": {
+                          "description": "Owned active counterparty; exclusive with counterpartyName.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "counterpartyName": {
+                          "maxLength": 120,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "customUnit": {
+                          "description": "Only for the custom frequency.",
+                          "enum": ["day", "week", "month", "year"],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "description": {
+                          "maxLength": 255,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "endOn": {
+                          "description": "Inclusive end date; not together with occurrenceCount.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "frequency": {
+                          "enum": [
+                            "daily",
+                            "weekly",
+                            "biweekly",
+                            "monthly",
+                            "yearly",
+                            "custom"
+                          ],
+                          "type": "string"
+                        },
+                        "intervalCount": {
+                          "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                          "maximum": 999,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "enum": ["income", "expense"],
+                          "type": "string"
+                        },
+                        "mandatory": {
+                          "type": "boolean"
+                        },
+                        "missingDayPolicy": {
+                          "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                          "enum": ["last-valid-day", "skip"],
+                          "type": "string"
+                        },
+                        "occurrenceCount": {
+                          "description": "Inclusive count over the series, paused and skipped dates included.",
+                          "maximum": 9999,
+                          "minimum": 1,
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "subcategoryId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "effectiveFrom": {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        "number": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "enum": ["active", "paused"],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "amount",
+                        "categoryId",
+                        "costCenterId",
+                        "counterpartyId",
+                        "counterpartyName",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "customUnit",
+                        "description",
+                        "endOn",
+                        "frequency",
+                        "intervalCount",
+                        "kind",
+                        "mandatory",
+                        "missingDayPolicy",
+                        "occurrenceCount",
+                        "subcategoryId",
+                        "effectiveFrom",
+                        "number",
+                        "status"
+                      ],
+                      "type": "object"
+                    },
+                    "currentVersion": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "endedOn": {
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "lifecycle": {
+                      "enum": ["active", "ended", "trashed"],
+                      "type": "string"
+                    },
+                    "nextOccurrences": {
+                      "description": "Up to three next projected dates from today within 12 months.",
+                      "items": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "startOn": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "versions": {
+                      "items": {
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "pattern": "^\\d+(?:\\.\\d+)?$",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "description": "Owned active counterparty; exclusive with counterpartyName.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "maxLength": 120,
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "customUnit": {
+                            "description": "Only for the custom frequency.",
+                            "enum": ["day", "week", "month", "year"],
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "description": {
+                            "maxLength": 255,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "endOn": {
+                            "description": "Inclusive end date; not together with occurrenceCount.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "daily",
+                              "weekly",
+                              "biweekly",
+                              "monthly",
+                              "yearly",
+                              "custom"
+                            ],
+                            "type": "string"
+                          },
+                          "intervalCount": {
+                            "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                            "maximum": 999,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "missingDayPolicy": {
+                            "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                            "enum": ["last-valid-day", "skip"],
+                            "type": "string"
+                          },
+                          "occurrenceCount": {
+                            "description": "Inclusive count over the series, paused and skipped dates included.",
+                            "maximum": 9999,
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "effectiveFrom": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "number": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "status": {
+                            "enum": ["active", "paused"],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "customUnit",
+                          "description",
+                          "endOn",
+                          "frequency",
+                          "intervalCount",
+                          "kind",
+                          "mandatory",
+                          "missingDayPolicy",
+                          "occurrenceCount",
+                          "subcategoryId",
+                          "effectiveFrom",
+                          "number",
+                          "status"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "createdAt",
+                    "current",
+                    "currentVersion",
+                    "endedOn",
+                    "id",
+                    "lifecycle",
+                    "nextOccurrences",
+                    "startOn",
+                    "timeZone",
+                    "updatedAt",
+                    "version",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned rule not found"
+          },
+          "409": {
+            "description": "Stale If-Match version"
+          },
+          "422": {
+            "description": "Not paused, not active or date before the newest version"
+          },
+          "428": {
+            "description": "If-Match missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Resume a paused rule from a date on",
+        "tags": ["recurrences"]
+      }
+    },
+    "/api/v1/recurrences/{ruleId}/lifecycle": {
+      "post": {
+        "operationId": "RecurrenceRuleController_lifecycle",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Current rule version. Missing: 428. Stale: 409.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ruleId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "enum": ["end", "trash", "restore"],
+                    "type": "string"
+                  }
+                },
+                "required": ["action"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A recurrence rule. It only projects expected events: Seshat Finance never pays, transfers or receives anything, and a rule never changes a balance.",
+                  "properties": {
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "current": {
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "amount": {
+                          "description": "Positive decimal string in the currency (never a number).",
+                          "pattern": "^\\d+(?:\\.\\d+)?$",
+                          "type": "string"
+                        },
+                        "categoryId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "costCenterId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "counterpartyId": {
+                          "description": "Owned active counterparty; exclusive with counterpartyName.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "counterpartyName": {
+                          "maxLength": 120,
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "customUnit": {
+                          "description": "Only for the custom frequency.",
+                          "enum": ["day", "week", "month", "year"],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "description": {
+                          "maxLength": 255,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "endOn": {
+                          "description": "Inclusive end date; not together with occurrenceCount.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "frequency": {
+                          "enum": [
+                            "daily",
+                            "weekly",
+                            "biweekly",
+                            "monthly",
+                            "yearly",
+                            "custom"
+                          ],
+                          "type": "string"
+                        },
+                        "intervalCount": {
+                          "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                          "maximum": 999,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "enum": ["income", "expense"],
+                          "type": "string"
+                        },
+                        "mandatory": {
+                          "type": "boolean"
+                        },
+                        "missingDayPolicy": {
+                          "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                          "enum": ["last-valid-day", "skip"],
+                          "type": "string"
+                        },
+                        "occurrenceCount": {
+                          "description": "Inclusive count over the series, paused and skipped dates included.",
+                          "maximum": 9999,
+                          "minimum": 1,
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "subcategoryId": {
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "effectiveFrom": {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        "number": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "enum": ["active", "paused"],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "amount",
+                        "categoryId",
+                        "costCenterId",
+                        "counterpartyId",
+                        "counterpartyName",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "customUnit",
+                        "description",
+                        "endOn",
+                        "frequency",
+                        "intervalCount",
+                        "kind",
+                        "mandatory",
+                        "missingDayPolicy",
+                        "occurrenceCount",
+                        "subcategoryId",
+                        "effectiveFrom",
+                        "number",
+                        "status"
+                      ],
+                      "type": "object"
+                    },
+                    "currentVersion": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "endedOn": {
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "lifecycle": {
+                      "enum": ["active", "ended", "trashed"],
+                      "type": "string"
+                    },
+                    "nextOccurrences": {
+                      "description": "Up to three next projected dates from today within 12 months.",
+                      "items": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "startOn": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "versions": {
+                      "items": {
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "pattern": "^\\d+(?:\\.\\d+)?$",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "description": "Owned active counterparty; exclusive with counterpartyName.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "maxLength": 120,
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "customUnit": {
+                            "description": "Only for the custom frequency.",
+                            "enum": ["day", "week", "month", "year"],
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "description": {
+                            "maxLength": 255,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "endOn": {
+                            "description": "Inclusive end date; not together with occurrenceCount.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "frequency": {
+                            "enum": [
+                              "daily",
+                              "weekly",
+                              "biweekly",
+                              "monthly",
+                              "yearly",
+                              "custom"
+                            ],
+                            "type": "string"
+                          },
+                          "intervalCount": {
+                            "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                            "maximum": 999,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "missingDayPolicy": {
+                            "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                            "enum": ["last-valid-day", "skip"],
+                            "type": "string"
+                          },
+                          "occurrenceCount": {
+                            "description": "Inclusive count over the series, paused and skipped dates included.",
+                            "maximum": 9999,
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "effectiveFrom": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "number": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "status": {
+                            "enum": ["active", "paused"],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "customUnit",
+                          "description",
+                          "endOn",
+                          "frequency",
+                          "intervalCount",
+                          "kind",
+                          "mandatory",
+                          "missingDayPolicy",
+                          "occurrenceCount",
+                          "subcategoryId",
+                          "effectiveFrom",
+                          "number",
+                          "status"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "createdAt",
+                    "current",
+                    "currentVersion",
+                    "endedOn",
+                    "id",
+                    "lifecycle",
+                    "nextOccurrences",
+                    "startOn",
+                    "timeZone",
+                    "updatedAt",
+                    "version",
+                    "versions"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned rule not found"
+          },
+          "409": {
+            "description": "Stale If-Match version"
+          },
+          "422": {
+            "description": "Transition not allowed from the current lifecycle"
+          },
+          "428": {
+            "description": "If-Match missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "End (keeps today, stops later occurrences), move to trash or restore",
+        "tags": ["recurrences"]
+      }
+    },
     "/api/v1/manual-exchange-quotes": {
       "post": {
         "operationId": "ManualExchangeQuoteController_create",
@@ -20603,7 +23655,8 @@
                 "budget",
                 "investment",
                 "investment-event",
-                "investment-current-value"
+                "investment-current-value",
+                "recurrence-rule"
               ],
               "type": "string"
             }
@@ -20674,7 +23727,8 @@
                           "budget",
                           "investment",
                           "investment-event",
-                          "investment-current-value"
+                          "investment-current-value",
+                          "recurrence-rule"
                         ]
                       },
                       "resourceId": {

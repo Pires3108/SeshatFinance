@@ -71,6 +71,7 @@ function publicErrorCode(status: number): string {
   if (status === 404) return 'NOT_FOUND';
   if (status === 409) return 'CONFLICT';
   if (status === 422) return 'UNPROCESSABLE_REQUEST';
+  if (status === 428) return 'PRECONDITION_REQUIRED';
   if (status === 429) return 'RATE_LIMITED';
   if (status === 503) return 'SERVICE_UNAVAILABLE';
   return 'INTERNAL_ERROR';
@@ -84,6 +85,9 @@ function publicErrorMessage(status: number): string {
   if (status === 409) return 'A solicitação está em conflito.';
   if (status === 422)
     return 'A solicitação é válida, mas não pode ser aplicada.';
+  if (status === 428) {
+    return 'Informe a versão atual do registro para alterá-lo.';
+  }
   if (status === 429) {
     return 'Muitas solicitações. Tente novamente mais tarde.';
   }
