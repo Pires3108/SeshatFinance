@@ -322,6 +322,7 @@ export function InvestmentManager(): ReactNode {
         </Link>
         <Link href="/contas">Contas</Link>
         <Link href="/metas">Metas</Link>
+        <Link href="/previsoes/recorrencias">Previsões › Recorrências</Link>
         <Link href="/preferencias">Preferências</Link>
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>

@@ -8,6 +8,8 @@ const UUID =
 const MAX_BODY_BYTES = 16_384;
 const UUID_V4 =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
+/** `3`, `"3"` or `W/"3"`: the resource version the browser last read. */
+const IF_MATCH = /^(?:W\/)?"?\d{1,9}"?$/u;
 
 export type ForwardError =
   | 'unauthorized'
@@ -16,6 +18,7 @@ export type ForwardError =
   | 'invalid_input'
   | 'conflict'
   | 'unprocessable'
+  | 'precondition_required'
   | 'unavailable';
 
 const errorStatus: Readonly<Record<ForwardError, number>> = {
@@ -23,6 +26,7 @@ const errorStatus: Readonly<Record<ForwardError, number>> = {
   forbidden: 403,
   invalid_input: 400,
   not_found: 404,
+  precondition_required: 428,
   unauthorized: 401,
   unprocessable: 422,
   unavailable: 503,
@@ -52,18 +56,20 @@ function upstreamError(status: number): ForwardError {
   if (status === 400) return 'invalid_input';
   if (status === 422) return 'unprocessable';
   if (status === 409) return 'conflict';
+  if (status === 428) return 'precondition_required';
   return 'unavailable';
 }
 
 /**
- * Forwards a browser request to the API with only the session cookie.
+ * Forwards a browser request to the API with only the session cookie (plus
+ * Idempotency-Key and If-Match when the route opts in).
  * Upstream error bodies are never echoed; JSON success bodies pass through.
  */
 export async function forwardToApi(
   request: Request,
   path: string,
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
-  options: Readonly<{ idempotent?: boolean }> = {},
+  options: Readonly<{ idempotent?: boolean; ifMatch?: boolean }> = {},
 ): Promise<NextResponse> {
   const session = sessionCookie(request);
   if (session === undefined) return errorResponse('unauthorized');
@@ -72,6 +78,10 @@ export async function forwardToApi(
     options.idempotent === true &&
     (idempotencyKey === null || !UUID_V4.test(idempotencyKey))
   )
+    return errorResponse('invalid_input');
+  const ifMatch =
+    options.ifMatch === true ? request.headers.get('if-match') : null;
+  if (ifMatch !== null && !IF_MATCH.test(ifMatch.trim()))
     return errorResponse('invalid_input');
   let body: string | undefined;
   if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
@@ -93,6 +103,7 @@ export async function forwardToApi(
           ...(options.idempotent === true && idempotencyKey !== null
             ? { 'Idempotency-Key': idempotencyKey }
             : {}),
+          ...(ifMatch === null ? {} : { 'If-Match': ifMatch.trim() }),
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
         method,

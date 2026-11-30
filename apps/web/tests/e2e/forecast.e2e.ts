@@ -1,0 +1,279 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+import { expect, test } from '@playwright/test';
+import {
+  PostgreSqlContainer,
+  type StartedPostgreSqlContainer,
+} from '@testcontainers/postgresql';
+import { Client } from 'pg';
+
+import { acquireSharedApiPort, stopApi } from './support/shared-api-port';
+
+const apiUrl = 'http://localhost:3101';
+const token = randomBytes(32).toString('base64url');
+const cookie = `__Host-seshat_session=${token}`;
+const userId = randomUUID();
+let container: StartedPostgreSqlContainer | undefined;
+let api: ChildProcess | undefined;
+let releaseApiPort: (() => Promise<void>) | undefined;
+
+/** Today in the profile time zone (the API default), as YYYY-MM-DD. */
+function profileToday(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    day: '2-digit',
+    month: '2-digit',
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+  }).format(new Date());
+}
+
+function iso(year: number, month: number, day: number): string {
+  return `${String(year)}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** Monthly date on `day`, or the last valid day of that month. */
+function monthly(year: number, month: number, day: number): string {
+  const y = year + Math.floor((month - 1) / 12);
+  const m = ((month - 1) % 12) + 1;
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return iso(y, m, Math.min(day, last));
+}
+
+function shift(date: string, days: number): string {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+function br(date: string): string {
+  const [year = '', month = '', day = ''] = date.split('-');
+  return `${day}/${month}/${year}`;
+}
+
+/**
+ * A monthly series on day 31 with 3 occurrences whose upcoming dates include
+ * February (last valid day) and fit the 12-month horizon, with a one-day
+ * margin on each side so a midnight run cannot flip the result.
+ */
+function scenario(): Readonly<{ startOn: string; upcoming: string[] }> {
+  const today = profileToday();
+  const [year = 0, month = 0, day = 0] = today.split('-').map(Number);
+  const horizon = monthly(year + 1, month, day);
+  const candidates: { startOn: string; upcoming: string[] }[] = [];
+  for (const y of [year - 1, year, year + 1]) {
+    for (const startMonth of [12, 1]) {
+      const series = [0, 1, 2].map((n) => monthly(y, startMonth + n, 31));
+      const upcoming = series.filter((date) => date > shift(today, 1));
+      const startOn = series[0] ?? '';
+      if (
+        upcoming.length >= 2 &&
+        upcoming.some((date) => date.slice(5, 7) === '02') &&
+        series.every(
+          (date) => date < shift(today, -1) || date > shift(today, 1),
+        ) &&
+        series.every((date) => date < shift(horizon, -1))
+      )
+        candidates.push({ startOn, upcoming });
+    }
+  }
+  candidates.sort((a, b) => b.upcoming.length - a.upcoming.length);
+  const chosen = candidates[0];
+  if (chosen === undefined) {
+    // A couple of days around late February have no such series in range.
+    const startOn = monthly(year, month + 1, 31);
+    return {
+      startOn,
+      upcoming: [0, 1, 2]
+        .map((n) => monthly(year, month + 1 + n, 31))
+        .filter((date) => date < shift(horizon, -1)),
+    };
+  }
+  return chosen;
+}
+
+test.beforeAll(async (): Promise<void> => {
+  test.setTimeout(660_000);
+  releaseApiPort = await acquireSharedApiPort();
+  container = await new PostgreSqlContainer('postgres:17-alpine').start();
+  const client = new Client({ connectionString: container.getConnectionUri() });
+  await client.connect();
+  try {
+    const migrations = resolve(
+      process.cwd(),
+      '../../packages/database/prisma/migrations',
+    );
+    for (const directory of (await readdir(migrations)).sort()) {
+      if (/^\d/u.test(directory)) {
+        await client.query(
+          await readFile(
+            resolve(migrations, directory, 'migration.sql'),
+            'utf8',
+          ),
+        );
+      }
+    }
+    await client.query(
+      'INSERT INTO user_sessions (id, user_id, token_hash, created_at, last_seen_at) VALUES ($1, $2, $3, now(), now())',
+      [randomUUID(), userId, createHash('sha256').update(token).digest('hex')],
+    );
+    await client.query(
+      'INSERT INTO user_profiles (id, updated_at) VALUES ($1, now())',
+      [userId],
+    );
+  } finally {
+    await client.end();
+  }
+  api = spawn(
+    process.execPath,
+    [resolve(process.cwd(), '../api/dist/main.js')],
+    {
+      env: {
+        ...process.env,
+        API_PORT: '3101',
+        DATABASE_URL: container.getConnectionUri(),
+      },
+      stdio: 'ignore',
+      windowsHide: true,
+    },
+  );
+  await expect
+    .poll(
+      async () => {
+        if (api?.exitCode !== null)
+          throw new Error('API exited before readiness');
+        return fetch(`${apiUrl}/api/v1/health`)
+          .then((response) => response.ok)
+          .catch(() => false);
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+});
+
+test.afterAll(async (): Promise<void> => {
+  await stopApi(api);
+  await container?.stop();
+  await releaseApiPort?.();
+});
+
+test('a monthly recurrence on day 31 is reviewed, created with 3 occurrences and paused without touching balances (US-059)', async ({
+  page,
+  context,
+  request,
+}) => {
+  const headers = { Cookie: cookie };
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  const { startOn, upcoming } = scenario();
+  const february = upcoming.find((date) => date.slice(5, 7) === '02');
+
+  await page.goto('/previsoes/recorrencias');
+  await expect(page.getByText('Nenhuma recorrência registrada.')).toBeVisible();
+  await page.getByRole('button', { name: 'Nova recorrência' }).click();
+  const form = page.getByRole('form', { name: 'Nova recorrência' });
+  await form.getByLabel('Tipo').selectOption('expense');
+  await form.getByLabel('Descrição').fill('Aluguel do dia 31');
+  await form.getByLabel('Valor').fill('1.500,00');
+  await form.getByLabel('Frequência').selectOption('monthly');
+  await form.getByLabel('Data de início').fill(startOn);
+  await form.getByLabel('Término').selectOption('count');
+
+  // Cenário: combinação impossível é recusada antes do envio.
+  await form.getByLabel('Quantidade de ocorrências').fill('0');
+  await form.getByRole('button', { name: 'Revisar recorrência' }).click();
+  await expect(page.locator('main').getByRole('alert')).toContainText(
+    'Informe a quantidade de ocorrências (de 1 a 9999).',
+  );
+
+  await form.getByLabel('Quantidade de ocorrências').fill('3');
+  await expect(form.getByLabel('Dia inexistente no mês')).toHaveValue(
+    'last-valid-day',
+  );
+  await form.getByRole('button', { name: 'Revisar recorrência' }).click();
+
+  // Cenário: o resumo explica próxima ocorrência, limites, pausa e o aviso.
+  const review = page.getByRole('region', {
+    name: 'Confira antes de confirmar',
+  });
+  await expect(review).toContainText('Aluguel do dia 31 · Despesa');
+  await expect(review).toContainText('1.500,00 BRL');
+  await expect(review).toContainText('3 ocorrências');
+  await expect(review).toContainText(
+    `Próxima ocorrência${br(upcoming[0] ?? '')}`,
+  );
+  await expect(review).toContainText('pausar a partir de uma data');
+  await expect(review).toContainText(
+    'A Seshat apenas registra; nenhuma recorrência executa pagamentos ou recebimentos.',
+  );
+  await expect(
+    review.getByRole('list', { name: 'Próximas ocorrências previstas' }),
+  ).toHaveText(upcoming.map(br).join(''));
+  await review.getByRole('button', { name: 'Confirmar recorrência' }).click();
+
+  await expect(page.getByRole('status')).toContainText(
+    'Recorrência registrada: Aluguel do dia 31',
+  );
+  const card = page
+    .getByRole('list', { name: 'Recorrências' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: 'Aluguel do dia 31' }) });
+  await expect(card).toContainText('Despesa · 1.500,00 BRL · Mensal');
+  await expect(card).toContainText('Situação: Ativa');
+  const next = card.getByRole('list', {
+    name: 'Próximas ocorrências de Aluguel do dia 31',
+  });
+  await expect(next.getByRole('listitem')).toHaveText(upcoming.map(br));
+  if (february !== undefined) {
+    // Dia 31 vira o último dia válido de fevereiro (28 ou 29).
+    expect(['28', '29']).toContain(february.slice(8, 10));
+    await expect(next).toContainText(br(february));
+  }
+
+  // Cenário: pausar a partir da segunda data tira as datas pausadas.
+  const pauseFrom = upcoming[1] ?? upcoming[0] ?? startOn;
+  await card.getByLabel('Pausar a partir de').fill(pauseFrom);
+  await card.getByRole('button', { name: 'Pausar' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Recorrência pausada: Aluguel do dia 31',
+  );
+  await expect(card).toContainText('Situação: Pausada');
+  await expect(card).toContainText(`a partir de ${br(pauseFrom)}`);
+  await expect(next.getByRole('listitem')).toHaveText(
+    upcoming.filter((date) => date < pauseFrom).map(br),
+  );
+  await expect(card.getByRole('button', { name: 'Retomar' })).toBeVisible();
+
+  const rules = await request.get(`${apiUrl}/api/v1/recurrences`, {
+    headers,
+  });
+  expect(await rules.json()).toMatchObject([
+    {
+      current: {
+        amount: '1500.00',
+        effectiveFrom: pauseFrom,
+        frequency: 'monthly',
+        missingDayPolicy: 'last-valid-day',
+        occurrenceCount: 3,
+        status: 'paused',
+      },
+      lifecycle: 'active',
+      startOn,
+    },
+  ]);
+
+  // Cenário: a recorrência não cria conta nem lançamento.
+  const accounts = await request.get(`${apiUrl}/api/v1/accounts`, { headers });
+  expect(await accounts.json()).toEqual([]);
+});
