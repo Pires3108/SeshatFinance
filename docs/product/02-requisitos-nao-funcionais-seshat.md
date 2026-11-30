@@ -89,7 +89,7 @@ Este documento estabelece as qualidades operacionais, de segurança, privacidade
 
 - **RNF-055 — Histórico:** manter contas, movimentações, faturas e investimentos arquivados enquanto a conta do usuário existir.
 - **RNF-056 — Lixeira:** reter itens excluídos logicamente por 30 dias antes da purga automática, respeitando dependências.
-- **RNF-057 — Projeções:** mover eventos opcionais vencidos ao arquivo após 14 dias e mantê-los por três meses; obrigações permanecem ativas até resolução.
+- **RNF-057 — Projeções:** retirar eventos opcionais vencidos da lista ativa após 48 horas, persistir o arquivo após 14 dias e mantê-los por três meses (purga na US-101); obrigações permanecem ativas até resolução (ADR-045).
 - **RNF-058 — Auditoria:** manter logs por 12 meses ou até a eliminação da conta, prevalecendo o que ocorrer primeiro, salvo investigação de segurança documentada.
 
 ## 10. Referências
