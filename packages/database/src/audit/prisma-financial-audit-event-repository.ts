@@ -170,6 +170,8 @@ function toPersistedResourceType(
       return 'investment_event';
     case 'investment-current-value':
       return 'investment_current_value';
+    case 'recurrence-rule':
+      return 'recurrence_rule';
     default:
       return resourceType;
   }
@@ -201,6 +203,8 @@ function fromPersistedResourceType(
       return 'investment-event';
     case 'investment_current_value':
       return 'investment-current-value';
+    case 'recurrence_rule':
+      return 'recurrence-rule';
     default:
       return resourceType;
   }
