@@ -95,6 +95,10 @@ describe('Protected API authorization', () => {
     ['PUT', '/api/v1/investments/c722103a-e28a-482c-b6e9-e3320d8a44e3'],
     ['POST', '/api/v1/investments/c722103a-e28a-482c-b6e9-e3320d8a44e3/events'],
     [
+      'PUT',
+      '/api/v1/investments/c722103a-e28a-482c-b6e9-e3320d8a44e3/current-value',
+    ],
+    [
       'POST',
       '/api/v1/investment-events/c722103a-e28a-482c-b6e9-e3320d8a44e3/lifecycle',
     ],
@@ -153,6 +157,11 @@ describe('Protected API authorization', () => {
     ['GET', '/api/v1/credit-cards/c722103a-e28a-482c-b6e9-e3320d8a44e3'],
     ['GET', '/api/v1/family-groups'],
     ['GET', '/api/v1/investment-types'],
+    ['GET', '/api/v1/net-worth'],
+    [
+      'GET',
+      '/api/v1/investments/c722103a-e28a-482c-b6e9-e3320d8a44e3/position',
+    ],
   ])('rejects anonymous %s %s before protected reads', async (method, url) => {
     const response = await application.inject({ method: method as 'GET', url });
 

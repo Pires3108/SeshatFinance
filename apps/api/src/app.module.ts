@@ -125,6 +125,11 @@ import {
   ListInvestmentEventsUseCase,
   RecordInvestmentEventUseCase,
   type InvestmentEventRepository,
+  InvestmentCalendar,
+  ReadInvestmentPositionUseCase,
+  ReportInvestmentCurrentValueUseCase,
+  GetNetWorthUseCase,
+  type InvestmentCurrentValueRepository,
   CreateInvestmentUseCase,
   GetInvestmentUseCase,
   ListInvestmentsUseCase,
@@ -244,6 +249,9 @@ import { DatabaseReadiness } from './health/database-readiness.js';
 import { InvestmentTypeController } from './investments/investment-type.controller.js';
 import { InvestmentController } from './investments/investment.controller.js';
 import { InvestmentEventController } from './investments/investment-event.controller.js';
+import { InvestmentPositionController } from './investments/investment-position.controller.js';
+import { NetWorthController } from './investments/net-worth.controller.js';
+import { LazyInvestmentCurrentValueRepository } from './investments/lazy-investment-current-value-repository.js';
 import { LazyInvestmentEventRepository } from './investments/lazy-investment-event-repository.js';
 import { LazyInvestmentRepository } from './investments/lazy-investment-repository.js';
 import { LazyManualExchangeQuoteRepository } from './money/lazy-manual-exchange-quote-repository.js';
@@ -301,6 +309,8 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     InvestmentTypeController,
     InvestmentController,
     InvestmentEventController,
+    InvestmentPositionController,
+    NetWorthController,
     ManualExchangeQuoteController,
     PasswordRecoveryController,
     SessionController,
@@ -320,6 +330,76 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     LazyBudgetRepository,
     LazyInvestmentRepository,
     LazyInvestmentEventRepository,
+    LazyInvestmentCurrentValueRepository,
+    {
+      inject: [
+        GetOwnedBalanceSummaryUseCase,
+        LazyInvestmentRepository,
+        LazyInvestmentEventRepository,
+        LazyInvestmentCurrentValueRepository,
+        ListOwnedManualExchangeQuotesUseCase,
+        LazyUserProfileRepository,
+      ],
+      provide: GetNetWorthUseCase,
+      useFactory: (
+        balances: GetOwnedBalanceSummaryUseCase,
+        investments: InvestmentRepository,
+        events: InvestmentEventRepository,
+        values: InvestmentCurrentValueRepository,
+        quotes: ListOwnedManualExchangeQuotesUseCase,
+        profiles: UserProfileRepository,
+      ): GetNetWorthUseCase =>
+        new GetNetWorthUseCase(
+          balances,
+          investments,
+          events,
+          values,
+          quotes,
+          new InvestmentCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+        ),
+    },
+    {
+      inject: [
+        LazyInvestmentRepository,
+        LazyInvestmentCurrentValueRepository,
+        LazyUserProfileRepository,
+      ],
+      provide: ReportInvestmentCurrentValueUseCase,
+      useFactory: (
+        investments: InvestmentRepository,
+        values: InvestmentCurrentValueRepository,
+        profiles: UserProfileRepository,
+      ): ReportInvestmentCurrentValueUseCase =>
+        new ReportInvestmentCurrentValueUseCase(
+          investments,
+          values,
+          new InvestmentCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [
+        LazyInvestmentRepository,
+        LazyInvestmentEventRepository,
+        LazyInvestmentCurrentValueRepository,
+        LazyUserProfileRepository,
+      ],
+      provide: ReadInvestmentPositionUseCase,
+      useFactory: (
+        investments: InvestmentRepository,
+        events: InvestmentEventRepository,
+        values: InvestmentCurrentValueRepository,
+        profiles: UserProfileRepository,
+      ): ReadInvestmentPositionUseCase =>
+        new ReadInvestmentPositionUseCase(
+          investments,
+          events,
+          values,
+          new InvestmentCalendar(profiles, new SystemClock()),
+        ),
+    },
     {
       inject: [LazyInvestmentRepository],
       provide: CreateInvestmentUseCase,

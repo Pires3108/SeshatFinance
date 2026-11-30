@@ -3,7 +3,16 @@ import { readdir, readFile } from 'node:fs/promises';
 
 import {
   ChangeInvestmentEventLifecycleUseCase,
+  ChangeInvestmentLifecycleUseCase,
   CreateInvestmentUseCase,
+  GetNetWorthUseCase,
+  GetOwnedAccountBalanceUseCase,
+  GetOwnedBalanceSummaryUseCase,
+  InvestmentCalendar,
+  InvestmentCurrentValueVersionConflictError,
+  InvestmentUnavailableForValueError,
+  ReadInvestmentPositionUseCase,
+  ReportInvestmentCurrentValueUseCase,
   InvestmentCustodyExceededError,
   InvestmentEventCurrencyMismatchError,
   InvestmentEventVersionConflictError,
@@ -26,6 +35,7 @@ import { PrismaAccountRepository } from '../accounts/prisma-account-repository.j
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { createPrismaClient } from '../prisma/create-prisma-client.js';
 import { PrismaTransactionRepository } from '../transactions/prisma-transaction-repository.js';
+import { PrismaInvestmentCurrentValueRepository } from './prisma-investment-current-value-repository.js';
 import { PrismaInvestmentEventRepository } from './prisma-investment-event-repository.js';
 import { PrismaInvestmentRepository } from './prisma-investment-repository.js';
 
@@ -35,7 +45,7 @@ const clock = { now: (): Date => now };
 const identifiers = { generate: (): string => randomUUID() };
 const brl = Currency.create('BRL', 2);
 
-describe('investment events in PostgreSQL (US-055, RN-073, INV-027)', () => {
+describe('investment events and position in PostgreSQL (US-055, US-056, RN-073, RN-074, INV-027)', () => {
   let stop: (() => Promise<void>) | undefined;
   let client: PrismaClient | undefined;
   const accountId = randomUUID();
@@ -346,5 +356,172 @@ describe('investment events in PostgreSQL (US-055, RN-073, INV-027)', () => {
           ${now}, ${now}, 1)
       `,
     ).rejects.toThrow(/investment_events_quantity_check/u);
+  });
+  function positionUseCases(): {
+    report: ReportInvestmentCurrentValueUseCase;
+    read: ReadInvestmentPositionUseCase;
+  } {
+    const investments = new PrismaInvestmentRepository(prisma());
+    const values = new PrismaInvestmentCurrentValueRepository(prisma());
+    const calendar = new InvestmentCalendar(
+      { findById: () => Promise.resolve(null) },
+      clock,
+    );
+    return {
+      read: new ReadInvestmentPositionUseCase(
+        investments,
+        new PrismaInvestmentEventRepository(prisma()),
+        values,
+        calendar,
+      ),
+      report: new ReportInvestmentCurrentValueUseCase(
+        investments,
+        values,
+        calendar,
+        clock,
+        identifiers,
+      ),
+    };
+  }
+
+  it('versions the reported value and adds later flows to it (RN-074)', async () => {
+    const investmentId = await createStock();
+    const { record } = useCases();
+    const { read, report } = positionUseCases();
+    await record.execute(command(investmentId));
+    const key = randomUUID();
+    const reportCommand = {
+      actorId: ownerId,
+      amount: '1600.00',
+      expectedVersion: 0,
+      idempotencyKey: key,
+      investmentId,
+      referenceDate: '2026-03-31',
+    };
+    const first = await report.execute(reportCommand);
+    const replayed = await report.execute(reportCommand);
+    expect(replayed.version).toBe(first.version);
+    await expect(
+      report.execute({ ...reportCommand, idempotencyKey: randomUUID() }),
+    ).rejects.toThrow(InvestmentCurrentValueVersionConflictError);
+
+    await record.execute(
+      command(investmentId, {
+        amount: '500.00',
+        occurredAt: new Date('2026-04-10T15:00:00.000Z'),
+        quantity: '20',
+      }),
+    );
+    const view = await read.execute({ actorId: ownerId, investmentId });
+    expect(view.currentValue?.referenceDate.toString()).toBe('2026-03-31');
+    expect(view.position).toMatchObject({
+      quantity: '120',
+      valueSource: 'reported',
+    });
+    expect(view.position.effectiveValue.toDecimal()).toBe('2100.00');
+    expect(view.position.cost.toDecimal()).toBe('2000.00');
+    expect(view.position.nominalResult.toDecimal()).toBe('100.00');
+    expect(view.position.returnPercent).toBe('5.0000');
+
+    const second = await report.execute({
+      ...reportCommand,
+      amount: '2050.00',
+      expectedVersion: 1,
+      idempotencyKey: randomUUID(),
+      referenceDate: '2026-04-30',
+    });
+    expect(second.version).toBe(2);
+    const audits = await prisma().financialAuditEvent.findMany({
+      where: {
+        resourceId: investmentId,
+        resourceType: 'investment_current_value',
+      },
+    });
+    expect(audits.map((audit) => audit.action).sort()).toEqual([
+      'created',
+      'updated',
+    ]);
+  });
+
+  it('refuses a value for an archived investment and a negative row', async () => {
+    const investmentId = await createStock();
+    await new ChangeInvestmentLifecycleUseCase(
+      new PrismaInvestmentRepository(prisma()),
+      clock,
+      identifiers,
+    ).execute({
+      action: 'archive',
+      actorId: ownerId,
+      expectedVersion: 1,
+      investmentId,
+    });
+    await expect(
+      positionUseCases().report.execute({
+        actorId: ownerId,
+        amount: '10.00',
+        expectedVersion: 0,
+        idempotencyKey: randomUUID(),
+        investmentId,
+        referenceDate: '2026-03-31',
+      }),
+    ).rejects.toThrow(InvestmentUnavailableForValueError);
+    await expect(
+      prisma().$executeRaw`
+        INSERT INTO "investment_current_values" ("investment_id", "owner_id",
+          "amount_minor_units", "currency_code", "currency_minor_unit_scale",
+          "reference_date", "created_at", "updated_at", "version")
+        VALUES (${investmentId}::uuid, ${ownerId}::uuid, -1, 'BRL', 2,
+          '2026-03-31', ${now}, ${now}, 1)
+      `,
+    ).rejects.toThrow(/investment_current_values_amount_check/u);
+  });
+  it('keeps net worth unchanged by an aporte with account and moves it with the reported value (US-057, INV-027)', async () => {
+    const accounts = new PrismaAccountRepository(prisma());
+    const netWorth = new GetNetWorthUseCase(
+      new GetOwnedBalanceSummaryUseCase(
+        accounts,
+        new GetOwnedAccountBalanceUseCase(
+          accounts,
+          new PrismaTransactionRepository(prisma()),
+        ),
+      ),
+      new PrismaInvestmentRepository(prisma()),
+      new PrismaInvestmentEventRepository(prisma()),
+      new PrismaInvestmentCurrentValueRepository(prisma()),
+      { execute: () => Promise.resolve([]) },
+      new InvestmentCalendar({ findById: () => Promise.resolve(null) }, clock),
+      clock,
+    );
+    const total = async (): Promise<string> =>
+      (await netWorth.execute(ownerId)).netWorth.total.toDecimal();
+    const before = await total();
+    const unquotedBefore = (await netWorth.execute(ownerId)).netWorth
+      .unconvertedCount;
+
+    const investmentId = await createStock();
+    await useCases().record.execute(command(investmentId));
+    expect(await total()).toBe(before);
+
+    const current = await positionUseCases().read.execute({
+      actorId: ownerId,
+      investmentId,
+    });
+    await positionUseCases().report.execute({
+      actorId: ownerId,
+      amount: current.position.effectiveValue
+        .add(Money.fromDecimal('250.00', brl))
+        .toDecimal(),
+      expectedVersion: 0,
+      idempotencyKey: randomUUID(),
+      investmentId,
+      referenceDate: '2026-11-27',
+    });
+    const after = await netWorth.execute(ownerId);
+    expect(
+      after.netWorth.total.subtract(Money.fromDecimal(before, brl)).toDecimal(),
+    ).toBe('250.00');
+    // The USD account has no quote: it stays apart, never as zero.
+    expect(after.netWorth.unconvertedCount).toBe(unquotedBefore);
+    expect(unquotedBefore).toBeGreaterThanOrEqual(1);
   });
 });

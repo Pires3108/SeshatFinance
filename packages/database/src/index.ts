@@ -36,4 +36,5 @@ export { PrismaGoalContributionRepository } from './goals/prisma-goal-contributi
 export { PrismaBudgetRepository } from './budgets/prisma-budget-repository.js';
 export { PrismaInvestmentRepository } from './investments/prisma-investment-repository.js';
 export { PrismaInvestmentEventRepository } from './investments/prisma-investment-event-repository.js';
+export { PrismaInvestmentCurrentValueRepository } from './investments/prisma-investment-current-value-repository.js';
 export { PrismaAccountReserveRepository } from './reserves/prisma-account-reserve-repository.js';

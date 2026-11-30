@@ -98,6 +98,45 @@ A Seshat Finance só registra. Nenhum aporte, resgate ou evento é executado em 
 - **Só eventos monetários, sem taxa contratada:** descartada, porque o RF-052 pede indexador e taxa como dados do investimento.
 - **Sem consolidação em BRL:** descartada, porque o RF-055 pede o saldo investido dentro do patrimônio.
 
+## Adendo de implementação (30/11/2026)
+
+Durante as US-055 a US-058 foram tomadas as decisões abaixo. As do titular são de 30/11/2026. As demais são técnicas e seguem a proposta do plano da sprint.
+
+**Perna na conta**
+
+- O aporte ou resgate com conta grava um lançamento vinculado na conta, ligado pelo `investment_events.transaction_id`. Não é uma transferência entre duas contas, porque o investimento não é uma conta.
+- O lançamento muda o saldo contábil. Ele fica fora de receitas, despesas, orçamentos e metas. Na visão temporal, ele é marcado como `investmentMovement`.
+- O lançamento só muda pelo evento. As rotas de lançamento, classificação, etiquetas e eliminação da lixeira respondem 409 para ele.
+- A renda (rendimento, dividendo, juros) com conta continua sendo uma receita comum.
+
+**Edição de evento (decisão do titular)**
+
+- Editar um evento não entra na Sprint 9. Para corrigir, o evento vai para a lixeira com o seu lançamento e um evento novo é registrado.
+- A edição com atualização do lançamento vinculado fica no backlog.
+
+**Valor atual informado**
+
+- Há uma linha por investimento, com versão e auditoria `investment-current-value`.
+- O valor aceito é `>= 0`.
+- A data de referência vai do início do investimento até hoje, no fuso do perfil.
+- Repetir o mesmo valor com a mesma data é recusado (422). Repetir com a mesma chave devolve a mesma versão.
+- Os eventos com data igual à de referência já fazem parte do valor informado. Só os posteriores somam ou subtraem.
+
+**Rentabilidade**
+
+- É o resultado nominal dividido pelo total de aportes, em percentual, com 4 casas e HALF_UP.
+- Não é ponderada no tempo nem anualizada.
+
+**Patrimônio**
+
+- O cartão "Patrimônio em BRL" fica em `/investimentos`, porque a página inicial é pública (decisão do titular).
+- A conversão por cotação manual de metas e de patrimônio é a mesma função (`money/presentation-conversion.ts`).
+
+**Limites**
+
+- O teto da listagem é de 500 investimentos por titular.
+- A posição considera todos os eventos do investimento.
+
 ## Referências e rastreabilidade
 
 Decisões tomadas pelo titular do produto em 26/11/2026, ao planejar a Sprint 9. A verificação fica na US-058, com a matriz de rastreabilidade da Sprint 9.

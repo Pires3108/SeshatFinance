@@ -25,8 +25,6 @@ import {
 } from '../idempotency/idempotency-records.js';
 import { PrismaTransactionRunner } from '../prisma/prisma-transaction-runner.js';
 
-const MAX_EVENTS = 1000;
-
 type TransactionClient = PrismaTransactionRunner['transactionClient'];
 
 export class PrismaInvestmentEventRepository implements InvestmentEventRepository {
@@ -60,8 +58,8 @@ export class PrismaInvestmentEventRepository implements InvestmentEventRepositor
     ownerId: string,
   ): Promise<readonly InvestmentEvent[]> {
     const rows = await this.client.investmentEvent.findMany({
+      // No page limit: the position is derived from every event.
       orderBy: [{ occurredOn: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
-      take: MAX_EVENTS,
       where: { investmentId, ownerId },
     });
     return rows.map(restore);

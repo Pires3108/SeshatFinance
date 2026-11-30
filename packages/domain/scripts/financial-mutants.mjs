@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Targeted mutation check for the Sprint 7 calculations (US-048, ADR-042)
- * and the Sprint 8 goals, reserves and budgets (US-053, ADR-043).
+ * the Sprint 8 goals, reserves and budgets (US-053, ADR-043) and the
+ * Sprint 9 investment position and net worth (US-058, ADR-044).
  *
  * Each mutant is a deliberate, named defect in a financial algorithm. The
  * check applies one mutant at a time to the Domain sources, runs the specs
@@ -201,6 +202,92 @@ export const mutants = [
     invariant: 'US-052: a limit change rewrites past months',
     replace: "    if (next.effectiveFrom < '0000-01') {",
     specs: ['src/reserves', 'src/goals', 'src/budgets'],
+  },
+  {
+    file: 'src/investments/investment-position.ts',
+    find: '              : cost.multiply(held.subtract(sold).divide(held));',
+    id: 'investment-cost-rounded-early',
+    invariant: 'RN-072: the average cost is rounded at each resgate',
+    replace:
+      '              : Rational.of(\n                  cost.multiply(held.subtract(sold).divide(held)).roundHalfUp(),\n                );',
+    specs: ['src/investments'],
+  },
+  {
+    file: 'src/investments/investment-position.ts',
+    find: '              : cost.multiply(held.subtract(sold).divide(held));',
+    id: 'investment-redemption-cost-not-proportional',
+    invariant:
+      'INV-028: a resgate removes its amount, not its share, of the cost',
+    replace: '              : cost.subtract(Rational.of(amount));',
+    specs: ['src/investments'],
+  },
+  {
+    file: 'src/investments/investment-position.ts',
+    find: '            incomeReinvested += amount;',
+    id: 'investment-reinvested-income-in-cost',
+    invariant: 'INV-028: reinvested income is added to the cost',
+    replace:
+      '            incomeReinvested += amount;\n            cost = cost.add(Rational.of(amount));',
+    specs: ['src/investments'],
+  },
+  {
+    file: 'src/investments/investment-position.ts',
+    find: 'const after = cutoff === null || event.occurredOn > cutoff;',
+    id: 'investment-flows-on-report-date-counted',
+    invariant: 'RN-074: flows on the reference date are added twice',
+    replace: 'const after = cutoff === null || event.occurredOn >= cutoff;',
+    specs: ['src/investments'],
+  },
+  {
+    file: 'src/investments/investment-position.ts',
+    find: '            incomePaidOut += amount;',
+    id: 'investment-paid-out-income-in-value',
+    invariant: 'INV-028: income paid to an account also raises the value',
+    replace:
+      '            incomePaidOut += amount;\n            if (after) flowsAfterReport += amount;',
+    specs: ['src/investments'],
+  },
+  {
+    file: 'src/investments/investment-position.ts',
+    find: "      case 'fee':\n        fees += amount;",
+    id: 'investment-fee-in-effective-value',
+    invariant: 'ADR-044: a fee after the report lowers the effective value',
+    replace:
+      "      case 'fee':\n        fees += amount;\n        if (after) flowsAfterReport -= amount;",
+    specs: ['src/investments'],
+  },
+  {
+    file: 'src/investments/investment-position.ts',
+    find: '    effective + redemptions + incomePaidOut - contributions - fees - taxes;',
+    id: 'investment-result-ignores-paid-out-income',
+    invariant: 'ADR-044: the nominal result drops income paid to an account',
+    replace: '    effective + redemptions - contributions - fees - taxes;',
+    specs: ['src/investments'],
+  },
+  {
+    file: 'src/investments/investment-position.ts',
+    find: '            Rational.of(nominal * 100n, contributions),',
+    id: 'investment-return-over-wrong-base',
+    invariant: 'ADR-044: the return is divided by aportes plus costs',
+    replace:
+      '            Rational.of(nominal * 100n, contributions + fees + taxes),',
+    specs: ['src/investments'],
+  },
+  {
+    file: 'src/investments/net-worth.ts',
+    find: "      (line) => line.conversion.status === 'unavailable',",
+    id: 'net-worth-unquoted-not-flagged',
+    invariant: 'INV-049: an item without a quote is not reported apart',
+    replace: "      (line) => line.conversion.status !== 'available',",
+    specs: ['src/investments'],
+  },
+  {
+    file: 'src/investments/net-worth.ts',
+    find: '    total: accountsTotal.add(investedTotal),',
+    id: 'net-worth-invested-counted-twice',
+    invariant: 'INV-027: the invested total is counted twice in net worth',
+    replace: '    total: accountsTotal.add(investedTotal).add(investedTotal),',
+    specs: ['src/investments'],
   },
 ];
 

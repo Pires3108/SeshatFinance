@@ -182,6 +182,29 @@ export {
   type InvestmentEventSnapshot,
 } from './investments/investment-event.js';
 export {
+  InvestmentCurrentValue,
+  InvalidInvestmentCurrentValueError,
+  type InvestmentCurrentValueSnapshot,
+} from './investments/investment-current-value.js';
+export {
+  calculateInvestmentPosition,
+  RETURN_PERCENT_SCALE,
+  type InvestmentPosition,
+  type InvestmentValueSource,
+} from './investments/investment-position.js';
+export {
+  consolidateNetWorth,
+  convertedAmount,
+  NET_WORTH_CURRENCY,
+  type NetWorth,
+  type NetWorthItem,
+} from './investments/net-worth.js';
+export {
+  convertForPresentation,
+  InvalidPresentationQuoteError,
+  type PresentationConversion,
+} from './money/presentation-conversion.js';
+export {
   FamilyGroup,
   FamilyGroupMembership,
   InvalidFamilyGroupError,
