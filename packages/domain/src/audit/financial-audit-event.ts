@@ -33,6 +33,7 @@ export const financialAuditResourceTypes = [
   'investment',
   'investment-event',
   'investment-current-value',
+  'recurrence-rule',
 ] as const;
 
 export type FinancialAuditResourceType =

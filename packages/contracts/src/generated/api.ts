@@ -1193,6 +1193,127 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/recurrences": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List the holder recurrence rules (active and ended by default) */
+        readonly get: operations["RecurrenceRuleController_list"];
+        readonly put?: never;
+        /** Register a recurrence rule; it never creates a transaction nor changes a balance */
+        readonly post: operations["RecurrenceRuleController_create"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/recurrences/preview": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Preview the next dates of an unsaved rule within the 12-month horizon; writes nothing */
+        readonly post: operations["RecurrenceRuleController_preview"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/recurrences/{ruleId}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Read one owned recurrence rule */
+        readonly get: operations["RecurrenceRuleController_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        /** Change the terms from effectiveFrom on (version v+1); earlier dates keep theirs */
+        readonly patch: operations["RecurrenceRuleController_revise"];
+        readonly trace?: never;
+    };
+    readonly "/api/v1/recurrences/{ruleId}/pause": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Pause from a date on; paused dates are not projected */
+        readonly post: operations["RecurrenceRuleController_pause"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/recurrences/{ruleId}/resume": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Resume a paused rule from a date on */
+        readonly post: operations["RecurrenceRuleController_resume"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/recurrences/{ruleId}/lifecycle": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** End (keeps today, stops later occurrences), move to trash or restore */
+        readonly post: operations["RecurrenceRuleController_lifecycle"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/forecast/occurrences": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Projected occurrences in [from, to) within 12 months; computed on read, never in any balance */
+        readonly get: operations["ForecastOccurrenceController_list"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/manual-exchange-quotes": {
         readonly parameters: {
             readonly query?: never;
@@ -8872,6 +8993,1529 @@ export interface operations {
             };
         };
     };
+    readonly RecurrenceRuleController_list: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Only rules in this lifecycle; without it, trashed are hidden. */
+                readonly lifecycle?: "active" | "ended" | "trashed";
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly {
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        readonly current: {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        };
+                        readonly currentVersion: number;
+                        /** Format: date */
+                        readonly endedOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "ended" | "trashed";
+                        /** @description Up to three next projected dates from today within 12 months. */
+                        readonly nextOccurrences: readonly string[];
+                        /** Format: date */
+                        readonly startOn: string;
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                        readonly versions: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        }[];
+                    }[];
+                };
+            };
+            /** @description Unknown lifecycle */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly RecurrenceRuleController_create: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409. */
+                readonly "Idempotency-Key": string;
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** Format: uuid */
+                    readonly accountId?: string | null;
+                    /** @description Positive decimal string in the currency (never a number). */
+                    readonly amount: string;
+                    /** Format: uuid */
+                    readonly categoryId?: string | null;
+                    /** Format: uuid */
+                    readonly costCenterId?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Owned active counterparty; exclusive with counterpartyName.
+                     */
+                    readonly counterpartyId?: string | null;
+                    readonly counterpartyName?: string | null;
+                    readonly currencyCode: string;
+                    readonly currencyMinorUnitScale: number;
+                    /**
+                     * @description Only for the custom frequency.
+                     * @enum {string|null}
+                     */
+                    readonly customUnit?: "day" | "week" | "month" | "year" | null;
+                    readonly description: string;
+                    /**
+                     * Format: date
+                     * @description Inclusive end date; not together with occurrenceCount.
+                     */
+                    readonly endOn?: string | null;
+                    /** @enum {string} */
+                    readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                    /** @description N of "every N units"; 1 unless the frequency is custom. */
+                    readonly intervalCount?: number;
+                    /** @enum {string} */
+                    readonly kind: "income" | "expense";
+                    readonly mandatory: boolean;
+                    /**
+                     * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                     * @enum {string}
+                     */
+                    readonly missingDayPolicy?: "last-valid-day" | "skip";
+                    /** @description Inclusive count over the series, paused and skipped dates included. */
+                    readonly occurrenceCount?: number | null;
+                    /** Format: uuid */
+                    readonly subcategoryId?: string | null;
+                    /**
+                     * Format: date
+                     * @description Anchor and first occurrence; fixed after creation.
+                     */
+                    readonly startOn: string;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        readonly current: {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        };
+                        readonly currentVersion: number;
+                        /** Format: date */
+                        readonly endedOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "ended" | "trashed";
+                        /** @description Up to three next projected dates from today within 12 months. */
+                        readonly nextOccurrences: readonly string[];
+                        /** Format: date */
+                        readonly startOn: string;
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                        readonly versions: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        }[];
+                    };
+                };
+            };
+            /** @description Malformed request or key */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Idempotency key reused */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Impossible combination or reference not available */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly RecurrenceRuleController_preview: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** Format: uuid */
+                    readonly accountId?: string | null;
+                    /** @description Positive decimal string in the currency (never a number). */
+                    readonly amount: string;
+                    /** Format: uuid */
+                    readonly categoryId?: string | null;
+                    /** Format: uuid */
+                    readonly costCenterId?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Owned active counterparty; exclusive with counterpartyName.
+                     */
+                    readonly counterpartyId?: string | null;
+                    readonly counterpartyName?: string | null;
+                    readonly currencyCode: string;
+                    readonly currencyMinorUnitScale: number;
+                    /**
+                     * @description Only for the custom frequency.
+                     * @enum {string|null}
+                     */
+                    readonly customUnit?: "day" | "week" | "month" | "year" | null;
+                    readonly description: string;
+                    /**
+                     * Format: date
+                     * @description Inclusive end date; not together with occurrenceCount.
+                     */
+                    readonly endOn?: string | null;
+                    /** @enum {string} */
+                    readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                    /** @description N of "every N units"; 1 unless the frequency is custom. */
+                    readonly intervalCount?: number;
+                    /** @enum {string} */
+                    readonly kind: "income" | "expense";
+                    readonly mandatory: boolean;
+                    /**
+                     * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                     * @enum {string}
+                     */
+                    readonly missingDayPolicy?: "last-valid-day" | "skip";
+                    /** @description Inclusive count over the series, paused and skipped dates included. */
+                    readonly occurrenceCount?: number | null;
+                    /** Format: uuid */
+                    readonly subcategoryId?: string | null;
+                    /**
+                     * Format: date
+                     * @description Anchor and first occurrence; fixed after creation.
+                     */
+                    readonly startOn: string;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /**
+                         * Format: date
+                         * @description Exclusive end of the horizon (today + 12 months).
+                         */
+                        readonly horizonEnd: string;
+                        /** @description Up to 12 next projected dates from today. */
+                        readonly occurrences: readonly string[];
+                    };
+                };
+            };
+            /** @description Malformed request */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Impossible combination */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly RecurrenceRuleController_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly ruleId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        readonly current: {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        };
+                        readonly currentVersion: number;
+                        /** Format: date */
+                        readonly endedOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "ended" | "trashed";
+                        /** @description Up to three next projected dates from today within 12 months. */
+                        readonly nextOccurrences: readonly string[];
+                        /** Format: date */
+                        readonly startOn: string;
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                        readonly versions: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        }[];
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned rule not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly RecurrenceRuleController_revise: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Current rule version. Missing: 428. Stale: 409. */
+                readonly "If-Match": string;
+            };
+            readonly path: {
+                readonly ruleId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** Format: uuid */
+                    readonly accountId?: string | null;
+                    /** @description Positive decimal string in the currency (never a number). */
+                    readonly amount?: string;
+                    /** Format: uuid */
+                    readonly categoryId?: string | null;
+                    /** Format: uuid */
+                    readonly costCenterId?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Owned active counterparty; exclusive with counterpartyName.
+                     */
+                    readonly counterpartyId?: string | null;
+                    readonly counterpartyName?: string | null;
+                    readonly currencyCode?: string;
+                    readonly currencyMinorUnitScale?: number;
+                    /**
+                     * @description Only for the custom frequency.
+                     * @enum {string|null}
+                     */
+                    readonly customUnit?: "day" | "week" | "month" | "year" | null;
+                    readonly description?: string;
+                    /**
+                     * Format: date
+                     * @description Inclusive end date; not together with occurrenceCount.
+                     */
+                    readonly endOn?: string | null;
+                    /** @enum {string} */
+                    readonly frequency?: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                    /** @description N of "every N units"; 1 unless the frequency is custom. */
+                    readonly intervalCount?: number;
+                    /** @enum {string} */
+                    readonly kind?: "income" | "expense";
+                    readonly mandatory?: boolean;
+                    /**
+                     * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                     * @enum {string}
+                     */
+                    readonly missingDayPolicy?: "last-valid-day" | "skip";
+                    /** @description Inclusive count over the series, paused and skipped dates included. */
+                    readonly occurrenceCount?: number | null;
+                    /** Format: uuid */
+                    readonly subcategoryId?: string | null;
+                    /** Format: date */
+                    readonly effectiveFrom: string;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        readonly current: {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        };
+                        readonly currentVersion: number;
+                        /** Format: date */
+                        readonly endedOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "ended" | "trashed";
+                        /** @description Up to three next projected dates from today within 12 months. */
+                        readonly nextOccurrences: readonly string[];
+                        /** Format: date */
+                        readonly startOn: string;
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                        readonly versions: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        }[];
+                    };
+                };
+            };
+            /** @description Malformed request or If-Match */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned rule not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale If-Match version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Impossible combination, reference or lifecycle */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match missing */
+            readonly 428: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly RecurrenceRuleController_pause: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Current rule version. Missing: 428. Stale: 409. */
+                readonly "If-Match": string;
+            };
+            readonly path: {
+                readonly ruleId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** Format: date */
+                    readonly from: string;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        readonly current: {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        };
+                        readonly currentVersion: number;
+                        /** Format: date */
+                        readonly endedOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "ended" | "trashed";
+                        /** @description Up to three next projected dates from today within 12 months. */
+                        readonly nextOccurrences: readonly string[];
+                        /** Format: date */
+                        readonly startOn: string;
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                        readonly versions: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        }[];
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned rule not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale If-Match version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Already paused, not active or date before the newest version */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match missing */
+            readonly 428: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly RecurrenceRuleController_resume: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Current rule version. Missing: 428. Stale: 409. */
+                readonly "If-Match": string;
+            };
+            readonly path: {
+                readonly ruleId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** Format: date */
+                    readonly from: string;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        readonly current: {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        };
+                        readonly currentVersion: number;
+                        /** Format: date */
+                        readonly endedOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "ended" | "trashed";
+                        /** @description Up to three next projected dates from today within 12 months. */
+                        readonly nextOccurrences: readonly string[];
+                        /** Format: date */
+                        readonly startOn: string;
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                        readonly versions: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        }[];
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned rule not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale If-Match version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not paused, not active or date before the newest version */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match missing */
+            readonly 428: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly RecurrenceRuleController_lifecycle: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Current rule version. Missing: 428. Stale: 409. */
+                readonly "If-Match": string;
+            };
+            readonly path: {
+                readonly ruleId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** @enum {string} */
+                    readonly action: "end" | "trash" | "restore";
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        readonly current: {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        };
+                        readonly currentVersion: number;
+                        /** Format: date */
+                        readonly endedOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "ended" | "trashed";
+                        /** @description Up to three next projected dates from today within 12 months. */
+                        readonly nextOccurrences: readonly string[];
+                        /** Format: date */
+                        readonly startOn: string;
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                        readonly versions: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Owned active counterparty; exclusive with counterpartyName.
+                             */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /**
+                             * @description Only for the custom frequency.
+                             * @enum {string|null}
+                             */
+                            readonly customUnit: "day" | "week" | "month" | "year" | null;
+                            readonly description: string;
+                            /**
+                             * Format: date
+                             * @description Inclusive end date; not together with occurrenceCount.
+                             */
+                            readonly endOn: string | null;
+                            /** @enum {string} */
+                            readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                            /** @description N of "every N units"; 1 unless the frequency is custom. */
+                            readonly intervalCount: number;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                             * @enum {string}
+                             */
+                            readonly missingDayPolicy: "last-valid-day" | "skip";
+                            /** @description Inclusive count over the series, paused and skipped dates included. */
+                            readonly occurrenceCount: number | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: date */
+                            readonly effectiveFrom: string;
+                            readonly number: number;
+                            /** @enum {string} */
+                            readonly status: "active" | "paused";
+                        }[];
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned rule not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale If-Match version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Transition not allowed from the current lifecycle */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match missing */
+            readonly 428: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastOccurrenceController_list: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Exclusive civil date; defaults to the horizon end. After it: 422. */
+                readonly to?: string;
+                /** @description Inclusive civil date; defaults to today in the holder zone. */
+                readonly from?: string;
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /**
+                         * Format: date
+                         * @description Inclusive civil date.
+                         */
+                        readonly from: string;
+                        /**
+                         * Format: date
+                         * @description Exclusive end of the 12-month horizon (today + 12 months).
+                         */
+                        readonly horizonEnd: string;
+                        readonly occurrences: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /** Format: uuid */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            readonly description: string;
+                            /** @description Stable opaque occurrence id (rule + version + civil date); URL-safe. */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /** Format: uuid */
+                            readonly ruleId: string;
+                            readonly ruleVersion: number;
+                            /** Format: date */
+                            readonly scheduledOn: string;
+                            /** @enum {string} */
+                            readonly source: "recurrence";
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            readonly timeZone: string;
+                        }[];
+                        /**
+                         * Format: date
+                         * @description Exclusive civil date.
+                         */
+                        readonly to: string;
+                        /** @description Projected income and expense per currency; currencies are never summed together. */
+                        readonly totals: readonly {
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** @description Decimal string. */
+                            readonly expense: string;
+                            /** @description Decimal string. */
+                            readonly income: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Malformed date or unknown parameter */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description UNPROCESSABLE_REQUEST: impossible date, from before today, from not before to, or to after the horizon end. FORECAST_WINDOW_TOO_LARGE: more than 5000 occurrences; narrow the window. FORECAST_TOO_MANY_RULES: too many rules overlap the window. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     readonly ManualExchangeQuoteController_list: {
         readonly parameters: {
             readonly query?: never;
@@ -10824,7 +12468,7 @@ export interface operations {
         readonly parameters: {
             readonly query?: {
                 readonly resourceId?: unknown;
-                readonly resourceType?: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value";
+                readonly resourceType?: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule";
                 readonly limit?: number;
                 readonly afterSequence?: string;
             };
@@ -10849,7 +12493,7 @@ export interface operations {
                         readonly actorId: string;
                         readonly action: string;
                         /** @enum {string} */
-                        readonly resourceType: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value";
+                        readonly resourceType: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule";
                         /** Format: uuid */
                         readonly resourceId: string;
                         /** @enum {string} */

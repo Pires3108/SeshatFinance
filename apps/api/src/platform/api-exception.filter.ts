@@ -11,6 +11,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { CorrelationContext } from './correlation-context.js';
 import { PrivacySafeLogger } from './privacy-safe-logger.js';
 import { PasswordRejectedException } from './password-rejected.exception.js';
+import { PublicErrorException } from './public-error.exception.js';
 
 type ErrorEnvelope = Readonly<{
   error: Readonly<{
@@ -43,11 +44,15 @@ export class ApiExceptionFilter implements ExceptionFilter {
         code:
           exception instanceof PasswordRejectedException
             ? 'PASSWORD_REJECTED'
-            : publicErrorCode(status),
+            : exception instanceof PublicErrorException
+              ? exception.publicCode
+              : publicErrorCode(status),
         message:
           exception instanceof PasswordRejectedException
             ? 'A senha não atende à política de segurança.'
-            : publicErrorMessage(status),
+            : exception instanceof PublicErrorException
+              ? exception.publicMessage
+              : publicErrorMessage(status),
         correlationId,
       },
     };
@@ -71,6 +76,7 @@ function publicErrorCode(status: number): string {
   if (status === 404) return 'NOT_FOUND';
   if (status === 409) return 'CONFLICT';
   if (status === 422) return 'UNPROCESSABLE_REQUEST';
+  if (status === 428) return 'PRECONDITION_REQUIRED';
   if (status === 429) return 'RATE_LIMITED';
   if (status === 503) return 'SERVICE_UNAVAILABLE';
   return 'INTERNAL_ERROR';
@@ -84,6 +90,9 @@ function publicErrorMessage(status: number): string {
   if (status === 409) return 'A solicitação está em conflito.';
   if (status === 422)
     return 'A solicitação é válida, mas não pode ser aplicada.';
+  if (status === 428) {
+    return 'Informe a versão atual do registro para alterá-lo.';
+  }
   if (status === 429) {
     return 'Muitas solicitações. Tente novamente mais tarde.';
   }

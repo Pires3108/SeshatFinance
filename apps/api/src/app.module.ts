@@ -179,6 +179,19 @@ import {
   type TransferLifecycleRepository,
   type TransferReadRepository,
   type LinkedRefundRepository,
+  ChangeRecurrenceRuleLifecycleUseCase,
+  CreateRecurrenceRuleUseCase,
+  ForecastCalendar,
+  GetRecurrenceRuleUseCase,
+  ListForecastOccurrencesUseCase,
+  ListRecurrenceRulesUseCase,
+  PauseRecurrenceRuleUseCase,
+  PreviewRecurrenceOccurrencesUseCase,
+  RecurrenceForecastSource,
+  ResumeRecurrenceRuleUseCase,
+  ReviseRecurrenceRuleUseCase,
+  type RecurrenceReferenceSources,
+  type RecurrenceRuleRepository,
 } from '@seshat/application';
 import { Module } from '@nestjs/common';
 import { createClient } from '@supabase/supabase-js';
@@ -254,6 +267,9 @@ import { NetWorthController } from './investments/net-worth.controller.js';
 import { LazyInvestmentCurrentValueRepository } from './investments/lazy-investment-current-value-repository.js';
 import { LazyInvestmentEventRepository } from './investments/lazy-investment-event-repository.js';
 import { LazyInvestmentRepository } from './investments/lazy-investment-repository.js';
+import { ForecastOccurrenceController } from './forecasts/forecast-occurrence.controller.js';
+import { RecurrenceRuleController } from './forecasts/recurrence-rule.controller.js';
+import { LazyRecurrenceRuleRepository } from './forecasts/lazy-recurrence-rule-repository.js';
 import { LazyManualExchangeQuoteRepository } from './money/lazy-manual-exchange-quote-repository.js';
 import { ManualExchangeQuoteController } from './money/manual-exchange-quote.controller.js';
 import { CorrelationContext } from './platform/correlation-context.js';
@@ -311,6 +327,8 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     InvestmentEventController,
     InvestmentPositionController,
     NetWorthController,
+    RecurrenceRuleController,
+    ForecastOccurrenceController,
     ManualExchangeQuoteController,
     PasswordRecoveryController,
     SessionController,
@@ -326,6 +344,158 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     TrashEliminationController,
   ],
   providers: [
+    LazyRecurrenceRuleRepository,
+    {
+      inject: [
+        LazyRecurrenceRuleRepository,
+        LazyAccountRepository,
+        LazyCategoryRepository,
+        LazyCostCenterRepository,
+        LazyCounterpartyRepository,
+        LazyUserProfileRepository,
+      ],
+      provide: CreateRecurrenceRuleUseCase,
+      useFactory: (
+        rules: RecurrenceRuleRepository,
+        accounts: AccountRepository,
+        categories: CategoryRepository,
+        costCenters: CostCenterRepository,
+        counterparties: CounterpartyRepository,
+        profiles: UserProfileRepository,
+      ): CreateRecurrenceRuleUseCase =>
+        new CreateRecurrenceRuleUseCase(
+          rules,
+          recurrenceReferences(
+            accounts,
+            categories,
+            costCenters,
+            counterparties,
+          ),
+          new ForecastCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [
+        LazyRecurrenceRuleRepository,
+        LazyAccountRepository,
+        LazyCategoryRepository,
+        LazyCostCenterRepository,
+        LazyCounterpartyRepository,
+        LazyUserProfileRepository,
+      ],
+      provide: ReviseRecurrenceRuleUseCase,
+      useFactory: (
+        rules: RecurrenceRuleRepository,
+        accounts: AccountRepository,
+        categories: CategoryRepository,
+        costCenters: CostCenterRepository,
+        counterparties: CounterpartyRepository,
+        profiles: UserProfileRepository,
+      ): ReviseRecurrenceRuleUseCase =>
+        new ReviseRecurrenceRuleUseCase(
+          rules,
+          recurrenceReferences(
+            accounts,
+            categories,
+            costCenters,
+            counterparties,
+          ),
+          new ForecastCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [LazyRecurrenceRuleRepository, LazyUserProfileRepository],
+      provide: ListRecurrenceRulesUseCase,
+      useFactory: (
+        rules: RecurrenceRuleRepository,
+        profiles: UserProfileRepository,
+      ): ListRecurrenceRulesUseCase =>
+        new ListRecurrenceRulesUseCase(
+          rules,
+          new ForecastCalendar(profiles, new SystemClock()),
+        ),
+    },
+    {
+      inject: [LazyRecurrenceRuleRepository, LazyUserProfileRepository],
+      provide: GetRecurrenceRuleUseCase,
+      useFactory: (
+        rules: RecurrenceRuleRepository,
+        profiles: UserProfileRepository,
+      ): GetRecurrenceRuleUseCase =>
+        new GetRecurrenceRuleUseCase(
+          rules,
+          new ForecastCalendar(profiles, new SystemClock()),
+        ),
+    },
+    {
+      inject: [LazyRecurrenceRuleRepository, LazyUserProfileRepository],
+      provide: PauseRecurrenceRuleUseCase,
+      useFactory: (
+        rules: RecurrenceRuleRepository,
+        profiles: UserProfileRepository,
+      ): PauseRecurrenceRuleUseCase =>
+        new PauseRecurrenceRuleUseCase(
+          rules,
+          new ForecastCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [LazyRecurrenceRuleRepository, LazyUserProfileRepository],
+      provide: ResumeRecurrenceRuleUseCase,
+      useFactory: (
+        rules: RecurrenceRuleRepository,
+        profiles: UserProfileRepository,
+      ): ResumeRecurrenceRuleUseCase =>
+        new ResumeRecurrenceRuleUseCase(
+          rules,
+          new ForecastCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [LazyRecurrenceRuleRepository, LazyUserProfileRepository],
+      provide: ChangeRecurrenceRuleLifecycleUseCase,
+      useFactory: (
+        rules: RecurrenceRuleRepository,
+        profiles: UserProfileRepository,
+      ): ChangeRecurrenceRuleLifecycleUseCase =>
+        new ChangeRecurrenceRuleLifecycleUseCase(
+          rules,
+          new ForecastCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [LazyRecurrenceRuleRepository, LazyUserProfileRepository],
+      provide: ListForecastOccurrencesUseCase,
+      useFactory: (
+        rules: LazyRecurrenceRuleRepository,
+        profiles: UserProfileRepository,
+      ): ListForecastOccurrencesUseCase =>
+        new ListForecastOccurrencesUseCase(
+          [new RecurrenceForecastSource(rules)],
+          new ForecastCalendar(profiles, new SystemClock()),
+        ),
+    },
+    {
+      inject: [LazyUserProfileRepository],
+      provide: PreviewRecurrenceOccurrencesUseCase,
+      useFactory: (
+        profiles: UserProfileRepository,
+      ): PreviewRecurrenceOccurrencesUseCase =>
+        new PreviewRecurrenceOccurrencesUseCase(
+          new ForecastCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+        ),
+    },
     LazyAccountReserveRepository,
     LazyBudgetRepository,
     LazyInvestmentRepository,
@@ -2283,4 +2453,13 @@ function budgetKit(
       calendar,
     ),
   };
+}
+
+function recurrenceReferences(
+  accounts: AccountRepository,
+  categories: CategoryRepository,
+  costCenters: CostCenterRepository,
+  counterparties: CounterpartyRepository,
+): RecurrenceReferenceSources {
+  return { accounts, categories, costCenters, counterparties };
 }

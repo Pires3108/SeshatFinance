@@ -464,3 +464,120 @@ button:focus-visible {
   margin: 0.3rem 0 0;
   font-weight: 700;
 }
+
+/* Previsões e recorrências (US-059/US-060): nothing wider than the viewport. */
+.forecast-shell .site-header {
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+}
+.forecast-page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.forecast-page .account-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+  max-width: 40rem;
+}
+.forecast-page .account-form > * {
+  min-width: 0;
+}
+.forecast-page .account-form label {
+  margin-top: 0.75rem;
+  font-weight: 650;
+}
+.forecast-page .account-form input,
+.forecast-page .account-form select,
+.recurrence-card input,
+.recurrence-card select {
+  min-height: 2.75rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.4rem 0.6rem;
+  font: inherit;
+}
+.forecast-page [aria-invalid='true'] {
+  border: 2px solid #a52d2d;
+}
+.recurrence-list {
+  display: grid;
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+.recurrence-card {
+  min-width: 0;
+  border: 1px solid #b8ceca;
+  background: #fff;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+.recurrence-card h2 {
+  margin-top: 0;
+}
+.confirm-panel {
+  margin-top: 1rem;
+  border-left: 4px solid #a52d2d;
+  padding-left: 1rem;
+}
+.table-scroll {
+  max-width: 100%;
+  margin: 1rem 0;
+  overflow-x: auto;
+}
+.table-scroll:focus-visible {
+  outline: 2px solid #176a61;
+  outline-offset: 2px;
+}
+.forecast-page table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.forecast-page caption {
+  padding: 0.5rem 0;
+  text-align: left;
+  font-weight: 650;
+}
+.forecast-page th,
+.forecast-page td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #b8ceca;
+  text-align: left;
+  vertical-align: top;
+}
+@media (max-width: 600px) {
+  .stack-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .stack-table caption {
+    display: block;
+    width: 100%;
+  }
+  .stack-table,
+  .stack-table tbody,
+  .stack-table tr,
+  .stack-table th,
+  .stack-table td {
+    display: block;
+    width: 100%;
+  }
+  .stack-table tr {
+    padding: 0.5rem 0;
+    border-bottom: 1px solid #b8ceca;
+  }
+  .forecast-page .stack-table th,
+  .forecast-page .stack-table td {
+    padding: 0.2rem 0;
+    border-bottom: 0;
+  }
+  .stack-table [data-label]::before {
+    content: attr(data-label) ': ';
+    font-weight: 650;
+  }
+}

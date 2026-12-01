@@ -604,3 +604,52 @@ export {
   type ChangeBudgetCommand,
   type CreateBudgetCommand,
 } from './budgets/manage-budget.js';
+export {
+  FORECAST_HORIZON_MONTHS,
+  ForecastCalendar,
+  type ForecastHorizon,
+} from './forecasts/forecast-calendar.js';
+export {
+  ChangeRecurrenceRuleLifecycleUseCase,
+  CREATE_RECURRENCE_RULE_OPERATION,
+  CreateRecurrenceRuleUseCase,
+  GetRecurrenceRuleUseCase,
+  InvalidRecurrenceReferenceError,
+  ListRecurrenceRulesUseCase,
+  NEXT_OCCURRENCES_LIMIT,
+  parseRecurrenceRuleResponse,
+  PauseRecurrenceRuleUseCase,
+  RecurrenceRuleNotFoundError,
+  RecurrenceRuleVersionConflictError,
+  ResumeRecurrenceRuleUseCase,
+  ReviseRecurrenceRuleUseCase,
+  serializeRecurrenceRuleResponse,
+  type ChangeRecurrenceRuleLifecycleCommand,
+  type CreateRecurrenceRuleCommand,
+  type PauseRecurrenceRuleCommand,
+  type RecurrenceReferenceSources,
+  type RecurrenceRuleLifecycleAction,
+  type RecurrenceRuleRepository,
+  type RecurrenceRuleView,
+  type RecurrenceRuleWrite,
+  type RecurrenceTermsChanges,
+  type RecurrenceTermsInput,
+  type ReviseRecurrenceRuleCommand,
+  toRecurrenceTerms,
+} from './forecasts/manage-recurrence-rule.js';
+export {
+  ForecastSourceLimitError,
+  ListForecastOccurrencesUseCase,
+  MAX_PROJECTION_RULES,
+  RecurrenceForecastSource,
+  type ForecastOccurrencesView,
+  type ForecastSource,
+  type ListForecastOccurrencesQuery,
+  type RecurrenceProjectionReader,
+} from './forecasts/list-forecast-occurrences.js';
+export {
+  PreviewRecurrenceOccurrencesUseCase,
+  RECURRENCE_PREVIEW_LIMIT,
+  type PreviewRecurrenceOccurrencesCommand,
+  type RecurrenceOccurrencesPreview,
+} from './forecasts/preview-recurrence-occurrences.js';

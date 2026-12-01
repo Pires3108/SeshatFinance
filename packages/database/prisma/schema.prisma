@@ -45,7 +45,8 @@ model Counterparty {
   updatedAt     DateTime           @map("updated_at") @db.Timestamptz(6)
   version       Int                @default(1)
 
-  loans Loan[]
+  loans                  Loan[]
+  recurrenceRuleVersions RecurrenceRuleVersion[]
 
   @@unique([id, ownerId])
   @@index([ownerId, status, name])
@@ -139,29 +140,30 @@ enum AccountLifecycle {
 }
 
 model Account {
-  id                       String              @id @db.Uuid
+  id                       String                  @id @db.Uuid
   agency                   String?
-  ownerId                  String              @map("owner_id") @db.Uuid
+  ownerId                  String                  @map("owner_id") @db.Uuid
   name                     String
   description              String?
   institution              String?
-  typeKey                  String              @map("type_key")
-  initialBalanceMinorUnits Decimal             @map("initial_balance_minor_units") @db.Decimal(1000, 0)
-  currencyCode             String              @map("currency_code") @db.Char(3)
-  currencyMinorUnitScale   Int                 @map("currency_minor_unit_scale") @db.SmallInt
+  typeKey                  String                  @map("type_key")
+  initialBalanceMinorUnits Decimal                 @map("initial_balance_minor_units") @db.Decimal(1000, 0)
+  currencyCode             String                  @map("currency_code") @db.Char(3)
+  currencyMinorUnitScale   Int                     @map("currency_minor_unit_scale") @db.SmallInt
   color                    String?
   icon                     String?
-  lifecycle                AccountLifecycle    @default(active)
-  archivedAt               DateTime?           @map("archived_at") @db.Timestamptz(6)
-  trashedAt                DateTime?           @map("trashed_at") @db.Timestamptz(6)
-  createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                DateTime            @map("updated_at") @db.Timestamptz(6)
-  version                  Int                 @default(1)
+  lifecycle                AccountLifecycle        @default(active)
+  archivedAt               DateTime?               @map("archived_at") @db.Timestamptz(6)
+  trashedAt                DateTime?               @map("trashed_at") @db.Timestamptz(6)
+  createdAt                DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime                @map("updated_at") @db.Timestamptz(6)
+  version                  Int                     @default(1)
   transactions             Transaction[]
   balanceAdjustments       BalanceAdjustment[]
   creditCards              CreditCard[]
   goalLinks                GoalAccountLink[]
   reserve                  AccountReserve?
+  recurrenceRuleVersions   RecurrenceRuleVersion[]
 
   @@unique([id, ownerId])
   @@index([ownerId, lifecycle])
@@ -385,21 +387,22 @@ enum FinancialAuditResourceType {
   account
   transaction
   transfer
-  balance_adjustment    @map("balance-adjustment")
-  credit_card           @map("credit-card")
-  card_purchase         @map("card-purchase")
-  card_installment_plan @map("card-installment-plan")
+  balance_adjustment       @map("balance-adjustment")
+  credit_card              @map("credit-card")
+  card_purchase            @map("card-purchase")
+  card_installment_plan    @map("card-installment-plan")
   loan
-  card_invoice          @map("card-invoice")
-  invoice_settlement    @map("invoice-settlement")
-  manual_exchange_quote @map("manual-exchange-quote")
+  card_invoice             @map("card-invoice")
+  invoice_settlement       @map("invoice-settlement")
+  manual_exchange_quote    @map("manual-exchange-quote")
   goal
-  account_reserve       @map("account-reserve")
-  goal_contribution     @map("goal-contribution")
+  account_reserve          @map("account-reserve")
+  goal_contribution        @map("goal-contribution")
   budget
   investment
-  investment_event      @map("investment-event")
+  investment_event         @map("investment-event")
   investment_current_value @map("investment-current-value")
+  recurrence_rule          @map("recurrence-rule")
 
   @@map("financial_audit_resource_type")
 }
@@ -472,7 +475,9 @@ model Category {
   updatedAt                  DateTime      @map("updated_at") @db.Timestamptz(6)
   version                    Int           @default(1)
 
-  cardPurchases CardPurchase[]
+  cardPurchases                 CardPurchase[]
+  recurrenceCategoryVersions    RecurrenceRuleVersion[] @relation("recurrence_category")
+  recurrenceSubcategoryVersions RecurrenceRuleVersion[] @relation("recurrence_subcategory")
 
   @@unique([id, ownerId])
   @@index([ownerId, parentCategoryId])
@@ -503,14 +508,15 @@ model Tag {
 }
 
 model CostCenter {
-  id           String        @id @db.Uuid
-  ownerId      String        @map("owner_id") @db.Uuid
-  name         String
-  archivedAt   DateTime?     @map("archived_at") @db.Timestamptz(6)
-  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime      @map("updated_at") @db.Timestamptz(6)
-  version      Int           @default(1)
-  transactions Transaction[]
+  id                     String                  @id @db.Uuid
+  ownerId                String                  @map("owner_id") @db.Uuid
+  name                   String
+  archivedAt             DateTime?               @map("archived_at") @db.Timestamptz(6)
+  createdAt              DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                @map("updated_at") @db.Timestamptz(6)
+  version                Int                     @default(1)
+  transactions           Transaction[]
+  recurrenceRuleVersions RecurrenceRuleVersion[]
 
   @@unique([id, ownerId])
   @@index([ownerId, name])
@@ -771,18 +777,18 @@ model CardInstallmentPlanChange {
 /// US-049 / ADR-043: goals declared by the holder. They organize progress
 /// only and never record transactions (INV-026).
 model Goal {
-  id                     String            @id @db.Uuid
-  ownerId                String            @map("owner_id") @db.Uuid
-  name                   String            @db.VarChar(120)
-  targetMinorUnits       Decimal           @map("target_minor_units") @db.Decimal(1000, 0)
-  initialMinorUnits      Decimal           @map("initial_minor_units") @db.Decimal(1000, 0)
-  currencyCode           String            @map("currency_code") @db.Char(3)
-  currencyMinorUnitScale Int               @map("currency_minor_unit_scale") @db.SmallInt
-  deadline               DateTime?         @db.Date
-  mode                   String            @db.VarChar(16)
-  lifecycle              String            @db.VarChar(16)
-  createdAt              DateTime          @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime          @map("updated_at") @db.Timestamptz(6)
+  id                     String             @id @db.Uuid
+  ownerId                String             @map("owner_id") @db.Uuid
+  name                   String             @db.VarChar(120)
+  targetMinorUnits       Decimal            @map("target_minor_units") @db.Decimal(1000, 0)
+  initialMinorUnits      Decimal            @map("initial_minor_units") @db.Decimal(1000, 0)
+  currencyCode           String             @map("currency_code") @db.Char(3)
+  currencyMinorUnitScale Int                @map("currency_minor_unit_scale") @db.SmallInt
+  deadline               DateTime?          @db.Date
+  mode                   String             @db.VarChar(16)
+  lifecycle              String             @db.VarChar(16)
+  createdAt              DateTime           @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime           @map("updated_at") @db.Timestamptz(6)
   version                Int
   links                  GoalAccountLink[]
   contributions          GoalContribution[]
@@ -886,11 +892,11 @@ model Budget {
 
 /// The limit in force from a civil month on; earlier months keep theirs.
 model BudgetLimitVersion {
-  budgetId         String  @map("budget_id") @db.Uuid
-  ownerId          String  @map("owner_id") @db.Uuid
-  effectiveFrom    String  @map("effective_from") @db.Char(7)
-  limitMinorUnits  Decimal @map("limit_minor_units") @db.Decimal(1000, 0)
-  budget           Budget  @relation(fields: [budgetId, ownerId], references: [id, ownerId], onDelete: Cascade, onUpdate: Cascade)
+  budgetId        String  @map("budget_id") @db.Uuid
+  ownerId         String  @map("owner_id") @db.Uuid
+  effectiveFrom   String  @map("effective_from") @db.Char(7)
+  limitMinorUnits Decimal @map("limit_minor_units") @db.Decimal(1000, 0)
+  budget          Budget  @relation(fields: [budgetId, ownerId], references: [id, ownerId], onDelete: Cascade, onUpdate: Cascade)
 
   @@id([budgetId, effectiveFrom])
   @@map("budget_limit_versions")
@@ -898,23 +904,23 @@ model BudgetLimitVersion {
 
 /// A manually declared investment (US-054, ADR-044). Descriptive only.
 model Investment {
-  id                     String    @id @db.Uuid
-  ownerId                String    @map("owner_id") @db.Uuid
-  type                   String    @db.VarChar(32)
-  institution            String    @db.VarChar(120)
-  name                   String    @db.VarChar(120)
-  code                   String?   @db.VarChar(20)
-  currencyCode           String    @map("currency_code") @db.Char(3)
-  currencyMinorUnitScale Int       @map("currency_minor_unit_scale") @db.SmallInt
-  startDate              DateTime  @map("start_date") @db.Date
-  maturityDate           DateTime? @map("maturity_date") @db.Date
-  rateIndexer            String?   @map("rate_indexer") @db.VarChar(16)
-  ratePercent            String?   @map("rate_percent") @db.VarChar(24)
-  liquidityKind          String    @map("liquidity_kind") @db.VarChar(16)
-  liquidityDays          Int?      @map("liquidity_days")
-  lifecycle              String    @db.VarChar(16)
-  createdAt              DateTime  @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime  @map("updated_at") @db.Timestamptz(6)
+  id                     String                  @id @db.Uuid
+  ownerId                String                  @map("owner_id") @db.Uuid
+  type                   String                  @db.VarChar(32)
+  institution            String                  @db.VarChar(120)
+  name                   String                  @db.VarChar(120)
+  code                   String?                 @db.VarChar(20)
+  currencyCode           String                  @map("currency_code") @db.Char(3)
+  currencyMinorUnitScale Int                     @map("currency_minor_unit_scale") @db.SmallInt
+  startDate              DateTime                @map("start_date") @db.Date
+  maturityDate           DateTime?               @map("maturity_date") @db.Date
+  rateIndexer            String?                 @map("rate_indexer") @db.VarChar(16)
+  ratePercent            String?                 @map("rate_percent") @db.VarChar(24)
+  liquidityKind          String                  @map("liquidity_kind") @db.VarChar(16)
+  liquidityDays          Int?                    @map("liquidity_days")
+  lifecycle              String                  @db.VarChar(16)
+  createdAt              DateTime                @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                @map("updated_at") @db.Timestamptz(6)
   version                Int
   events                 InvestmentEvent[]
   currentValue           InvestmentCurrentValue?
@@ -970,4 +976,62 @@ model InvestmentCurrentValue {
   @@unique([investmentId, ownerId])
   @@index([ownerId])
   @@map("investment_current_values")
+}
+
+/// US-059 / ADR-045: a holder's recurrence rule. It only describes expected
+/// events; it never creates a transaction nor changes a balance (INV-020).
+/// The start date (anchor) and the IANA zone are fixed at registration.
+model RecurrenceRule {
+  id        String                  @id @db.Uuid
+  ownerId   String                  @map("owner_id") @db.Uuid
+  startOn   DateTime                @map("start_on") @db.Date
+  timeZone  String                  @map("time_zone") @db.VarChar(64)
+  lifecycle String                  @db.VarChar(16)
+  endedOn   DateTime?               @map("ended_on") @db.Date
+  createdAt DateTime                @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime                @map("updated_at") @db.Timestamptz(6)
+  version   Int
+  versions  RecurrenceRuleVersion[]
+
+  @@unique([id, ownerId])
+  @@index([ownerId, createdAt])
+  @@map("recurrence_rules")
+}
+
+/// Append-only terms of a rule from `effectiveFrom` on (edit, pause, resume).
+model RecurrenceRuleVersion {
+  ruleId                 String         @map("rule_id") @db.Uuid
+  ownerId                String         @map("owner_id") @db.Uuid
+  ruleVersion            Int            @map("rule_version")
+  effectiveFrom          DateTime       @map("effective_from") @db.Date
+  status                 String         @db.VarChar(16)
+  kind                   String         @db.VarChar(16)
+  amountMinorUnits       Decimal        @map("amount_minor_units") @db.Decimal(1000, 0)
+  currencyCode           String         @map("currency_code") @db.Char(3)
+  currencyMinorUnitScale Int            @map("currency_minor_unit_scale") @db.SmallInt
+  description            String         @db.VarChar(255)
+  accountId              String?        @map("account_id") @db.Uuid
+  categoryId             String?        @map("category_id") @db.Uuid
+  subcategoryId          String?        @map("subcategory_id") @db.Uuid
+  costCenterId           String?        @map("cost_center_id") @db.Uuid
+  counterpartyId         String?        @map("counterparty_id") @db.Uuid
+  counterpartyName       String?        @map("counterparty_name") @db.VarChar(120)
+  mandatory              Boolean
+  frequency              String         @db.VarChar(16)
+  intervalCount          Int            @map("interval_count")
+  customUnit             String?        @map("custom_unit") @db.VarChar(8)
+  endOn                  DateTime?      @map("end_on") @db.Date
+  occurrenceCount        Int?           @map("occurrence_count")
+  missingDayPolicy       String         @map("missing_day_policy") @db.VarChar(16)
+  createdAt              DateTime       @map("created_at") @db.Timestamptz(6)
+  rule                   RecurrenceRule @relation(fields: [ruleId, ownerId], references: [id, ownerId], onDelete: Cascade, onUpdate: Cascade, map: "recurrence_rule_versions_rule_fkey")
+  account                Account?       @relation(fields: [accountId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "recurrence_rule_versions_account_fkey")
+  category               Category?      @relation("recurrence_category", fields: [categoryId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "recurrence_rule_versions_category_fkey")
+  subcategory            Category?      @relation("recurrence_subcategory", fields: [subcategoryId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "recurrence_rule_versions_subcategory_fkey")
+  costCenter             CostCenter?    @relation(fields: [costCenterId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "recurrence_rule_versions_cost_center_fkey")
+  counterparty           Counterparty?  @relation(fields: [counterpartyId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "recurrence_rule_versions_counterparty_fkey")
+
+  @@id([ruleId, ruleVersion])
+  @@index([ownerId, ruleId])
+  @@map("recurrence_rule_versions")
 }

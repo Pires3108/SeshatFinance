@@ -122,6 +122,21 @@ As decisões do titular do produto de 30/11/2026 fecham essas lacunas. A Seshat 
 - Não há persistência de notificações, gatilhos nem central de notificações. Isso depende do **RII-023**, que continua aberto.
 - A parte "notificável" do CA-011 e da US-063 fica registrada como bloqueada até essa decisão.
 
+### Fronteiras exatas (decisões técnicas de 30/11/2026)
+
+- **Tempo decorrido:** as 48 horas e os 14 dias são contados em tempo decorrido a partir do instante de vencimento, e não em dias civis. Numa troca de horário de verão, o arquivo acontece 48 h reais depois do vencimento.
+- **No instante exato:** o estado muda no instante exato do limite (`agora >= vencimento + 48 h`). Um milissegundo antes, o evento ainda está na lista ativa.
+- **Fim do horizonte:** é `hoje + 12 meses`, com o mesmo ajuste de último dia válido. Se hoje é 29/02/2028, o fim é 28/02/2029, exclusivo.
+- **Consulta da projeção:** usa `from` inclusivo e `to` exclusivo, em datas civis. Um `to` depois do fim do horizonte recebe 422.
+- **Pendências:** a lista de pendências fica fora do horizonte. Ela tem paginação própria e não usa o limite de 12 meses.
+- **`If-Match`:** sem o cabeçalho, uma edição, pausa, retomada ou mudança de ciclo de vida recebe 428. Com uma versão desatualizada, recebe 409.
+- **Agenda imutável:** a data de início, o fuso, a frequência, o intervalo, a unidade e a regra de dia inexistente não mudam numa edição (422). Para mudar, o usuário encerra a regra e cria outra. Isso mantém a contagem pelo índice da série, e a quantidade continua gerando no máximo N ocorrências.
+- **Sem retroativo:** uma edição, pausa ou retomada vale a partir de hoje, no fuso da regra, ou de uma data posterior. Assim ela não muda a identidade de ocorrências passadas nem esconde obrigações vencidas.
+- **Moeda:** trocar a moeda exige informar o valor.
+- **Contraparte:** a regra aceita uma contraparte cadastrada ou um nome livre, nunca os dois.
+- **Unicidade da resolução:** vale apenas para a resolução ativa, isto é, a que não foi desfeita. Depois de desfazer, a ocorrência pode ser confirmada de novo, e continua existindo no máximo um lançamento ativo por ocorrência.
+- **Correspondência de extrato:** não há importação de extrato na Sprint 10. O cenário da US-062 é provado pela negativa: só o endpoint de confirmação, chamado pelo usuário, cria o lançamento.
+
 ## Consequências
 
 - Regras, versões, eventos futuros e resoluções podem ser persistidos. O RII-020 passa a "decidido", exceto pelas notificações, que seguem o RII-023.
