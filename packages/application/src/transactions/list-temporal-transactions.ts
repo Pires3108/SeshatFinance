@@ -18,6 +18,12 @@ export type TemporalTransaction = Readonly<{
    * balance but is neither income nor expense (ADR-044).
    */
   investmentMovement?: boolean;
+  /**
+   * Occurrence whose realization the holder declared with this entry
+   * (US-062). Unlike an investment movement it is an ordinary income or
+   * expense and counts in the totals.
+   */
+  forecastOccurrenceId?: string | null;
   /** Entry of a balance adjustment, not a spending or an income. */
   balanceAdjustment?: boolean;
   /** For a refund or compensation entry, the expense it refers to. */

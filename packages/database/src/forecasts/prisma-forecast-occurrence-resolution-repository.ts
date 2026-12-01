@@ -1,0 +1,465 @@
+import {
+  ForecastOccurrenceAlreadyResolvedError,
+  ForecastOccurrenceNotFoundError,
+  ForecastRealizationVersionConflictError,
+  InvalidForecastRealizationReferenceError,
+  type ForecastOccurrenceResolutionRepository,
+  type ForecastRealizationWrite,
+  type ForecastUndoWrite,
+  type IdempotencyRequest,
+} from '@seshat/application';
+import {
+  decodeOccurrenceId,
+  encodeEventOccurrenceId,
+  encodeRecurrenceOccurrenceId,
+  ForecastOccurrenceResolution,
+  InvalidOccurrenceResolutionError,
+  CivilDate,
+  resolveEventOccurrence,
+  resolveOccurrence,
+  snapshotOfProjected,
+  Transaction,
+  type ForecastWindow,
+  type OccurrenceIdParts,
+  type OccurrenceResolutionState,
+  type ProjectedOccurrence,
+  type ProjectedOccurrenceSnapshot,
+  type ResolvedOccurrenceIds,
+} from '@seshat/domain';
+
+import { insertFinancialAuditEvent } from '../audit/index.js';
+import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
+import {
+  claimIdempotencyKey,
+  findActiveIdempotentResponse,
+  storeIdempotentResponse,
+} from '../idempotency/idempotency-records.js';
+import { PrismaTransactionRunner } from '../prisma/prisma-transaction-runner.js';
+import {
+  forecastWriteGuard,
+  isUniqueViolation,
+} from './forecast-write-errors.js';
+import { lockForecastEvent } from './prisma-forecast-event-repository.js';
+import { lockRecurrenceRule } from './prisma-recurrence-rule-repository.js';
+
+type TransactionClient = Prisma.TransactionClient;
+type PersistedResolution =
+  Prisma.ForecastOccurrenceResolutionGetPayload<object>;
+type PersistedTransaction = Prisma.TransactionGetPayload<object>;
+
+/**
+ * Resolutions of projected occurrences (US-062, ADR-045). A confirmation
+ * writes the declared transaction, the resolution and the audit in one
+ * transaction, serialized by a lock on the rule or the event; partial
+ * unique indexes keep at most one active resolution per occurrence.
+ */
+export class PrismaForecastOccurrenceResolutionRepository implements ForecastOccurrenceResolutionRepository {
+  private readonly transactions: PrismaTransactionRunner;
+
+  public constructor(
+    private readonly client: PrismaClient,
+    transactions?: PrismaTransactionRunner,
+  ) {
+    this.transactions = transactions ?? new PrismaTransactionRunner(client);
+  }
+
+  public findIdempotentResponse(
+    request: IdempotencyRequest,
+  ): Promise<string | null> {
+    return findActiveIdempotentResponse(this.client, request);
+  }
+
+  public async findActiveForOccurrence(
+    occurrenceId: string,
+    ownerId: string,
+  ): Promise<ForecastOccurrenceResolution | null> {
+    const row = await this.client.forecastOccurrenceResolution.findFirst({
+      where: activeWhere(decodeOccurrenceId(occurrenceId), ownerId),
+    });
+    return row === null ? null : restore(row);
+  }
+
+  public async listActiveOccurrenceIds(
+    ownerId: string,
+    window: ForecastWindow,
+  ): Promise<ResolvedOccurrenceIds> {
+    const range = {
+      gte: civilDate(window.from.toString()),
+      lt: civilDate(window.toExclusive.toString()),
+    };
+    const [recurrences, events] = await Promise.all([
+      this.client.forecastOccurrenceResolution.findMany({
+        select: { ruleId: true, ruleVersion: true, scheduledOn: true },
+        where: {
+          ownerId,
+          scheduledOn: range,
+          source: 'recurrence',
+          undoneAt: null,
+        },
+      }),
+      this.client.forecastOccurrenceResolution.findMany({
+        select: { forecastEventId: true },
+        where: {
+          forecastEvent: { dueOn: range },
+          ownerId,
+          source: 'event',
+          undoneAt: null,
+        },
+      }),
+    ]);
+    const ids = new Set<string>();
+    for (const row of recurrences) {
+      if (
+        row.ruleId !== null &&
+        row.ruleVersion !== null &&
+        row.scheduledOn !== null
+      ) {
+        ids.add(
+          encodeRecurrenceOccurrenceId(
+            row.ruleId,
+            row.ruleVersion,
+            CivilDate.parse(isoDate(row.scheduledOn)),
+          ),
+        );
+      }
+    }
+    for (const row of events) {
+      if (row.forecastEventId !== null) {
+        ids.add(encodeEventOccurrenceId(row.forecastEventId));
+      }
+    }
+    return ids;
+  }
+
+  public async listActiveEventRealizations(
+    ownerId: string,
+  ): Promise<ReadonlyMap<string, string>> {
+    const rows = await this.client.forecastOccurrenceResolution.findMany({
+      select: { forecastEventId: true, transactionId: true },
+      where: {
+        ownerId,
+        source: 'event',
+        state: 'confirmed',
+        undoneAt: null,
+      },
+    });
+    const realized = new Map<string, string>();
+    for (const row of rows) {
+      if (row.forecastEventId !== null && row.transactionId !== null) {
+        realized.set(row.forecastEventId, row.transactionId);
+      }
+    }
+    return realized;
+  }
+
+  public async confirmAtomically(
+    request: IdempotencyRequest,
+    write: ForecastRealizationWrite,
+    response: string,
+  ): Promise<string> {
+    try {
+      return await forecastWriteGuard(
+        this.transactions.run(async () => {
+          const client = this.transactions.transactionClient;
+          const replayed = await claimIdempotencyKey(client, request);
+          if (replayed !== null) return replayed;
+          const resolution = write.resolution.toSnapshot();
+          const parts = decodeOccurrenceId(resolution.occurrenceId);
+          const occurrence = await lockAndResolve(
+            client,
+            parts,
+            request.ownerId,
+          );
+          if (occurrence === null) throw new ForecastOccurrenceNotFoundError();
+          // The rule or the event changed after the form was read.
+          if (
+            JSON.stringify(snapshotOfProjected(occurrence)) !==
+            JSON.stringify(resolution.projected)
+          ) {
+            throw new ForecastRealizationVersionConflictError();
+          }
+          const active = await client.forecastOccurrenceResolution.findFirst({
+            select: { id: true },
+            where: activeWhere(parts, request.ownerId),
+          });
+          if (active !== null) {
+            throw new ForecastOccurrenceAlreadyResolvedError();
+          }
+          await insertEntry(client, write.transaction, write.timeZone);
+          await client.forecastOccurrenceResolution.create({
+            data: {
+              createdAt: resolution.createdAt,
+              forecastEventId: resolution.forecastEventId,
+              id: resolution.id,
+              ownerId: resolution.ownerId,
+              projectedSnapshot: resolution.projected,
+              rescheduledOn:
+                resolution.rescheduledOn === null
+                  ? null
+                  : civilDate(resolution.rescheduledOn),
+              ruleId: resolution.ruleId,
+              ruleVersion: resolution.ruleVersion,
+              scheduledOn:
+                resolution.scheduledOn === null
+                  ? null
+                  : civilDate(resolution.scheduledOn),
+              source: resolution.source,
+              state: resolution.state,
+              transactionId: resolution.transactionId,
+              undoneAt: resolution.undoneAt,
+              version: resolution.version,
+            },
+          });
+          for (const event of write.auditEvents) {
+            await insertFinancialAuditEvent(client, event);
+          }
+          await storeIdempotentResponse(client, request, response);
+          return response;
+        }),
+        {
+          reference: () =>
+            new InvalidForecastRealizationReferenceError('reference'),
+          rejected: () =>
+            new InvalidOccurrenceResolutionError(
+              'PostgreSQL refused the realization.',
+            ),
+        },
+      );
+    } catch (error) {
+      throw resolvedRace(error);
+    }
+  }
+
+  public undoAtomically(
+    occurrenceId: string,
+    ownerId: string,
+    expectedVersion: number,
+    build: (
+      resolution: ForecastOccurrenceResolution,
+      transaction: Transaction,
+    ) => ForecastUndoWrite,
+  ): Promise<ForecastOccurrenceResolution | null> {
+    const parts = decodeOccurrenceId(occurrenceId);
+    return this.transactions.run(async () => {
+      const client = this.transactions.transactionClient;
+      // Same lock order as the confirmation: the source first.
+      if (parts.source === 'recurrence') {
+        await lockRecurrenceRule(client, parts.ruleId, ownerId);
+      } else {
+        await lockForecastEvent(client, parts.eventId, ownerId);
+      }
+      const found = await client.forecastOccurrenceResolution.findFirst({
+        select: { id: true },
+        where: activeWhere(parts, ownerId),
+      });
+      if (found === null) return null;
+      await client.$queryRaw`
+        SELECT "id" FROM "forecast_occurrence_resolutions"
+        WHERE "id" = ${found.id}::uuid AND "owner_id" = ${ownerId}::uuid
+        FOR UPDATE
+      `;
+      const row = await client.forecastOccurrenceResolution.findUniqueOrThrow({
+        where: { id: found.id },
+      });
+      if (row.undoneAt !== null) return null;
+      if (row.version !== expectedVersion) {
+        throw new ForecastRealizationVersionConflictError();
+      }
+      if (row.transactionId === null) {
+        throw new InvalidOccurrenceResolutionError(
+          'Only a confirmation can be undone here.',
+        );
+      }
+      const entryRow = await client.transaction.findFirstOrThrow({
+        where: { id: row.transactionId, ownerId },
+      });
+      const write = build(restore(row), restoreEntry(entryRow));
+      const resolution = write.resolution.toSnapshot();
+      const updated = await client.forecastOccurrenceResolution.updateMany({
+        data: { undoneAt: resolution.undoneAt, version: resolution.version },
+        where: { id: row.id, ownerId, undoneAt: null, version: row.version },
+      });
+      if (updated.count !== 1) {
+        throw new ForecastRealizationVersionConflictError();
+      }
+      const entry = write.transaction.toSnapshot();
+      const saved = await client.transaction.updateMany({
+        data: {
+          lifecycle: entry.lifecycle,
+          trashedAt: entry.trashedAt,
+          updatedAt: entry.updatedAt,
+          version: entry.version,
+        },
+        where: { id: entry.id, ownerId, version: entryRow.version },
+      });
+      if (saved.count !== 1) {
+        throw new ForecastRealizationVersionConflictError();
+      }
+      for (const event of write.auditEvents) {
+        await insertFinancialAuditEvent(client, event);
+      }
+      return write.resolution;
+    });
+  }
+}
+
+/** Locks the rule or the event FOR UPDATE and resolves the occurrence. */
+async function lockAndResolve(
+  client: TransactionClient,
+  parts: OccurrenceIdParts,
+  ownerId: string,
+): Promise<ProjectedOccurrence | null> {
+  if (parts.source === 'recurrence') {
+    const rule = await lockRecurrenceRule(client, parts.ruleId, ownerId);
+    return rule === null ? null : resolveOccurrence(rule, parts);
+  }
+  const event = await lockForecastEvent(client, parts.eventId, ownerId);
+  return event === null ? null : resolveEventOccurrence(event, parts);
+}
+
+/** A concurrent confirmation that passed the lock check lost the race. */
+function resolvedRace(error: unknown): unknown {
+  return isUniqueViolation(error, 'forecast_occurrence_resolutions') ||
+    isUniqueViolation(error, 'ForecastOccurrenceResolution')
+    ? new ForecastOccurrenceAlreadyResolvedError()
+    : error;
+}
+
+function activeWhere(
+  parts: OccurrenceIdParts,
+  ownerId: string,
+): Prisma.ForecastOccurrenceResolutionWhereInput {
+  return parts.source === 'recurrence'
+    ? {
+        ownerId,
+        ruleId: parts.ruleId,
+        ruleVersion: parts.ruleVersion,
+        scheduledOn: civilDate(parts.scheduledOn.toString()),
+        source: 'recurrence',
+        undoneAt: null,
+      }
+    : {
+        forecastEventId: parts.eventId,
+        ownerId,
+        source: 'event',
+        undoneAt: null,
+      };
+}
+
+async function insertEntry(
+  client: TransactionClient,
+  transaction: Transaction,
+  timeZone: string,
+): Promise<void> {
+  const entry = transaction.toSnapshot();
+  await client.transaction.create({
+    data: {
+      accountId: entry.accountId,
+      amountMinorUnits: transaction.amount.toMinorUnits().toString(),
+      archivedAt: entry.archivedAt,
+      categoryId: entry.categoryId ?? null,
+      costCenterId: entry.costCenterId ?? null,
+      counterpartyId: entry.counterpartyId ?? null,
+      counterpartyName: entry.counterpartyName ?? null,
+      createdAt: entry.createdAt,
+      currencyCode: entry.amount.currency.code,
+      currencyMinorUnitScale: entry.amount.currency.minorUnitScale,
+      description: entry.description,
+      id: entry.id,
+      kind: entry.kind,
+      lifecycle: entry.lifecycle,
+      observations: entry.observations,
+      occurredAt: entry.occurredAt,
+      ownerId: entry.ownerId,
+      subcategoryId: entry.subcategoryId ?? null,
+      timeZone,
+      trashedAt: entry.trashedAt,
+      updatedAt: entry.updatedAt,
+      version: entry.version,
+    },
+  });
+}
+
+function restoreEntry(row: PersistedTransaction): Transaction {
+  return Transaction.restore({
+    accountId: row.accountId,
+    amount: {
+      amount: minorUnitsToDecimal(
+        row.amountMinorUnits.toFixed(0),
+        row.currencyMinorUnitScale,
+      ),
+      currency: {
+        code: row.currencyCode,
+        minorUnitScale: row.currencyMinorUnitScale,
+      },
+    },
+    archivedAt: row.archivedAt,
+    categoryId: row.categoryId,
+    costCenterId: row.costCenterId,
+    counterpartyId: row.counterpartyId,
+    counterpartyName: row.counterpartyName,
+    createdAt: row.createdAt,
+    description: row.description,
+    eliminatedAt: row.eliminatedAt,
+    id: row.id,
+    kind: row.kind,
+    lifecycle: row.lifecycle,
+    observations: row.observations,
+    occurredAt: row.occurredAt,
+    ownerId: row.ownerId,
+    subcategoryId: row.subcategoryId,
+    trashedAt: row.trashedAt,
+    updatedAt: row.updatedAt,
+    version: row.version,
+  });
+}
+
+function restore(row: PersistedResolution): ForecastOccurrenceResolution {
+  const occurrenceId =
+    row.source === 'event' && row.forecastEventId !== null
+      ? encodeEventOccurrenceId(row.forecastEventId)
+      : encodeRecurrenceOccurrenceId(
+          row.ruleId ?? '',
+          row.ruleVersion ?? 0,
+          CivilDate.parse(isoDate(row.scheduledOn ?? new Date(Number.NaN))),
+        );
+  return ForecastOccurrenceResolution.restore({
+    createdAt: row.createdAt,
+    forecastEventId: row.forecastEventId,
+    id: row.id,
+    occurrenceId,
+    ownerId: row.ownerId,
+    projected: row.projectedSnapshot as unknown as ProjectedOccurrenceSnapshot,
+    rescheduledOn:
+      row.rescheduledOn === null ? null : isoDate(row.rescheduledOn),
+    ruleId: row.ruleId,
+    ruleVersion: row.ruleVersion,
+    scheduledOn: row.scheduledOn === null ? null : isoDate(row.scheduledOn),
+    source: row.source === 'event' ? 'event' : 'recurrence',
+    state: row.state as OccurrenceResolutionState,
+    transactionId: row.transactionId,
+    undoneAt: row.undoneAt,
+    version: row.version,
+  });
+}
+
+/** A civil date stored as a PostgreSQL DATE, read back at UTC midnight. */
+function civilDate(value: string): Date {
+  return new Date(`${value}T00:00:00.000Z`);
+}
+
+function isoDate(value: Date): string {
+  return value.toISOString().slice(0, 10);
+}
+
+function minorUnitsToDecimal(minorUnits: string, scale: number): string {
+  if (scale === 0) return minorUnits;
+  const negative = minorUnits.startsWith('-');
+  const digits = (negative ? minorUnits.slice(1) : minorUnits).padStart(
+    scale + 1,
+    '0',
+  );
+  const integer = digits.slice(0, -scale);
+  const fraction = digits.slice(-scale);
+  return `${negative ? '-' : ''}${integer}.${fraction}`;
+}

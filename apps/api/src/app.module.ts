@@ -181,6 +181,10 @@ import {
   type LinkedRefundRepository,
   ChangeForecastEventLifecycleUseCase,
   ChangeRecurrenceRuleLifecycleUseCase,
+  ConfirmForecastOccurrenceUseCase,
+  ForecastOccurrenceLocator,
+  GetForecastOccurrenceUseCase,
+  UndoForecastOccurrenceRealizationUseCase,
   CreateForecastEventUseCase,
   CreateRecurrenceRuleUseCase,
   EventForecastSource,
@@ -278,6 +282,8 @@ import { LazyInvestmentRepository } from './investments/lazy-investment-reposito
 import { ForecastEventController } from './forecasts/forecast-event.controller.js';
 import { ForecastOccurrenceController } from './forecasts/forecast-occurrence.controller.js';
 import { LazyForecastEventRepository } from './forecasts/lazy-forecast-event-repository.js';
+import { ForecastRealizationController } from './forecasts/forecast-realization.controller.js';
+import { LazyForecastOccurrenceResolutionRepository } from './forecasts/lazy-forecast-occurrence-resolution-repository.js';
 import { RecurrenceRuleController } from './forecasts/recurrence-rule.controller.js';
 import { LazyRecurrenceRuleRepository } from './forecasts/lazy-recurrence-rule-repository.js';
 import { LazyManualExchangeQuoteRepository } from './money/lazy-manual-exchange-quote-repository.js';
@@ -340,6 +346,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     RecurrenceRuleController,
     ForecastOccurrenceController,
     ForecastEventController,
+    ForecastRealizationController,
     ManualExchangeQuoteController,
     PasswordRecoveryController,
     SessionController,
@@ -489,12 +496,14 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
         LazyRecurrenceRuleRepository,
         LazyForecastEventRepository,
         LazyUserProfileRepository,
+        LazyForecastOccurrenceResolutionRepository,
       ],
       provide: ListForecastOccurrencesUseCase,
       useFactory: (
         rules: LazyRecurrenceRuleRepository,
         events: LazyForecastEventRepository,
         profiles: UserProfileRepository,
+        resolutions: LazyForecastOccurrenceResolutionRepository,
       ): ListForecastOccurrencesUseCase =>
         new ListForecastOccurrencesUseCase(
           [
@@ -502,6 +511,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
             new EventForecastSource(events),
           ],
           new ForecastCalendar(profiles, new SystemClock()),
+          resolutions,
         ),
     },
     LazyForecastEventRepository,
@@ -565,18 +575,96 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
         ),
     },
     {
-      inject: [LazyForecastEventRepository],
+      inject: [
+        LazyForecastEventRepository,
+        LazyForecastOccurrenceResolutionRepository,
+      ],
       provide: ListForecastEventsUseCase,
       useFactory: (
         events: ForecastEventRepository,
+        resolutions: LazyForecastOccurrenceResolutionRepository,
       ): ListForecastEventsUseCase =>
-        new ListForecastEventsUseCase(events, new SystemClock()),
+        new ListForecastEventsUseCase(events, new SystemClock(), resolutions),
     },
     {
-      inject: [LazyForecastEventRepository],
+      inject: [
+        LazyForecastEventRepository,
+        LazyForecastOccurrenceResolutionRepository,
+      ],
       provide: GetForecastEventUseCase,
-      useFactory: (events: ForecastEventRepository): GetForecastEventUseCase =>
-        new GetForecastEventUseCase(events, new SystemClock()),
+      useFactory: (
+        events: ForecastEventRepository,
+        resolutions: LazyForecastOccurrenceResolutionRepository,
+      ): GetForecastEventUseCase =>
+        new GetForecastEventUseCase(events, new SystemClock(), resolutions),
+    },
+    LazyForecastOccurrenceResolutionRepository,
+    {
+      inject: [LazyRecurrenceRuleRepository, LazyForecastEventRepository],
+      provide: ForecastOccurrenceLocator,
+      useFactory: (
+        rules: RecurrenceRuleRepository,
+        events: ForecastEventRepository,
+      ): ForecastOccurrenceLocator =>
+        new ForecastOccurrenceLocator(rules, events),
+    },
+    {
+      inject: [
+        ForecastOccurrenceLocator,
+        LazyForecastOccurrenceResolutionRepository,
+      ],
+      provide: GetForecastOccurrenceUseCase,
+      useFactory: (
+        locator: ForecastOccurrenceLocator,
+        resolutions: LazyForecastOccurrenceResolutionRepository,
+      ): GetForecastOccurrenceUseCase =>
+        new GetForecastOccurrenceUseCase(locator, resolutions),
+    },
+    {
+      inject: [
+        ForecastOccurrenceLocator,
+        LazyForecastOccurrenceResolutionRepository,
+        LazyAccountRepository,
+        LazyCategoryRepository,
+        LazyCostCenterRepository,
+        LazyCounterpartyRepository,
+        LazyUserProfileRepository,
+      ],
+      provide: ConfirmForecastOccurrenceUseCase,
+      useFactory: (
+        locator: ForecastOccurrenceLocator,
+        resolutions: LazyForecastOccurrenceResolutionRepository,
+        accounts: AccountRepository,
+        categories: CategoryRepository,
+        costCenters: CostCenterRepository,
+        counterparties: CounterpartyRepository,
+        profiles: UserProfileRepository,
+      ): ConfirmForecastOccurrenceUseCase =>
+        new ConfirmForecastOccurrenceUseCase(
+          locator,
+          resolutions,
+          recurrenceReferences(
+            accounts,
+            categories,
+            costCenters,
+            counterparties,
+          ),
+          new ForecastCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [LazyForecastOccurrenceResolutionRepository],
+      provide: UndoForecastOccurrenceRealizationUseCase,
+      useFactory: (
+        resolutions: LazyForecastOccurrenceResolutionRepository,
+      ): UndoForecastOccurrenceRealizationUseCase =>
+        new UndoForecastOccurrenceRealizationUseCase(
+          resolutions,
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
     },
     {
       inject: [LazyForecastEventRepository, LazyUserProfileRepository],

@@ -1,5 +1,6 @@
 import {
   ForecastEventVersionConflictError,
+  ForecastOccurrenceAlreadyResolvedError,
   InvalidForecastEventReferenceError,
   type ForecastEventProjectionReader,
   type ForecastEventRepository,
@@ -152,6 +153,15 @@ export class PrismaForecastEventRepository
         if (row.version !== expectedVersion) {
           throw new ForecastEventVersionConflictError();
         }
+        // A realized event changes only through its occurrence (US-062):
+        // undo the realization first. The confirmation locks this same row.
+        const realized = await client.forecastOccurrenceResolution.findFirst({
+          select: { id: true },
+          where: { forecastEventId: id, ownerId, undoneAt: null },
+        });
+        if (realized !== null) {
+          throw new ForecastOccurrenceAlreadyResolvedError();
+        }
         const write = build(restore(row));
         if (write.event.id !== id || !write.event.isOwnedBy(ownerId)) {
           throw new ForecastEventVersionConflictError();
@@ -223,6 +233,26 @@ function columns(event: ForecastEvent): EventColumns {
     updatedAt: value.updatedAt,
     version: value.version,
   };
+}
+
+/**
+ * Reads an owned event inside a transaction after locking it FOR UPDATE, for
+ * writes that must serialize with the event (US-062 confirmations).
+ */
+export async function lockForecastEvent(
+  client: Prisma.TransactionClient,
+  id: string,
+  ownerId: string,
+): Promise<ForecastEvent | null> {
+  const [locked] = await client.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "forecast_events"
+    WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
+    FOR UPDATE
+  `;
+  if (locked === undefined) return null;
+  return restore(
+    await client.forecastEvent.findUniqueOrThrow({ where: { id: locked.id } }),
+  );
 }
 
 function restore(row: PersistedEvent): ForecastEvent {

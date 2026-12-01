@@ -11,9 +11,11 @@ import {
   type ForecastWindow,
   type ProjectedOccurrence,
   type RecurrenceRule,
+  type ResolvedOccurrenceIds,
 } from '@seshat/domain';
 
 import type { ForecastCalendar } from './forecast-calendar.js';
+import type { ResolvedOccurrenceReader } from './realize-forecast-occurrence.js';
 
 /** Most rules one projection reads; more answers an explicit error. */
 export const MAX_PROJECTION_RULES = 2000;
@@ -45,11 +47,15 @@ export interface RecurrenceProjectionReader {
  * materialized and no balance changes (INV-020).
  */
 export interface ForecastSource {
-  /** Throws ForecastWindowTooLargeError beyond `limit` occurrences. */
+  /**
+   * Throws ForecastWindowTooLargeError beyond `limit` occurrences. Resolved
+   * occurrences (US-062) are left out and do not count toward the limit.
+   */
   occurrencesFor(
     ownerId: string,
     window: ForecastWindow,
     limit: number,
+    resolved?: ResolvedOccurrenceIds,
   ): Promise<readonly ProjectedOccurrence[]>;
 }
 
@@ -61,6 +67,7 @@ export class RecurrenceForecastSource implements ForecastSource {
     ownerId: string,
     window: ForecastWindow,
     limit: number,
+    resolved: ResolvedOccurrenceIds = new Set<string>(),
   ): Promise<readonly ProjectedOccurrence[]> {
     const rules = await this.rules.listForProjection(ownerId, window);
     if (rules.length > MAX_PROJECTION_RULES) {
@@ -69,7 +76,7 @@ export class RecurrenceForecastSource implements ForecastSource {
     return projectOccurrences(
       { recurrences: rules.filter((rule) => rule.isOwnedBy(ownerId)) },
       window,
-      new Set<string>(),
+      resolved,
       limit,
     );
   }
@@ -100,6 +107,7 @@ export class EventForecastSource implements ForecastSource {
     ownerId: string,
     window: ForecastWindow,
     limit: number,
+    resolved: ResolvedOccurrenceIds = new Set<string>(),
   ): Promise<readonly ProjectedOccurrence[]> {
     const events = await this.events.listForProjection(ownerId, window, limit);
     if (events.length > limit) throw new ForecastWindowTooLargeError(limit);
@@ -109,7 +117,7 @@ export class EventForecastSource implements ForecastSource {
         recurrences: [],
       },
       window,
-      new Set<string>(),
+      resolved,
       limit,
     );
   }
@@ -135,11 +143,14 @@ export type ForecastOccurrencesView = Readonly<{
  * 12-month horizon (US-060). Computed on every read, deterministic, and
  * never written anywhere. A window with more than MAX_PROJECTED_OCCURRENCES
  * throws ForecastWindowTooLargeError instead of a truncated list.
+ * Occurrences with an active resolution (confirmed, US-062) are not
+ * projected: their declared transaction already counts.
  */
 export class ListForecastOccurrencesUseCase {
   public constructor(
     private readonly sources: readonly ForecastSource[],
     private readonly calendar: Pick<ForecastCalendar, 'horizon'>,
+    private readonly resolutions?: ResolvedOccurrenceReader,
   ) {}
 
   public async execute(
@@ -155,16 +166,26 @@ export class ListForecastOccurrencesUseCase {
           : CivilDate.parse(query.to),
     };
     assertWithinHorizon(window, horizon);
+    const resolved =
+      (await this.resolutions?.listActiveOccurrenceIds(
+        query.actorId,
+        window,
+      )) ?? new Set<string>();
     const projected = await Promise.all(
       this.sources.map((source) =>
-        source.occurrencesFor(query.actorId, window, MAX_PROJECTED_OCCURRENCES),
+        source.occurrencesFor(
+          query.actorId,
+          window,
+          MAX_PROJECTED_OCCURRENCES,
+          resolved,
+        ),
       ),
     );
     const merged = projected.flat();
     if (merged.length > MAX_PROJECTED_OCCURRENCES) {
       throw new ForecastWindowTooLargeError(MAX_PROJECTED_OCCURRENCES);
     }
-    const occurrences = orderProjectedOccurrences(merged);
+    const occurrences = orderProjectedOccurrences(merged, resolved);
     return {
       horizon,
       occurrences,

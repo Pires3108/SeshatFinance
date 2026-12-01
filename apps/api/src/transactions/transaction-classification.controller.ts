@@ -7,6 +7,7 @@ import {
   TransactionRequiresTransferMutationError,
   TransactionRequiresCardSettlementMutationError,
   TransactionRequiresInvestmentEventMutationError,
+  TransactionRequiresForecastOccurrenceMutationError,
   type TransactionClassificationSelection,
 } from '@seshat/application';
 import {
@@ -151,6 +152,10 @@ function mapError(error: unknown): Error {
   if (error instanceof TransactionRequiresInvestmentEventMutationError)
     return new ConflictException(
       'Investment event entries must be changed through the investment event.',
+    );
+  if (error instanceof TransactionRequiresForecastOccurrenceMutationError)
+    return new ConflictException(
+      'Recorded realizations change only through the forecast occurrence.',
     );
   if (error instanceof TransactionRequiresTransferMutationError) {
     return new ConflictException(

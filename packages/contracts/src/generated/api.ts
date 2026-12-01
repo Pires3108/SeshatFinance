@@ -1321,7 +1321,7 @@ export type paths = {
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** List future events by read-time lifecycle: active = stored active and not expired (default); archived = stored archived plus optional events 48 h or more past due; trashed. Undated events included. */
+        /** List future events by read-time lifecycle: active = stored active, not expired and not realized (default); archived = stored archived plus optional events 48 h or more past due; trashed; realized = events the holder recorded as happened. Undated events included. */
         readonly get: operations["ForecastEventController_list"];
         readonly put?: never;
         /** Register a future event; it never creates a transaction nor changes a balance */
@@ -1379,6 +1379,44 @@ export type paths = {
         /** Archive, restore (archived to active), move to trash or restore from the trash */
         readonly post: operations["ForecastEventController_lifecycle"];
         readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/forecast-occurrences/{occurrenceId}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** An occurrence with its state and the prefill to record that it happened */
+        readonly get: operations["ForecastRealizationController_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/forecast-occurrences/{occurrenceId}/realization": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Record that the occurrence happened outside Seshat Finance (registrar que aconteceu)
+         * @description Writes one ordinary income or expense linked to the occurrence. It is a declaration only: nothing is paid, transferred or received by the platform. At most one active record per occurrence.
+         */
+        readonly post: operations["ForecastRealizationController_confirm"];
+        /** Undo the record: the linked entry goes to the trash and the occurrence is projected again */
+        readonly delete: operations["ForecastRealizationController_undo"];
         readonly options?: never;
         readonly head?: never;
         readonly patch?: never;
@@ -10606,7 +10644,7 @@ export interface operations {
         readonly parameters: {
             readonly query?: {
                 /** @description Lifecycle to list; defaults to active. */
-                readonly lifecycle?: "active" | "archived" | "trashed";
+                readonly lifecycle?: "active" | "archived" | "trashed" | "realized";
             };
             readonly header?: never;
             readonly path?: never;
@@ -10668,6 +10706,11 @@ export interface operations {
                         readonly lifecycle: "active" | "archived" | "trashed";
                         /** @description Stable opaque occurrence id (e.<id>) used by the projection. */
                         readonly occurrenceId: string;
+                        /**
+                         * Format: uuid
+                         * @description Entry recorded when the holder registered that the event happened ("realizado declarado"); null while it is still expected. A realized event changes only through its occurrence.
+                         */
+                        readonly realizedTransactionId: string | null;
                         /**
                          * @description Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.
                          * @enum {string}
@@ -10805,6 +10848,11 @@ export interface operations {
                         /** @description Stable opaque occurrence id (e.<id>) used by the projection. */
                         readonly occurrenceId: string;
                         /**
+                         * Format: uuid
+                         * @description Entry recorded when the holder registered that the event happened ("realizado declarado"); null while it is still expected. A realized event changes only through its occurrence.
+                         */
+                        readonly realizedTransactionId: string | null;
+                        /**
                          * @description Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.
                          * @enum {string}
                          */
@@ -10915,6 +10963,11 @@ export interface operations {
                         readonly lifecycle: "active" | "archived" | "trashed";
                         /** @description Stable opaque occurrence id (e.<id>) used by the projection. */
                         readonly occurrenceId: string;
+                        /**
+                         * Format: uuid
+                         * @description Entry recorded when the holder registered that the event happened ("realizado declarado"); null while it is still expected. A realized event changes only through its occurrence.
+                         */
+                        readonly realizedTransactionId: string | null;
                         /**
                          * @description Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.
                          * @enum {string}
@@ -11044,6 +11097,11 @@ export interface operations {
                         /** @description Stable opaque occurrence id (e.<id>) used by the projection. */
                         readonly occurrenceId: string;
                         /**
+                         * Format: uuid
+                         * @description Entry recorded when the holder registered that the event happened ("realizado declarado"); null while it is still expected. A realized event changes only through its occurrence.
+                         */
+                        readonly realizedTransactionId: string | null;
+                        /**
                          * @description Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.
                          * @enum {string}
                          */
@@ -11080,7 +11138,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Stale If-Match version */
+            /** @description Stale If-Match version. FORECAST_OCCURRENCE_ALREADY_RESOLVED: the holder recorded that the event happened; undo that record first. */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -11193,6 +11251,11 @@ export interface operations {
                         /** @description Stable opaque occurrence id (e.<id>) used by the projection. */
                         readonly occurrenceId: string;
                         /**
+                         * Format: uuid
+                         * @description Entry recorded when the holder registered that the event happened ("realizado declarado"); null while it is still expected. A realized event changes only through its occurrence.
+                         */
+                        readonly realizedTransactionId: string | null;
+                        /**
                          * @description Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.
                          * @enum {string}
                          */
@@ -11229,7 +11292,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Stale If-Match version */
+            /** @description Stale If-Match version. FORECAST_OCCURRENCE_ALREADY_RESOLVED: the holder recorded that the event happened; undo that record first. */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -11328,6 +11391,11 @@ export interface operations {
                         /** @description Stable opaque occurrence id (e.<id>) used by the projection. */
                         readonly occurrenceId: string;
                         /**
+                         * Format: uuid
+                         * @description Entry recorded when the holder registered that the event happened ("realizado declarado"); null while it is still expected. A realized event changes only through its occurrence.
+                         */
+                        readonly realizedTransactionId: string | null;
+                        /**
                          * @description Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.
                          * @enum {string}
                          */
@@ -11357,7 +11425,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Stale If-Match version */
+            /** @description Stale If-Match version. FORECAST_OCCURRENCE_ALREADY_RESOLVED: the holder recorded that the event happened; undo that record first. */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -11366,6 +11434,399 @@ export interface operations {
             };
             /** @description Transition not allowed from the current lifecycle. FORECAST_EVENT_EXPIRED: restoring an optional event 48 h or more past due is refused; reschedule it instead. */
             readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match missing */
+            readonly 428: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastRealizationController_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                /** @description Opaque occurrence id from GET /forecast/occurrences. */
+                readonly occurrenceId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /** Format: uuid */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /**
+                         * Format: date-time
+                         * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Future event of an event occurrence; null for recurrences.
+                         */
+                        readonly eventId: string | null;
+                        /** @description Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe. */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        readonly mandatory: boolean;
+                        /**
+                         * Format: uuid
+                         * @description Rule of a recurrence occurrence; null for events.
+                         */
+                        readonly ruleId: string | null;
+                        readonly ruleVersion: number | null;
+                        /**
+                         * Format: date
+                         * @description Civil date: the recurrence date or the event due date.
+                         */
+                        readonly scheduledOn: string;
+                        /** @enum {string} */
+                        readonly source: "recurrence" | "event";
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        readonly timeZone: string;
+                        /** @description The declared realization; null while projected. */
+                        readonly realization: {
+                            /** Format: date-time */
+                            readonly confirmedAt: string;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /**
+                             * Format: uuid
+                             * @description The ordinary income or expense recorded by the holder.
+                             */
+                            readonly transactionId: string;
+                            /** @description Send in If-Match to undo the realization. */
+                            readonly version: number;
+                        } | null;
+                        /**
+                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.
+                         * @enum {string}
+                         */
+                        readonly state: "projected" | "confirmed";
+                    };
+                };
+            };
+            /** @description Malformed occurrence id */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_OCCURRENCE_NOT_FOUND: not an owned occurrence */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastRealizationController_confirm: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409. */
+                readonly "Idempotency-Key": string;
+            };
+            readonly path: {
+                /** @description Opaque occurrence id from GET /forecast/occurrences. */
+                readonly occurrenceId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description Owned active account where the holder records that it happened, in the occurrence currency. Required.
+                     */
+                    readonly accountId: string;
+                    /** @description Positive decimal string in the occurrence currency (never a number); may differ from the projected amount. */
+                    readonly amount: string;
+                    /**
+                     * Format: uuid
+                     * @description Absent keeps the projected value; null clears it.
+                     */
+                    readonly categoryId?: string | null;
+                    /** Format: uuid */
+                    readonly costCenterId?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Registered counterparty, exclusive with counterpartyName. Sending either replaces both.
+                     */
+                    readonly counterpartyId?: string | null;
+                    readonly counterpartyName?: string | null;
+                    /** @description Absent keeps the projected description. */
+                    readonly description?: string | null;
+                    /**
+                     * Format: date
+                     * @description Civil date in the occurrence zone when it happened: today or earlier (a future date answers 422).
+                     */
+                    readonly occurredOn: string;
+                    /** Format: uuid */
+                    readonly subcategoryId?: string | null;
+                };
+            };
+        };
+        readonly responses: {
+            /** @description Recorded; an identical retry within 24 h returns this same body. */
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /** Format: uuid */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /**
+                         * Format: date-time
+                         * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Future event of an event occurrence; null for recurrences.
+                         */
+                        readonly eventId: string | null;
+                        /** @description Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe. */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        readonly mandatory: boolean;
+                        /**
+                         * Format: uuid
+                         * @description Rule of a recurrence occurrence; null for events.
+                         */
+                        readonly ruleId: string | null;
+                        readonly ruleVersion: number | null;
+                        /**
+                         * Format: date
+                         * @description Civil date: the recurrence date or the event due date.
+                         */
+                        readonly scheduledOn: string;
+                        /** @enum {string} */
+                        readonly source: "recurrence" | "event";
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        readonly timeZone: string;
+                        /** @description The declared realization; null while projected. */
+                        readonly realization: {
+                            /** Format: date-time */
+                            readonly confirmedAt: string;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /**
+                             * Format: uuid
+                             * @description The ordinary income or expense recorded by the holder.
+                             */
+                            readonly transactionId: string;
+                            /** @description Send in If-Match to undo the realization. */
+                            readonly version: number;
+                        } | null;
+                        /**
+                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.
+                         * @enum {string}
+                         */
+                        readonly state: "projected" | "confirmed";
+                    };
+                };
+            };
+            /** @description Malformed body, occurrence id or Idempotency-Key */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_OCCURRENCE_NOT_FOUND: not an owned occurrence */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_OCCURRENCE_ALREADY_RESOLVED: already recorded by another request. Also: Idempotency-Key reused with another payload or still running, or the rule or event changed meanwhile. */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_REALIZATION_FUTURE_DATE: occurredOn after today in the occurrence zone. FORECAST_REALIZATION_REFERENCE_UNAVAILABLE: account (inactive, other holder or other currency) or classification unavailable. UNPROCESSABLE_REQUEST: invalid amount or date. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastRealizationController_undo: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Current realization version. Missing: 428. Stale: 409. */
+                readonly "If-Match": string;
+            };
+            readonly path: {
+                /** @description Opaque occurrence id from GET /forecast/occurrences. */
+                readonly occurrenceId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /** Format: uuid */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /**
+                         * Format: date-time
+                         * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Future event of an event occurrence; null for recurrences.
+                         */
+                        readonly eventId: string | null;
+                        /** @description Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe. */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        readonly mandatory: boolean;
+                        /**
+                         * Format: uuid
+                         * @description Rule of a recurrence occurrence; null for events.
+                         */
+                        readonly ruleId: string | null;
+                        readonly ruleVersion: number | null;
+                        /**
+                         * Format: date
+                         * @description Civil date: the recurrence date or the event due date.
+                         */
+                        readonly scheduledOn: string;
+                        /** @enum {string} */
+                        readonly source: "recurrence" | "event";
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        readonly timeZone: string;
+                        /** @description The declared realization; null while projected. */
+                        readonly realization: {
+                            /** Format: date-time */
+                            readonly confirmedAt: string;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /**
+                             * Format: uuid
+                             * @description The ordinary income or expense recorded by the holder.
+                             */
+                            readonly transactionId: string;
+                            /** @description Send in If-Match to undo the realization. */
+                            readonly version: number;
+                        } | null;
+                        /**
+                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.
+                         * @enum {string}
+                         */
+                        readonly state: "projected" | "confirmed";
+                    };
+                };
+            };
+            /** @description Malformed occurrence id or If-Match */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_OCCURRENCE_NOT_REALIZED: the owned occurrence has no recorded realization */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale If-Match version */
+            readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
@@ -13332,7 +13793,7 @@ export interface operations {
         readonly parameters: {
             readonly query?: {
                 readonly resourceId?: unknown;
-                readonly resourceType?: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event";
+                readonly resourceType?: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event" | "forecast-occurrence";
                 readonly limit?: number;
                 readonly afterSequence?: string;
             };
@@ -13357,7 +13818,7 @@ export interface operations {
                         readonly actorId: string;
                         readonly action: string;
                         /** @enum {string} */
-                        readonly resourceType: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event";
+                        readonly resourceType: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event" | "forecast-occurrence";
                         /** Format: uuid */
                         readonly resourceId: string;
                         /** @enum {string} */

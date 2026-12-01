@@ -132,6 +132,15 @@ export class LazyTransactionRepository
       ownerId,
     );
   }
+  public findForecastResolutionIdByEntryForOwner(
+    transactionId: string,
+    ownerId: string,
+  ): Promise<string | null> {
+    return this.getRepository().findForecastResolutionIdByEntryForOwner(
+      transactionId,
+      ownerId,
+    );
+  }
   public findInvestmentEventIdByEntryForOwner(
     transactionId: string,
     ownerId: string,

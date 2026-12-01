@@ -466,6 +466,18 @@ export {
   type ForecastEventTerms,
 } from './forecasts/forecast-event.js';
 export {
+  assertRealizationDate,
+  ForecastOccurrenceResolution,
+  FutureRealizationDateError,
+  InvalidOccurrenceResolutionError,
+  OccurrenceResolutionUndoneError,
+  occurrenceResolutionStates,
+  snapshotOfProjected,
+  type ForecastOccurrenceResolutionSnapshot,
+  type OccurrenceResolutionState,
+  type ProjectedOccurrenceSnapshot,
+} from './forecasts/occurrence-resolution.js';
+export {
   classifyDue,
   forecastDueStatuses,
   isArchiveDue,

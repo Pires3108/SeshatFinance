@@ -215,46 +215,47 @@ enum TransactionLifecycle {
 }
 
 model Transaction {
-  id                     String                   @id @db.Uuid
-  ownerId                String                   @map("owner_id") @db.Uuid
-  accountId              String                   @map("account_id") @db.Uuid
-  account                Account                  @relation(fields: [accountId, ownerId], references: [id, ownerId], onDelete: Restrict)
+  id                     String                        @id @db.Uuid
+  ownerId                String                        @map("owner_id") @db.Uuid
+  accountId              String                        @map("account_id") @db.Uuid
+  account                Account                       @relation(fields: [accountId, ownerId], references: [id, ownerId], onDelete: Restrict)
   kind                   TransactionKind
-  amountMinorUnits       Decimal                  @map("amount_minor_units") @db.Decimal(1000, 0)
-  currencyCode           String                   @map("currency_code") @db.Char(3)
-  currencyMinorUnitScale Int                      @map("currency_minor_unit_scale") @db.SmallInt
+  amountMinorUnits       Decimal                       @map("amount_minor_units") @db.Decimal(1000, 0)
+  currencyCode           String                        @map("currency_code") @db.Char(3)
+  currencyMinorUnitScale Int                           @map("currency_minor_unit_scale") @db.SmallInt
   description            String?
   observations           String?
-  counterpartyId         String?                  @map("counterparty_id") @db.Uuid
-  counterparty           Counterparty?            @relation(fields: [counterpartyId, ownerId], references: [id, ownerId], onDelete: Restrict)
-  counterpartyName       String?                  @map("counterparty_name") @db.VarChar(200)
-  occurredAt             DateTime                 @map("occurred_at") @db.Timestamptz(6)
-  timeZone               String                   @default("America/Sao_Paulo") @map("time_zone") @db.VarChar(64)
-  lifecycle              TransactionLifecycle     @default(active)
-  archivedAt             DateTime?                @map("archived_at") @db.Timestamptz(6)
-  trashedAt              DateTime?                @map("trashed_at") @db.Timestamptz(6)
+  counterpartyId         String?                       @map("counterparty_id") @db.Uuid
+  counterparty           Counterparty?                 @relation(fields: [counterpartyId, ownerId], references: [id, ownerId], onDelete: Restrict)
+  counterpartyName       String?                       @map("counterparty_name") @db.VarChar(200)
+  occurredAt             DateTime                      @map("occurred_at") @db.Timestamptz(6)
+  timeZone               String                        @default("America/Sao_Paulo") @map("time_zone") @db.VarChar(64)
+  lifecycle              TransactionLifecycle          @default(active)
+  archivedAt             DateTime?                     @map("archived_at") @db.Timestamptz(6)
+  trashedAt              DateTime?                     @map("trashed_at") @db.Timestamptz(6)
   /// Terminal elimination from the trash (RII-026 option b); never deleted.
-  eliminatedAt           DateTime?                @map("eliminated_at") @db.Timestamptz(6)
-  createdAt              DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime                 @map("updated_at") @db.Timestamptz(6)
-  version                Int                      @default(1)
+  eliminatedAt           DateTime?                     @map("eliminated_at") @db.Timestamptz(6)
+  createdAt              DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                      @map("updated_at") @db.Timestamptz(6)
+  version                Int                           @default(1)
   tagAssignments         TransactionTag[]
-  categoryId             String?                  @map("category_id") @db.Uuid
-  category               Category?                @relation("transaction_category", fields: [categoryId, ownerId], references: [id, ownerId], onDelete: Restrict)
-  subcategoryId          String?                  @map("subcategory_id") @db.Uuid
-  subcategory            Category?                @relation("transaction_subcategory", fields: [subcategoryId, ownerId], references: [id, ownerId], onDelete: Restrict)
-  costCenterId           String?                  @map("cost_center_id") @db.Uuid
-  costCenter             CostCenter?              @relation(fields: [costCenterId, ownerId], references: [id, ownerId], onDelete: Restrict)
-  outgoingTransfer       Transfer?                @relation("transfer_source")
-  incomingTransfer       Transfer?                @relation("transfer_destination")
+  categoryId             String?                       @map("category_id") @db.Uuid
+  category               Category?                     @relation("transaction_category", fields: [categoryId, ownerId], references: [id, ownerId], onDelete: Restrict)
+  subcategoryId          String?                       @map("subcategory_id") @db.Uuid
+  subcategory            Category?                     @relation("transaction_subcategory", fields: [subcategoryId, ownerId], references: [id, ownerId], onDelete: Restrict)
+  costCenterId           String?                       @map("cost_center_id") @db.Uuid
+  costCenter             CostCenter?                   @relation(fields: [costCenterId, ownerId], references: [id, ownerId], onDelete: Restrict)
+  outgoingTransfer       Transfer?                     @relation("transfer_source")
+  incomingTransfer       Transfer?                     @relation("transfer_destination")
   balanceAdjustment      BalanceAdjustment?
   idempotencyRecords     TransactionIdempotency[]
   revisions              TransactionRevision[]
-  refundExpenseLinks     RefundLink[]             @relation("refund_expense")
-  refundEntryLink        RefundLink?              @relation("refund_entry")
+  refundExpenseLinks     RefundLink[]                  @relation("refund_expense")
+  refundEntryLink        RefundLink?                   @relation("refund_entry")
   goalContribution       GoalContributionSource?
   cardSettlement         InvoiceSettlement?
   investmentEvent        InvestmentEvent?
+  forecastResolution     ForecastOccurrenceResolution?
 
   @@unique([id, ownerId])
   @@index([ownerId, accountId, occurredAt])
@@ -406,6 +407,7 @@ enum FinancialAuditResourceType {
   investment_current_value @map("investment-current-value")
   recurrence_rule          @map("recurrence-rule")
   forecast_event           @map("forecast-event")
+  forecast_occurrence      @map("forecast-occurrence")
 
   @@map("financial_audit_resource_type")
 }
@@ -988,16 +990,17 @@ model InvestmentCurrentValue {
 /// events; it never creates a transaction nor changes a balance (INV-020).
 /// The start date (anchor) and the IANA zone are fixed at registration.
 model RecurrenceRule {
-  id        String                  @id @db.Uuid
-  ownerId   String                  @map("owner_id") @db.Uuid
-  startOn   DateTime                @map("start_on") @db.Date
-  timeZone  String                  @map("time_zone") @db.VarChar(64)
-  lifecycle String                  @db.VarChar(16)
-  endedOn   DateTime?               @map("ended_on") @db.Date
-  createdAt DateTime                @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime                @map("updated_at") @db.Timestamptz(6)
-  version   Int
-  versions  RecurrenceRuleVersion[]
+  id          String                         @id @db.Uuid
+  ownerId     String                         @map("owner_id") @db.Uuid
+  startOn     DateTime                       @map("start_on") @db.Date
+  timeZone    String                         @map("time_zone") @db.VarChar(64)
+  lifecycle   String                         @db.VarChar(16)
+  endedOn     DateTime?                      @map("ended_on") @db.Date
+  createdAt   DateTime                       @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime                       @map("updated_at") @db.Timestamptz(6)
+  version     Int
+  versions    RecurrenceRuleVersion[]
+  resolutions ForecastOccurrenceResolution[]
 
   @@unique([id, ownerId])
   @@index([ownerId, createdAt])
@@ -1046,36 +1049,68 @@ model RecurrenceRuleVersion {
 /// a hypothesis: it never creates a transaction nor changes a balance
 /// (INV-020). The IANA zone is copied from the profile at registration.
 model ForecastEvent {
-  id                     String        @id @db.Uuid
-  ownerId                String        @map("owner_id") @db.Uuid
-  kind                   String        @db.VarChar(16)
-  amountMinorUnits       Decimal       @map("amount_minor_units") @db.Decimal(1000, 0)
-  currencyCode           String        @map("currency_code") @db.Char(3)
-  currencyMinorUnitScale Int           @map("currency_minor_unit_scale") @db.SmallInt
-  description            String        @db.VarChar(255)
-  accountId              String?       @map("account_id") @db.Uuid
-  categoryId             String?       @map("category_id") @db.Uuid
-  subcategoryId          String?       @map("subcategory_id") @db.Uuid
-  costCenterId           String?       @map("cost_center_id") @db.Uuid
-  counterpartyId         String?       @map("counterparty_id") @db.Uuid
-  counterpartyName       String?       @map("counterparty_name") @db.VarChar(120)
+  id                     String                         @id @db.Uuid
+  ownerId                String                         @map("owner_id") @db.Uuid
+  kind                   String                         @db.VarChar(16)
+  amountMinorUnits       Decimal                        @map("amount_minor_units") @db.Decimal(1000, 0)
+  currencyCode           String                         @map("currency_code") @db.Char(3)
+  currencyMinorUnitScale Int                            @map("currency_minor_unit_scale") @db.SmallInt
+  description            String                         @db.VarChar(255)
+  accountId              String?                        @map("account_id") @db.Uuid
+  categoryId             String?                        @map("category_id") @db.Uuid
+  subcategoryId          String?                        @map("subcategory_id") @db.Uuid
+  costCenterId           String?                        @map("cost_center_id") @db.Uuid
+  counterpartyId         String?                        @map("counterparty_id") @db.Uuid
+  counterpartyName       String?                        @map("counterparty_name") @db.VarChar(120)
   mandatory              Boolean
-  dueOn                  DateTime?     @map("due_on") @db.Date
-  dueAt                  DateTime?     @map("due_at") @db.Timestamptz(6)
-  timeZone               String        @map("time_zone") @db.VarChar(64)
-  lifecycle              String        @db.VarChar(16)
-  archivedAt             DateTime?     @map("archived_at") @db.Timestamptz(6)
-  trashedAt              DateTime?     @map("trashed_at") @db.Timestamptz(6)
-  createdAt              DateTime      @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime      @map("updated_at") @db.Timestamptz(6)
+  dueOn                  DateTime?                      @map("due_on") @db.Date
+  dueAt                  DateTime?                      @map("due_at") @db.Timestamptz(6)
+  timeZone               String                         @map("time_zone") @db.VarChar(64)
+  lifecycle              String                         @db.VarChar(16)
+  archivedAt             DateTime?                      @map("archived_at") @db.Timestamptz(6)
+  trashedAt              DateTime?                      @map("trashed_at") @db.Timestamptz(6)
+  createdAt              DateTime                       @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                       @map("updated_at") @db.Timestamptz(6)
   version                Int
-  account                Account?      @relation(fields: [accountId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_account_fkey")
-  category               Category?     @relation("forecast_event_category", fields: [categoryId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_category_fkey")
-  subcategory            Category?     @relation("forecast_event_subcategory", fields: [subcategoryId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_subcategory_fkey")
-  costCenter             CostCenter?   @relation(fields: [costCenterId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_cost_center_fkey")
-  counterparty           Counterparty? @relation(fields: [counterpartyId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_counterparty_fkey")
+  account                Account?                       @relation(fields: [accountId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_account_fkey")
+  category               Category?                      @relation("forecast_event_category", fields: [categoryId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_category_fkey")
+  subcategory            Category?                      @relation("forecast_event_subcategory", fields: [subcategoryId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_subcategory_fkey")
+  costCenter             CostCenter?                    @relation(fields: [costCenterId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_cost_center_fkey")
+  counterparty           Counterparty?                  @relation(fields: [counterpartyId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_counterparty_fkey")
+  resolutions            ForecastOccurrenceResolution[]
 
   @@unique([id, ownerId])
   @@index([ownerId, lifecycle, dueOn])
   @@map("forecast_events")
+}
+
+/// US-062 / ADR-045: the resolution of one projected occurrence. A
+/// confirmation records the holder's declaration that the fact happened
+/// outside Seshat Finance and links the declared transaction. The partial
+/// unique indexes (one active resolution per occurrence, INV-021) live in
+/// the migration SQL.
+model ForecastOccurrenceResolution {
+  id                String          @id @db.Uuid
+  ownerId           String          @map("owner_id") @db.Uuid
+  source            String          @db.VarChar(16)
+  ruleId            String?         @map("rule_id") @db.Uuid
+  ruleVersion       Int?            @map("rule_version")
+  scheduledOn       DateTime?       @map("scheduled_on") @db.Date
+  forecastEventId   String?         @map("forecast_event_id") @db.Uuid
+  state             String          @db.VarChar(16)
+  rescheduledOn     DateTime?       @map("rescheduled_on") @db.Date
+  transactionId     String?         @unique @map("transaction_id") @db.Uuid
+  projectedSnapshot Json            @map("projected_snapshot")
+  undoneAt          DateTime?       @map("undone_at") @db.Timestamptz(6)
+  createdAt         DateTime        @map("created_at") @db.Timestamptz(6)
+  version           Int
+  rule              RecurrenceRule? @relation(fields: [ruleId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_rule_fkey")
+  forecastEvent     ForecastEvent?  @relation(fields: [forecastEventId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_event_fkey")
+  transaction       Transaction?    @relation(fields: [transactionId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_transaction_fkey")
+
+  @@unique([id, ownerId])
+  @@unique([transactionId, ownerId])
+  @@index([ownerId, scheduledOn])
+  @@index([ownerId, forecastEventId], map: "forecast_occurrence_resolutions_owner_id_event_idx")
+  @@map("forecast_occurrence_resolutions")
 }

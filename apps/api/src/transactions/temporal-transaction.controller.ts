@@ -54,7 +54,11 @@ type TemporalResponse = Readonly<{
   days: readonly Readonly<{
     date: string;
     transactions: readonly (TransactionResponse &
-      Readonly<{ timeZone: string }>)[];
+      Readonly<{
+        timeZone: string;
+        cardSettlement: boolean;
+        forecastOccurrenceId: string | null;
+      }>)[];
     totals: readonly TotalResponse[];
   }>[];
   totals: readonly TotalResponse[];
@@ -134,9 +138,17 @@ export class TemporalTransactionController {
         days: view.days.map((day) => ({
           date: day.date,
           transactions: day.transactions.map(
-            ({ transaction, timeZone, cardSettlement }) => ({
+            ({
+              transaction,
+              timeZone,
+              cardSettlement,
+              forecastOccurrenceId,
+            }) => ({
               ...mapTransaction(transaction),
               cardSettlement: cardSettlement === true,
+              // US-062: declared realization of this occurrence; an
+              // ordinary income or expense that counts in the totals.
+              forecastOccurrenceId: forecastOccurrenceId ?? null,
               timeZone,
             }),
           ),

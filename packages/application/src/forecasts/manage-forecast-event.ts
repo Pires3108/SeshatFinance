@@ -2,6 +2,7 @@ import {
   CivilDate,
   Currency,
   dueInstant,
+  encodeEventOccurrenceId,
   FinancialAuditEvent,
   ForecastEvent,
   forecastEventStatus,
@@ -27,6 +28,10 @@ import {
   assertForecastReferences,
   type ForecastReferenceSources,
 } from './forecast-references.js';
+import type {
+  EventRealizationReader,
+  ForecastOccurrenceResolutionRepository,
+} from './realize-forecast-occurrence.js';
 
 export const CREATE_FORECAST_EVENT_OPERATION = 'forecast-event.create';
 
@@ -147,18 +152,34 @@ export type ForecastEventView = Readonly<{
   event: ForecastEvent;
   status: ForecastDueStatus;
   dueInstant: Date | null;
+  /**
+   * Declared transaction when the holder recorded that the event happened
+   * (US-062, "realizado declarado"); null while it is still projected.
+   */
+  realizedTransactionId: string | null;
 }>;
 
 export function forecastEventView(
   event: ForecastEvent,
   now: Date,
+  realizedTransactionId: string | null = null,
 ): ForecastEventView {
   return {
     dueInstant: dueInstant(event),
     event,
+    realizedTransactionId,
     status: forecastEventStatus(event, now),
   };
 }
+
+/** The stored lifecycles plus `realized`: events with a declared realization. */
+export const forecastEventListFilters = [
+  'active',
+  'archived',
+  'trashed',
+  'realized',
+] as const;
+export type ForecastEventListFilter = (typeof forecastEventListFilters)[number];
 
 /**
  * Registers a future event (US-061). It stores only the hypothesis: no
@@ -229,30 +250,38 @@ export class ListForecastEventsUseCase {
   public constructor(
     private readonly events: Pick<ForecastEventRepository, 'listForOwner'>,
     private readonly clock: Clock,
+    private readonly realizations?: EventRealizationReader,
   ) {}
 
   /**
    * Read-time lists (ADR-045), the stored lifecycle unchanged:
-   * - `active`: stored active and not expired;
+   * - `active`: stored active, not expired and not realized;
    * - `archived`: stored archived, plus stored active optional events 48 h
-   *   or more past due (expired before the 14-day worker persists them);
-   * - `trashed`: stored trashed.
+   *   or more past due (expired before the 14-day worker persists them),
+   *   realized ones excluded;
+   * - `trashed`: stored trashed;
+   * - `realized`: events whose realization the holder declared (US-062).
    */
   public async execute(
     actorId: string,
-    lifecycle: ForecastEventLifecycle = 'active',
+    lifecycle: ForecastEventListFilter = 'active',
   ): Promise<readonly ForecastEventView[]> {
     const now = this.clock.now();
+    const realized =
+      (await this.realizations?.listActiveEventRealizations(actorId)) ??
+      new Map<string, string>();
     const views = async (
       stored: ForecastEventLifecycle,
     ): Promise<ForecastEventView[]> =>
       (await this.events.listForOwner(actorId, stored)).map((event) =>
-        forecastEventView(event, now),
+        forecastEventView(event, now, realized.get(event.id) ?? null),
       );
+    const pending = (view: ForecastEventView): boolean =>
+      view.realizedTransactionId === null;
     switch (lifecycle) {
       case 'active':
         return (await views('active')).filter(
-          (view) => view.status !== 'expired',
+          (view) => pending(view) && view.status !== 'expired',
         );
       case 'archived': {
         const [archived, active] = await Promise.all([
@@ -262,10 +291,22 @@ export class ListForecastEventsUseCase {
         return [
           ...archived,
           ...active.filter((view) => view.status === 'expired'),
-        ].sort(byDue);
+        ]
+          .filter(pending)
+          .sort(byDue);
       }
       case 'trashed':
         return views('trashed');
+      case 'realized': {
+        if (realized.size === 0) return [];
+        const [active, archived] = await Promise.all([
+          views('active'),
+          views('archived'),
+        ]);
+        return [...active, ...archived]
+          .filter((view) => !pending(view))
+          .sort(byDue);
+      }
     }
   }
 }
@@ -274,6 +315,10 @@ export class GetForecastEventUseCase {
   public constructor(
     private readonly events: Pick<ForecastEventRepository, 'findByIdForOwner'>,
     private readonly clock: Clock,
+    private readonly resolutions?: Pick<
+      ForecastOccurrenceResolutionRepository,
+      'findActiveForOccurrence'
+    >,
   ) {}
 
   public async execute(
@@ -284,7 +329,15 @@ export class GetForecastEventUseCase {
       query.actorId,
     );
     if (event === null) throw new ForecastEventNotFoundError();
-    return forecastEventView(event, this.clock.now());
+    const resolution = await this.resolutions?.findActiveForOccurrence(
+      encodeEventOccurrenceId(event.id),
+      query.actorId,
+    );
+    return forecastEventView(
+      event,
+      this.clock.now(),
+      resolution?.transactionId ?? null,
+    );
   }
 }
 

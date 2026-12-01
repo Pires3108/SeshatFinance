@@ -65,6 +65,23 @@ export interface TransactionFinancialLinkRepository {
     transactionId: string,
     ownerId: string,
   ): Promise<string | null>;
+  /**
+   * Occurrence resolution, active or undone, that declared this entry
+   * (US-062), if any. An undone one keeps the link so the trashed entry
+   * cannot be restored on its own.
+   */
+  findForecastResolutionIdByEntryForOwner?(
+    transactionId: string,
+    ownerId: string,
+  ): Promise<string | null>;
+}
+
+/** A declared realization changes only through its occurrence (ADR-045). */
+export class TransactionRequiresForecastOccurrenceMutationError extends Error {
+  public constructor(public readonly resolutionId: string) {
+    super('A declared realization cannot be changed on its own.');
+    this.name = 'TransactionRequiresForecastOccurrenceMutationError';
+  }
 }
 
 export class TransactionRequiresInvestmentEventMutationError extends Error {
@@ -100,6 +117,13 @@ export async function assertNotCardSettlementEntry(
   );
   if (eventId !== undefined && eventId !== null) {
     throw new TransactionRequiresInvestmentEventMutationError(eventId);
+  }
+  const resolutionId = await links.findForecastResolutionIdByEntryForOwner?.(
+    transactionId,
+    ownerId,
+  );
+  if (resolutionId !== undefined && resolutionId !== null) {
+    throw new TransactionRequiresForecastOccurrenceMutationError(resolutionId);
   }
 }
 
