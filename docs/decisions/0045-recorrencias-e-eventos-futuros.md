@@ -134,6 +134,14 @@ As decisões do titular do produto de 30/11/2026 fecham essas lacunas. A Seshat 
 - **Sem retroativo:** uma edição, pausa ou retomada vale a partir de hoje, no fuso da regra, ou de uma data posterior. Assim ela não muda a identidade de ocorrências passadas nem esconde obrigações vencidas.
 - **Moeda:** trocar a moeda exige informar o valor.
 - **Contraparte:** a regra aceita uma contraparte cadastrada ou um nome livre, nunca os dois.
+
+### Adendo da US-061 (01/12/2026)
+
+- **Fuso canônico:** a regra e o evento guardam o nome IANA canônico do fuso (por exemplo, `Europe/Brussels` em vez de `CET`), para que a aplicação e o PostgreSQL leiam o mesmo fuso.
+- **Listas por estado:** são calculadas na leitura. Um opcional expirado (vencimento + 48 h) sai da lista ativa e aparece entre os arquivados antes de o worker gravar o arquivo aos 14 dias.
+- **Restaurar um opcional expirado:** é recusado com 422 (`FORECAST_EVENT_EXPIRED`). Sem uma data nova, ele voltaria a expirar na hora. O caminho é reagendar, que reativa o evento e grava a auditoria `unarchived`. Eventos sem data, obrigatórios ou arquivados antes de expirar continuam restauráveis (RF-063).
+- **Janela do cadastro:** um evento novo só aceita vencimento de hoje até o fim do horizonte de 12 meses, a mesma janela do reagendamento.
+- **Projeção:** inclui eventos com data (`source: 'event'`, id `e.<uuid>`). Eventos sem data ficam fora da projeção e aparecem só na lista de eventos.
 - **Unicidade da resolução:** vale apenas para a resolução ativa, isto é, a que não foi desfeita. Depois de desfazer, a ocorrência pode ser confirmada de novo, e continua existindo no máximo um lançamento ativo por ocorrência.
 - **Correspondência de extrato:** não há importação de extrato na Sprint 10. O cenário da US-062 é provado pela negativa: só o endpoint de confirmação, chamado pelo usuário, cria o lançamento.
 

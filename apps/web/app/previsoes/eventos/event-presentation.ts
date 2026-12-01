@@ -235,6 +235,7 @@ export type EventFormInput = Readonly<{
 export function buildCreateEventBody(
   input: EventFormInput,
   timeZone: string | null,
+  window?: Readonly<{ min: string; max: string }>,
 ): Built<CreateEventBody> {
   const description = input.description.trim();
   if (description === '')
@@ -255,6 +256,16 @@ export function buildCreateEventBody(
     timeZone,
   );
   if (!due.ok) return due;
+  if (
+    window !== undefined &&
+    due.dueOn !== null &&
+    (due.dueOn < window.min || due.dueOn > window.max)
+  )
+    return {
+      field: 'due-on',
+      ok: false,
+      text: `A data do evento deve estar entre ${formatCivilDate(window.min)} e ${formatCivilDate(window.max)}.`,
+    };
   const counterparty = input.counterpartyName.trim();
   return {
     body: {

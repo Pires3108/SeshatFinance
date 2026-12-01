@@ -123,6 +123,22 @@ describe('due formatting', () => {
 });
 
 describe('buildCreateEventBody', () => {
+  it('names the date field when the date is outside the allowed window', () => {
+    const window = { max: '2027-11-30', min: '2026-12-01' };
+    for (const dueOn of ['2026-11-30', '2027-12-01']) {
+      expect(
+        buildCreateEventBody({ ...form, dueOn }, 'America/Sao_Paulo', window),
+      ).toEqual({
+        field: 'due-on',
+        ok: false,
+        text: 'A data do evento deve estar entre 01/12/2026 e 30/11/2027.',
+      });
+    }
+    expect(buildCreateEventBody(form, 'America/Sao_Paulo', window).ok).toBe(
+      true,
+    );
+  });
+
   it('builds a dated optional income with a decimal string amount', () => {
     const built = buildCreateEventBody(form, 'America/Sao_Paulo');
     expect(built).toEqual({

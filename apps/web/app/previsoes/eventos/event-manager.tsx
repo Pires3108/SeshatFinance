@@ -357,6 +357,7 @@ export function EventManager(): ReactNode {
         subcategoryId,
       },
       timeZone,
+      { max: maxDate, min: today },
     );
     if (!built.ok) {
       say('create', 'error', built.text, `event-${built.field}`);
