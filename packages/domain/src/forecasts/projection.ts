@@ -1,0 +1,209 @@
+import { CivilDate } from '../calendar/civil-date.js';
+import type { Currency } from '../money/currency.js';
+import { Money } from '../money/money.js';
+import type { ForecastWindow } from './forecast-horizon.js';
+import {
+  encodeRecurrenceOccurrenceId,
+  type OccurrenceIdParts,
+} from './occurrence-id.js';
+import type {
+  RecurrenceKind,
+  RecurrenceRule,
+  RecurrenceRuleVersionSnapshot,
+} from './recurrence-rule.js';
+import { scheduleOf } from './recurrence-schedule.js';
+
+/**
+ * Most occurrences one projection returns. A wider window answers
+ * `ForecastWindowTooLargeError` instead of a truncated list, so the totals of
+ * every accepted window are exact.
+ */
+export const MAX_PROJECTED_OCCURRENCES = 5000;
+const LAST_DATE = CivilDate.of(9999, 12, 31);
+
+export class ForecastWindowTooLargeError extends Error {
+  public constructor(public readonly limit: number) {
+    super(`The window has more than ${String(limit)} occurrences; narrow it.`);
+    this.name = 'ForecastWindowTooLargeError';
+  }
+}
+
+/** Where a projected occurrence comes from; US-061 adds `event`. */
+export type ProjectionSourceKind = 'recurrence';
+
+/**
+ * An expected event computed on read (ADR-045). It is a hypothesis: it never
+ * enters a balance, a realized invoice, a realized budget nor the current net
+ * worth (INV-020), and Seshat Finance never executes it.
+ */
+export type ProjectedOccurrence = Readonly<{
+  /** Stable opaque id: rule + version + civil date. */
+  id: string;
+  source: ProjectionSourceKind;
+  ruleId: string;
+  ruleVersion: number;
+  scheduledOn: CivilDate;
+  timeZone: string;
+  kind: RecurrenceKind;
+  amount: Money;
+  description: string;
+  mandatory: boolean;
+  accountId: string | null;
+  categoryId: string | null;
+  subcategoryId: string | null;
+  costCenterId: string | null;
+  counterpartyId: string | null;
+  counterpartyName: string | null;
+}>;
+
+/** Every source of the projection. Sprint 10: recurrences, then events. */
+export type ProjectionSources = Readonly<{
+  recurrences: readonly RecurrenceRule[];
+}>;
+
+/** Ids of occurrences already resolved (US-062); they are not projected. */
+export type ResolvedOccurrenceIds = ReadonlySet<string>;
+
+/** Projected income and expense of one currency; never cross-currency. */
+export type ForecastTotal = Readonly<{
+  currency: Currency;
+  income: Money;
+  expense: Money;
+}>;
+
+/**
+ * Projected occurrences of every source inside the window, ordered by date
+ * and then id. Pure and deterministic: the same input yields the same output,
+ * so reprocessing never duplicates an occurrence. More than `limit`
+ * unresolved occurrences throw ForecastWindowTooLargeError, checked rule by
+ * rule so an oversized window stops early.
+ */
+export function projectOccurrences(
+  sources: ProjectionSources,
+  window: ForecastWindow,
+  resolutions: ResolvedOccurrenceIds = new Set<string>(),
+  limit: number = MAX_PROJECTED_OCCURRENCES,
+): readonly ProjectedOccurrence[] {
+  const collected: ProjectedOccurrence[] = [];
+  for (const rule of sources.recurrences) {
+    for (const item of projectRecurrence(rule, window)) {
+      if (!resolutions.has(item.id)) collected.push(item);
+    }
+    if (collected.length > limit) throw new ForecastWindowTooLargeError(limit);
+  }
+  return orderProjectedOccurrences(collected);
+}
+
+/**
+ * The projected occurrence a decoded id names, or null when the id is not of
+ * this rule, the date is not an occurrence (paused, skipped, out of the
+ * series, after the end, trashed rule) or the encoded version is not the
+ * version that owns that date. US-062 confirms only what this returns.
+ */
+export function resolveOccurrence(
+  rule: RecurrenceRule,
+  parts: OccurrenceIdParts,
+): ProjectedOccurrence | null {
+  if (parts.source !== 'recurrence' || parts.ruleId !== rule.id) return null;
+  const date = parts.scheduledOn;
+  if (date.equals(LAST_DATE)) return null;
+  const [occurrence] = scheduleOf(rule, {
+    from: date,
+    toExclusive: date.addDays(1),
+  });
+  if (
+    occurrence?.date.equals(date) !== true ||
+    occurrence.ruleVersion !== parts.ruleVersion
+  ) {
+    return null;
+  }
+  const version = rule.versions[occurrence.ruleVersion - 1];
+  return version === undefined ? null : fromVersion(rule, version, date);
+}
+
+/**
+ * Merges occurrences of several sources: drops resolved and repeated ids and
+ * orders them by date, then id (code-point order, locale independent).
+ */
+export function orderProjectedOccurrences(
+  occurrences: readonly ProjectedOccurrence[],
+  resolutions: ResolvedOccurrenceIds = new Set<string>(),
+): readonly ProjectedOccurrence[] {
+  const seen = new Set<string>();
+  const unique = occurrences.filter((item) => {
+    if (resolutions.has(item.id) || seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+  return unique.sort((left, right) => {
+    const byDate = left.scheduledOn.compare(right.scheduledOn);
+    if (byDate !== 0) return byDate;
+    if (left.id === right.id) return 0;
+    return left.id < right.id ? -1 : 1;
+  });
+}
+
+/** Totals per currency (code and scale), ordered by currency code. */
+export function forecastTotals(
+  occurrences: readonly ProjectedOccurrence[],
+): readonly ForecastTotal[] {
+  const totals = new Map<string, ForecastTotal>();
+  for (const item of occurrences) {
+    const currency = item.amount.currency;
+    const key = `${currency.code}:${String(currency.minorUnitScale)}`;
+    const zero = Money.fromMinorUnits(0n, currency);
+    const current = totals.get(key) ?? {
+      currency,
+      expense: zero,
+      income: zero,
+    };
+    totals.set(
+      key,
+      item.kind === 'income'
+        ? { ...current, income: current.income.add(item.amount) }
+        : { ...current, expense: current.expense.add(item.amount) },
+    );
+  }
+  return [...totals.entries()]
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([, total]) => total);
+}
+
+function projectRecurrence(
+  rule: RecurrenceRule,
+  window: ForecastWindow,
+): ProjectedOccurrence[] {
+  const versions = rule.versions;
+  return scheduleOf(rule, window).map((occurrence) => {
+    const version = versions[occurrence.ruleVersion - 1];
+    if (version?.number !== occurrence.ruleVersion) {
+      throw new RangeError('The occurrence version is not in the rule.');
+    }
+    return fromVersion(rule, version, occurrence.date);
+  });
+}
+
+function fromVersion(
+  rule: RecurrenceRule,
+  version: RecurrenceRuleVersionSnapshot,
+  scheduledOn: CivilDate,
+): ProjectedOccurrence {
+  return {
+    accountId: version.accountId,
+    amount: Money.restore(version.amount),
+    categoryId: version.categoryId,
+    costCenterId: version.costCenterId,
+    counterpartyId: version.counterpartyId,
+    counterpartyName: version.counterpartyName,
+    description: version.description,
+    id: encodeRecurrenceOccurrenceId(rule.id, version.number, scheduledOn),
+    kind: version.kind,
+    mandatory: version.mandatory,
+    ruleId: rule.id,
+    ruleVersion: version.number,
+    scheduledOn,
+    source: 'recurrence',
+    subcategoryId: version.subcategoryId,
+    timeZone: rule.timeZone,
+  };
+}
