@@ -647,6 +647,7 @@ export function RecurrenceManager(): ReactNode {
         <Link href="/contas">Contas</Link>
         <Link href="/investimentos">Investimentos</Link>
         <Link href="/previsoes">Previsões</Link>
+        <Link href="/previsoes/eventos">Eventos futuros</Link>
         <Link href="/preferencias">Preferências</Link>
       </header>
       <main

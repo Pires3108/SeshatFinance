@@ -1,6 +1,10 @@
 import type { paths } from '@seshat/contracts';
 
-import { formatAmount } from './recorrencias/recurrence-presentation';
+import { formatDue } from './eventos/event-presentation';
+import {
+  formatAmount,
+  formatCivilDate,
+} from './recorrencias/recurrence-presentation';
 
 export type ForecastView =
   paths['/api/v1/forecast/occurrences']['get']['responses'][200]['content']['application/json'];
@@ -129,12 +133,40 @@ export function formatTotals(totals: readonly ForecastTotal[]): TotalLine[] {
     }));
 }
 
-export function sourceText(occurrence: ForecastOccurrence): string {
-  return `Recorrência: ${occurrence.description}`;
+export function sourceText(
+  occurrence: Pick<ForecastOccurrence, 'source' | 'description'>,
+): string {
+  return occurrence.source === 'event'
+    ? `Evento: ${occurrence.description}`
+    : `Recorrência: ${occurrence.description}`;
+}
+
+/** The civil date, plus the time in the event zone when it has one. */
+export function occurrenceDateText(
+  occurrence: Pick<ForecastOccurrence, 'scheduledOn' | 'dueAt' | 'timeZone'>,
+): string {
+  return occurrence.dueAt === null
+    ? formatCivilDate(occurrence.scheduledOn)
+    : formatDue({
+        dueAt: occurrence.dueAt,
+        dueOn: occurrence.scheduledOn,
+        timeZone: occurrence.timeZone,
+      });
 }
 
 export function mandatoryText(occurrence: ForecastOccurrence): string {
   return occurrence.mandatory ? 'Obrigatória' : 'Opcional';
+}
+
+function isNullableString(value: unknown): boolean {
+  return value === null || typeof value === 'string';
+}
+
+/** A recurrence occurrence names its rule; an event occurrence its event. */
+function hasSource(item: Record<string, unknown>): boolean {
+  if (item.source === 'recurrence') return typeof item.ruleId === 'string';
+  if (item.source === 'event') return typeof item.eventId === 'string';
+  return false;
 }
 
 function isOccurrence(value: unknown): value is ForecastOccurrence {
@@ -142,8 +174,9 @@ function isOccurrence(value: unknown): value is ForecastOccurrence {
   const item = value as Record<string, unknown>;
   return (
     typeof item.id === 'string' &&
-    item.source === 'recurrence' &&
-    typeof item.ruleId === 'string' &&
+    hasSource(item) &&
+    (item.dueAt === undefined || isNullableString(item.dueAt)) &&
+    typeof item.timeZone === 'string' &&
     typeof item.scheduledOn === 'string' &&
     DATE.test(item.scheduledOn) &&
     (item.kind === 'income' || item.kind === 'expense') &&
