@@ -19,6 +19,7 @@ import {
   buildReviseBody,
   earliestChange,
   editInputOf,
+  errorField,
   customUnitLabels,
   endText,
   formatAmount,
@@ -26,12 +27,15 @@ import {
   frequencyLabels,
   frequencyText,
   isRecurrenceList,
+  isCivilDate,
   isRecurrencePreview,
   kindLabels,
   localToday,
   missingDayLabels,
   ruleStatus,
+  scheduledChanges,
   usesMonths,
+  versionInEffect,
   type CreateRecurrenceBody,
   type CustomUnit,
   type EditInput,
@@ -42,7 +46,18 @@ import {
 } from './recurrence-presentation';
 
 type LoadState = 'loading' | 'ready' | 'unauthorized' | 'unavailable';
-type Message = Readonly<{ kind: 'error' | 'status'; text: string }>;
+/**
+ * A message lives next to what caused it: `page` (top of the list), `create`
+ * (the form), `review`, `rule:<id>` (the card) or `edit:<id>` (the edit form).
+ * `field` is the input the error refers to.
+ */
+type Message = Readonly<{
+  kind: 'error' | 'status';
+  text: string;
+  scope: string;
+  field?: string;
+}>;
+type Confirming = Readonly<{ ruleId: string; action: 'end' | 'trash' }>;
 type Option = Readonly<{ id: string; name: string }>;
 type CategoryOption = Readonly<{
   id: string;
@@ -75,6 +90,23 @@ const createErrors: Readonly<Record<number, string>> = {
   409: 'Esta recorrência já foi enviada com outros dados. Revise e confirme novamente.',
   422: 'Não foi possível registrar: a combinação é impossível (por exemplo, data final antes do início ou data final junto com quantidade) ou a conta, a categoria ou o centro de custo não está disponível.',
 };
+
+const confirmTexts: Readonly<
+  Record<Confirming['action'], Readonly<{ text: string; button: string }>>
+> = {
+  end: {
+    button: 'Confirmar encerramento',
+    text: 'Encerrar é irreversível: a recorrência deixa de prever ocorrências depois de hoje e não pode ser reaberta (restaurar da lixeira a mantém encerrada).',
+  },
+  trash: {
+    button: 'Confirmar e mover para a lixeira',
+    text: 'A recorrência vai para a lixeira e deixa de aparecer na previsão. Você pode restaurá-la depois.',
+  },
+};
+
+function messageId(scope: string): string {
+  return `feedback-${scope.replace(':', '-')}`;
+}
 
 const changeErrors: Readonly<Record<ScheduleAction | LifecycleAction, string>> =
   {
@@ -179,8 +211,79 @@ export function RecurrenceManager(): ReactNode {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
+  const [confirming, setConfirming] = useState<Confirming | null>(null);
+  // Id of the element to focus after the next render (R-08, B-01).
+  const pendingFocus = useRef<string | null>(null);
   const keyRef = useRef<string>(crypto.randomUUID());
   const today = localToday();
+
+  useEffect(() => {
+    const id = pendingFocus.current;
+    if (id === null) return;
+    const element = document.getElementById(id);
+    if (element !== null) {
+      element.focus();
+      pendingFocus.current = null;
+    }
+  });
+
+  function focusLater(id: string): void {
+    pendingFocus.current = id;
+  }
+
+  function say(
+    scope: string,
+    kind: Message['kind'],
+    text: string,
+    field?: string,
+  ): void {
+    setMessage(
+      field === undefined
+        ? { kind, scope, text }
+        : { field, kind, scope, text },
+    );
+    if (field !== undefined) focusLater(field);
+    else if (kind === 'error') focusLater(messageId(scope));
+  }
+
+  /** aria-invalid and the error description on the field an error names. */
+  function fieldState(
+    id: string,
+    hint?: string,
+  ): Readonly<{
+    'aria-describedby'?: string;
+    'aria-invalid'?: true;
+  }> {
+    const errorScope =
+      message?.kind === 'error' && message.field === id ? message.scope : null;
+    const invalid = errorScope !== null;
+    const describedBy = [
+      hint,
+      errorScope === null ? undefined : messageId(errorScope),
+    ]
+      .filter((item) => item !== undefined)
+      .join(' ');
+    return {
+      ...(describedBy === '' ? {} : { 'aria-describedby': describedBy }),
+      ...(invalid ? { 'aria-invalid': true } : {}),
+    };
+  }
+
+  function feedback(scope: string): ReactNode {
+    if (message?.scope !== scope) return null;
+    return (
+      <p
+        className={
+          message.kind === 'error' ? 'form-message error' : 'form-message'
+        }
+        id={messageId(scope)}
+        role={message.kind === 'error' ? 'alert' : 'status'}
+        tabIndex={-1}
+      >
+        {message.text}
+      </p>
+    );
+  }
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -329,13 +432,20 @@ export function RecurrenceManager(): ReactNode {
       subcategoryId,
     });
     if (typeof body === 'string') {
-      setMessage({ kind: 'error', text: body });
+      const field = errorField(body);
+      say(
+        'create',
+        'error',
+        body,
+        field === null ? undefined : `recurrence-${field}`,
+      );
       return;
     }
     // One key per confirmation attempt: a retry of the same review reuses it.
     keyRef.current = crypto.randomUUID();
     setMessage(null);
     setReview(body);
+    focusLater('recurrence-review-title');
   }
 
   async function confirm(body: CreateRecurrenceBody): Promise<void> {
@@ -350,26 +460,25 @@ export function RecurrenceManager(): ReactNode {
         method: 'POST',
       });
       if (!response.ok) {
-        setMessage({
-          kind: 'error',
-          text:
-            createErrors[response.status] ??
+        say(
+          'review',
+          'error',
+          createErrors[response.status] ??
             'Não foi possível registrar a recorrência. Tente novamente.',
-        });
+        );
         return;
       }
-      setMessage({
-        kind: 'status',
-        text: `Recorrência registrada: ${body.description}`,
-      });
       setCreating(false);
       resetForm();
       await load();
+      say('page', 'status', `Recorrência registrada: ${body.description}`);
+      focusLater(messageId('page'));
     } catch {
-      setMessage({
-        kind: 'error',
-        text: 'Não foi possível registrar a recorrência. Tente novamente.',
-      });
+      say(
+        'review',
+        'error',
+        'Não foi possível registrar a recorrência. Tente novamente.',
+      );
     } finally {
       setBusy(false);
     }
@@ -381,6 +490,19 @@ export function RecurrenceManager(): ReactNode {
   ): Promise<void> {
     const schedule = action === 'pause' || action === 'resume';
     const from = changeDates[rule.id] ?? earliestChange(rule, today);
+    const scope = `rule:${rule.id}`;
+    if (schedule && !isCivilDate(from)) {
+      say(
+        scope,
+        'error',
+        action === 'pause'
+          ? 'Informe a data a partir da qual a recorrência fica pausada.'
+          : 'Informe a data a partir da qual a recorrência é retomada.',
+        `recurrence-${rule.id}-from`,
+      );
+      return;
+    }
+    setConfirming(null);
     setBusy(true);
     try {
       const response = await fetch(
@@ -396,32 +518,34 @@ export function RecurrenceManager(): ReactNode {
           method: 'POST',
         },
       );
+      await load();
       if (response.ok) {
         setChangeDates((current) =>
           Object.fromEntries(
             Object.entries(current).filter(([id]) => id !== rule.id),
           ),
         );
-        setMessage({
-          kind: 'status',
-          text: `${doneMessages[action]}: ${rule.current.description}`,
-        });
+        // Trash and restore move the card to the other list.
+        const leaves = action === 'trash' || action === 'restore';
+        say(
+          leaves ? 'page' : scope,
+          'status',
+          `${doneMessages[action]}: ${rule.current.description}`,
+        );
+        focusLater(leaves ? messageId('page') : `recurrence-${rule.id}-title`);
       } else if (response.status === 409 || response.status === 428) {
-        setMessage({ kind: 'error', text: STALE });
+        say(scope, 'error', STALE);
       } else if (response.status === 422) {
-        setMessage({ kind: 'error', text: changeErrors[action] });
+        say(scope, 'error', changeErrors[action]);
       } else {
-        setMessage({
-          kind: 'error',
-          text: 'Não foi possível alterar a recorrência. Atualize a página e tente novamente.',
-        });
+        say(
+          scope,
+          'error',
+          'Não foi possível alterar a recorrência. Confira a data e tente novamente.',
+        );
       }
-      await load();
     } catch {
-      setMessage({
-        kind: 'error',
-        text: 'Não foi possível alterar a recorrência.',
-      });
+      say(scope, 'error', 'Não foi possível alterar a recorrência.');
     } finally {
       setBusy(false);
     }
@@ -442,8 +566,15 @@ export function RecurrenceManager(): ReactNode {
   ): Promise<void> {
     event.preventDefault();
     const body = buildReviseBody(input, rule, earliestChange(rule, today));
+    const scope = `edit:${rule.id}`;
     if (typeof body === 'string') {
-      setMessage({ kind: 'error', text: body });
+      const field = errorField(body);
+      say(
+        scope,
+        'error',
+        body,
+        field === null ? undefined : `recurrence-${rule.id}-edit-${field}`,
+      );
       return;
     }
     setBusy(true);
@@ -458,34 +589,33 @@ export function RecurrenceManager(): ReactNode {
       });
       if (response.ok) {
         setEditing(null);
-        setMessage({
-          kind: 'status',
-          text: `Recorrência alterada a partir de ${formatCivilDate(input.effectiveFrom)}: ${body.description ?? rule.current.description}`,
-        });
         await load();
+        say(
+          `rule:${rule.id}`,
+          'status',
+          `Recorrência alterada a partir de ${formatCivilDate(input.effectiveFrom)}: ${body.description ?? rule.current.description}`,
+        );
+        focusLater(`recurrence-${rule.id}-title`);
         return;
       }
-      setMessage({
-        kind: 'error',
-        text:
-          response.status === 409 || response.status === 428
-            ? STALE
-            : response.status === 422
-              ? 'Não foi possível alterar: a data precisa ser hoje ou depois da última alteração, e o término precisa ser possível.'
-              : 'Não foi possível alterar a recorrência. Confira os dados e tente novamente.',
-      });
+      say(
+        scope,
+        'error',
+        response.status === 409 || response.status === 428
+          ? STALE
+          : response.status === 422
+            ? 'Não foi possível alterar: a data precisa ser hoje ou depois da última alteração, o término precisa ser possível e a moeda deve ser a mesma da conta vinculada.'
+            : 'Não foi possível alterar a recorrência. Confira os dados e tente novamente.',
+      );
     } catch {
-      setMessage({
-        kind: 'error',
-        text: 'Não foi possível alterar a recorrência.',
-      });
+      say(scope, 'error', 'Não foi possível alterar a recorrência.');
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="site-shell">
+    <div className="site-shell forecast-shell">
       <a className="skip-link" href="#main-content">
         Pular para o conteúdo
       </a>
@@ -498,7 +628,11 @@ export function RecurrenceManager(): ReactNode {
         <Link href="/previsoes">Previsões</Link>
         <Link href="/preferencias">Preferências</Link>
       </header>
-      <main className="accounts-page" id="main-content" tabIndex={-1}>
+      <main
+        className="accounts-page forecast-page"
+        id="main-content"
+        tabIndex={-1}
+      >
         <nav aria-label="Trilha de navegação">
           <span className="section-label">
             <Link href="/previsoes">Previsões</Link> › Recorrências
@@ -515,9 +649,11 @@ export function RecurrenceManager(): ReactNode {
           </div>
           {!creating && state === 'ready' && (
             <button
+              id="recurrence-new"
               onClick={() => {
                 setCreating(true);
                 setMessage(null);
+                focusLater('recurrence-kind');
               }}
               type="button"
             >
@@ -543,6 +679,8 @@ export function RecurrenceManager(): ReactNode {
               onClick={() => {
                 setView(key);
                 setEditing(null);
+                setConfirming(null);
+                setMessage(null);
                 setState('loading');
               }}
               type="button"
@@ -551,14 +689,7 @@ export function RecurrenceManager(): ReactNode {
             </button>
           ))}
         </div>
-        {message !== null && (
-          <p
-            className={message.kind === 'error' ? 'form-message error' : ''}
-            role={message.kind === 'error' ? 'alert' : 'status'}
-          >
-            {message.text}
-          </p>
-        )}
+        {feedback('page')}
         {creating && review === null && (
           <form
             aria-label="Nova recorrência"
@@ -579,6 +710,8 @@ export function RecurrenceManager(): ReactNode {
             </select>
             <label htmlFor="recurrence-description">Descrição</label>
             <input
+              {...fieldState('recurrence-description')}
+              aria-required="true"
               id="recurrence-description"
               maxLength={255}
               onChange={(event) => {
@@ -588,7 +721,8 @@ export function RecurrenceManager(): ReactNode {
             />
             <label htmlFor="recurrence-amount">Valor</label>
             <input
-              aria-describedby="recurrence-amount-hint"
+              {...fieldState('recurrence-amount', 'recurrence-amount-hint')}
+              aria-required="true"
               id="recurrence-amount"
               inputMode="decimal"
               onChange={(event) => {
@@ -601,6 +735,7 @@ export function RecurrenceManager(): ReactNode {
             </p>
             <label htmlFor="recurrence-currency">Moeda</label>
             <select
+              {...fieldState('recurrence-currency')}
               id="recurrence-currency"
               onChange={(event) => {
                 setCurrency(event.target.value);
@@ -642,6 +777,7 @@ export function RecurrenceManager(): ReactNode {
               <>
                 <label htmlFor="recurrence-interval">Repetir a cada</label>
                 <input
+                  {...fieldState('recurrence-interval')}
                   id="recurrence-interval"
                   inputMode="numeric"
                   onChange={(event) => {
@@ -667,7 +803,8 @@ export function RecurrenceManager(): ReactNode {
             )}
             <label htmlFor="recurrence-start">Data de início</label>
             <input
-              aria-describedby="recurrence-start-hint"
+              {...fieldState('recurrence-start', 'recurrence-start-hint')}
+              aria-required="true"
               id="recurrence-start"
               onChange={(event) => {
                 setStartOn(event.target.value);
@@ -697,6 +834,7 @@ export function RecurrenceManager(): ReactNode {
               <>
                 <label htmlFor="recurrence-end-on">Data final</label>
                 <input
+                  {...fieldState('recurrence-end-on')}
                   id="recurrence-end-on"
                   onChange={(event) => {
                     setEndOn(event.target.value);
@@ -712,6 +850,7 @@ export function RecurrenceManager(): ReactNode {
                   Quantidade de ocorrências
                 </label>
                 <input
+                  {...fieldState('recurrence-count')}
                   id="recurrence-count"
                   inputMode="numeric"
                   onChange={(event) => {
@@ -841,6 +980,7 @@ export function RecurrenceManager(): ReactNode {
               }}
               value={counterpartyName}
             />
+            {feedback('create')}
             <div className="account-actions">
               <button disabled={busy} type="submit">
                 Revisar recorrência
@@ -849,7 +989,9 @@ export function RecurrenceManager(): ReactNode {
                 disabled={busy}
                 onClick={() => {
                   setCreating(false);
+                  setMessage(null);
                   resetForm();
+                  focusLater('recurrence-new');
                 }}
                 type="button"
               >
@@ -863,7 +1005,9 @@ export function RecurrenceManager(): ReactNode {
             aria-labelledby="recurrence-review-title"
             className="account-form"
           >
-            <h2 id="recurrence-review-title">Confira antes de confirmar</h2>
+            <h2 id="recurrence-review-title" tabIndex={-1}>
+              Confira antes de confirmar
+            </h2>
             <dl>
               <dt>Recorrência</dt>
               <dd>
@@ -936,6 +1080,7 @@ export function RecurrenceManager(): ReactNode {
             <p className="form-message warning" role="note">
               {RECORD_ONLY}
             </p>
+            {feedback('review')}
             <div className="account-actions">
               <button
                 disabled={busy}
@@ -948,6 +1093,8 @@ export function RecurrenceManager(): ReactNode {
                 disabled={busy}
                 onClick={() => {
                   setReview(null);
+                  setMessage(null);
+                  focusLater('recurrence-kind');
                 }}
                 type="button"
               >
@@ -964,7 +1111,18 @@ export function RecurrenceManager(): ReactNode {
           </p>
         )}
         {state === 'unavailable' && (
-          <p role="alert">Recorrências indisponíveis no momento.</p>
+          <p role="alert">
+            Recorrências indisponíveis no momento.{' '}
+            <button
+              onClick={() => {
+                setState('loading');
+                void load();
+              }}
+              type="button"
+            >
+              Tentar novamente
+            </button>
+          </p>
         )}
         {state === 'ready' && rules.length === 0 && !creating && (
           <p>
@@ -974,45 +1132,60 @@ export function RecurrenceManager(): ReactNode {
           </p>
         )}
         {state === 'ready' && rules.length > 0 && (
-          <ul aria-label="Recorrências" className="loan-list">
+          <ul aria-label="Recorrências" className="recurrence-list">
             {rules.map((rule) => {
-              const status = ruleStatus(rule);
+              const status = ruleStatus(rule, today);
+              const terms = versionInEffect(rule, today);
+              const changes = scheduledChanges(rule, today);
               const paused = rule.current.status === 'paused';
+              const asking =
+                confirming?.ruleId === rule.id ? confirming.action : null;
               const dateId = `recurrence-${rule.id}-from`;
               const defaultFrom = earliestChange(rule, today);
               const edit = editing?.ruleId === rule.id ? editing.input : null;
               const editPrefix = `recurrence-${rule.id}-edit`;
               return (
-                <li key={rule.id}>
-                  <h2>{rule.current.description}</h2>
+                <li className="recurrence-card" key={rule.id}>
+                  <h2 id={`recurrence-${rule.id}-title`} tabIndex={-1}>
+                    {terms.description}
+                  </h2>
                   <p>
-                    {kindLabels[rule.current.kind]} ·{' '}
-                    {formatAmount(
-                      rule.current.amount,
-                      rule.current.currencyCode,
-                    )}{' '}
-                    · {frequencyText(rule.current)} ·{' '}
-                    {rule.current.mandatory ? 'Obrigatória' : 'Opcional'}
+                    {kindLabels[terms.kind]} ·{' '}
+                    {formatAmount(terms.amount, terms.currencyCode)} ·{' '}
+                    {frequencyText(terms)} ·{' '}
+                    {terms.mandatory ? 'Obrigatória' : 'Opcional'}
                   </p>
                   <p>
                     Situação: <strong>{status.label}</strong>
                     {status.detail !== null && ` (${status.detail})`}
                   </p>
                   <p>
-                    Início em {formatCivilDate(rule.startOn)} ·{' '}
-                    {endText(rule.current)}
+                    Início em {formatCivilDate(rule.startOn)} · {endText(terms)}
                   </p>
+                  {changes.length > 0 && (
+                    <>
+                      <h3>Alterações agendadas</h3>
+                      <ul
+                        aria-label={`Alterações agendadas de ${terms.description}`}
+                      >
+                        {changes.map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
                   {rule.lifecycle === 'active' && (
                     <>
                       <h3>Próximas ocorrências</h3>
                       <OccurrenceList
                         dates={rule.nextOccurrences}
-                        label={`Próximas ocorrências de ${rule.current.description}`}
+                        label={`Próximas ocorrências de ${terms.description}`}
                       />
                       <label htmlFor={dateId}>
                         {paused ? 'Retomar a partir de' : 'Pausar a partir de'}
                       </label>
                       <input
+                        {...fieldState(dateId)}
                         id={dateId}
                         min={defaultFrom}
                         onChange={(event) => {
@@ -1026,6 +1199,7 @@ export function RecurrenceManager(): ReactNode {
                       />
                     </>
                   )}
+                  {feedback(`rule:${rule.id}`)}
                   <div className="account-actions">
                     {rule.lifecycle === 'active' && (
                       <button
@@ -1041,12 +1215,15 @@ export function RecurrenceManager(): ReactNode {
                     {rule.lifecycle === 'active' && edit === null && (
                       <button
                         disabled={busy}
+                        id={`recurrence-${rule.id}-edit-button`}
                         onClick={() => {
                           setMessage(null);
+                          setConfirming(null);
                           setEditing({
                             input: editInputOf(rule, defaultFrom),
                             ruleId: rule.id,
                           });
+                          focusLater(`${editPrefix}-from`);
                         }}
                         type="button"
                       >
@@ -1055,18 +1232,64 @@ export function RecurrenceManager(): ReactNode {
                     )}
                     {lifecycleActions(rule).map((item) => (
                       <button
+                        aria-expanded={
+                          item.action === 'restore'
+                            ? undefined
+                            : asking === item.action
+                        }
                         disabled={busy}
+                        id={`recurrence-${rule.id}-${item.action}`}
                         key={item.action}
-                        onClick={() => void send(rule, item.action)}
+                        onClick={() => {
+                          const action = item.action;
+                          if (action === 'restore') {
+                            void send(rule, action);
+                            return;
+                          }
+                          setMessage(null);
+                          setConfirming({ action, ruleId: rule.id });
+                          focusLater(`recurrence-${rule.id}-confirm`);
+                        }}
                         type="button"
                       >
                         {item.label}
                       </button>
                     ))}
                   </div>
+                  {asking !== null && (
+                    <div
+                      aria-labelledby={`recurrence-${rule.id}-confirm-text`}
+                      className="confirm-panel"
+                      role="group"
+                    >
+                      <p id={`recurrence-${rule.id}-confirm-text`}>
+                        {confirmTexts[asking].text}
+                      </p>
+                      <div className="account-actions">
+                        <button
+                          disabled={busy}
+                          id={`recurrence-${rule.id}-confirm`}
+                          onClick={() => void send(rule, asking)}
+                          type="button"
+                        >
+                          {confirmTexts[asking].button}
+                        </button>
+                        <button
+                          disabled={busy}
+                          onClick={() => {
+                            setConfirming(null);
+                            focusLater(`recurrence-${rule.id}-${asking}`);
+                          }}
+                          type="button"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {edit !== null && (
                     <form
-                      aria-label={`Editar ${rule.current.description}`}
+                      aria-label={`Editar ${terms.description}`}
                       className="account-form"
                       noValidate
                       onSubmit={(event) => void saveEdit(event, rule, edit)}
@@ -1086,7 +1309,11 @@ export function RecurrenceManager(): ReactNode {
                         Vale a partir de
                       </label>
                       <input
-                        aria-describedby={`${editPrefix}-from-hint`}
+                        {...fieldState(
+                          `${editPrefix}-from`,
+                          `${editPrefix}-from-hint`,
+                        )}
+                        aria-required="true"
                         id={`${editPrefix}-from`}
                         min={defaultFrom}
                         onChange={(event) => {
@@ -1106,6 +1333,8 @@ export function RecurrenceManager(): ReactNode {
                         Descrição
                       </label>
                       <input
+                        {...fieldState(`${editPrefix}-description`)}
+                        aria-required="true"
                         id={`${editPrefix}-description`}
                         maxLength={255}
                         onChange={(event) => {
@@ -1115,6 +1344,8 @@ export function RecurrenceManager(): ReactNode {
                       />
                       <label htmlFor={`${editPrefix}-amount`}>Valor</label>
                       <input
+                        {...fieldState(`${editPrefix}-amount`)}
+                        aria-required="true"
                         id={`${editPrefix}-amount`}
                         inputMode="decimal"
                         onChange={(event) => {
@@ -1124,6 +1355,12 @@ export function RecurrenceManager(): ReactNode {
                       />
                       <label htmlFor={`${editPrefix}-currency`}>Moeda</label>
                       <select
+                        {...fieldState(
+                          `${editPrefix}-currency`,
+                          rule.current.accountId === null
+                            ? undefined
+                            : `${editPrefix}-currency-hint`,
+                        )}
                         id={`${editPrefix}-currency`}
                         onChange={(event) => {
                           updateEdit({ currencyCode: event.target.value });
@@ -1141,6 +1378,14 @@ export function RecurrenceManager(): ReactNode {
                           </option>
                         ))}
                       </select>
+                      {rule.current.accountId !== null && (
+                        <p
+                          className="account-note"
+                          id={`${editPrefix}-currency-hint`}
+                        >
+                          A moeda deve ser a mesma da conta vinculada.
+                        </p>
+                      )}
                       <label htmlFor={`${editPrefix}-mandatory`}>
                         Obrigatoriedade
                       </label>
@@ -1178,6 +1423,7 @@ export function RecurrenceManager(): ReactNode {
                             Data final
                           </label>
                           <input
+                            {...fieldState(`${editPrefix}-end-on`)}
                             id={`${editPrefix}-end-on`}
                             onChange={(event) => {
                               updateEdit({ endOn: event.target.value });
@@ -1193,6 +1439,7 @@ export function RecurrenceManager(): ReactNode {
                             Quantidade de ocorrências
                           </label>
                           <input
+                            {...fieldState(`${editPrefix}-count`)}
                             id={`${editPrefix}-count`}
                             inputMode="numeric"
                             onChange={(event) => {
@@ -1218,6 +1465,7 @@ export function RecurrenceManager(): ReactNode {
                       <p className="form-message warning" role="note">
                         {RECORD_ONLY}
                       </p>
+                      {feedback(`edit:${rule.id}`)}
                       <div className="account-actions">
                         <button disabled={busy} type="submit">
                           Salvar alteração
@@ -1226,6 +1474,8 @@ export function RecurrenceManager(): ReactNode {
                           disabled={busy}
                           onClick={() => {
                             setEditing(null);
+                            setMessage(null);
+                            focusLater(`recurrence-${rule.id}-edit-button`);
                           }}
                           type="button"
                         >

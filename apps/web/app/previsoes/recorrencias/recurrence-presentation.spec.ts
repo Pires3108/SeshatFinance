@@ -9,7 +9,11 @@ import {
   formatAmount,
   frequencyText,
   isRecurrencePreview,
+  errorField,
+  LINKED_CURRENCY,
   ruleStatus,
+  scheduledChanges,
+  versionInEffect,
   type FormInput,
   type RecurrenceView,
 } from './recurrence-presentation';
@@ -59,18 +63,104 @@ describe('texts', () => {
   });
 
   it('states the rule status in words', () => {
+    const paused = {
+      amount: '80.00',
+      currencyCode: 'BRL',
+      effectiveFrom: '2027-02-28',
+      number: 1,
+      status: 'paused',
+    };
     const rule = {
-      current: { effectiveFrom: '2027-02-28', status: 'paused' },
+      current: paused,
       endedOn: null,
       lifecycle: 'active',
+      versions: [paused],
     } as unknown as RecurrenceView;
-    expect(ruleStatus(rule)).toEqual({
+    expect(ruleStatus(rule, '2027-03-01')).toEqual({
       detail: 'a partir de 28/02/2027',
       label: 'Pausada',
     });
-    expect(ruleStatus({ ...rule, lifecycle: 'trashed' }).label).toBe(
-      'Na lixeira',
+    expect(
+      ruleStatus({ ...rule, lifecycle: 'trashed' }, '2027-03-01').label,
+    ).toBe('Na lixeira');
+  });
+});
+
+describe('versions in effect', () => {
+  const base = {
+    amount: '80.00',
+    counterpartyName: null,
+    currencyCode: 'BRL',
+    description: 'Academia',
+    endOn: null,
+    mandatory: true,
+    occurrenceCount: null,
+  };
+  const v1 = {
+    ...base,
+    effectiveFrom: '2026-11-05',
+    number: 1,
+    status: 'active',
+  };
+  const v2 = {
+    ...base,
+    amount: '90.00',
+    effectiveFrom: '2027-01-01',
+    number: 2,
+    status: 'active',
+  };
+  const v3 = {
+    ...base,
+    amount: '90.00',
+    effectiveFrom: '2027-02-01',
+    number: 3,
+    status: 'paused',
+  };
+  const rule = {
+    current: v3,
+    endedOn: null,
+    lifecycle: 'active',
+    startOn: '2026-11-05',
+    versions: [v3, v1, v2],
+  } as unknown as RecurrenceView;
+
+  it('uses the version whose effectiveFrom is the latest not after today', () => {
+    expect(versionInEffect(rule, '2026-12-01').number).toBe(1);
+    expect(versionInEffect(rule, '2027-01-01').number).toBe(2);
+    expect(versionInEffect(rule, '2027-03-01').number).toBe(3);
+    expect(versionInEffect(rule, '2026-01-01').number).toBe(1);
+  });
+
+  it('lists scheduled changes separately, in date order', () => {
+    expect(scheduledChanges(rule, '2026-12-01')).toEqual([
+      'A partir de 01/01/2027: 90,00 BRL',
+      'Pausa a partir de 01/02/2027',
+    ]);
+    expect(scheduledChanges(rule, '2027-03-01')).toEqual([]);
+  });
+
+  it('is active with a scheduled pause until the pause takes effect', () => {
+    expect(ruleStatus(rule, '2026-12-01')).toEqual({
+      detail: null,
+      label: 'Ativa · pausa agendada para 01/02/2027',
+    });
+    expect(ruleStatus(rule, '2027-02-01').label).toBe('Pausada');
+  });
+});
+
+describe('errorField', () => {
+  it('maps validation messages to the field they refer to', () => {
+    expect(errorField('Informe a descrição da recorrência.')).toBe(
+      'description',
     );
+    expect(errorField('O valor aceita no máximo duas casas decimais.')).toBe(
+      'amount',
+    );
+    expect(errorField(LINKED_CURRENCY)).toBe('currency');
+    expect(
+      errorField('A alteração só pode valer a partir de 01/01/2027.'),
+    ).toBe('from');
+    expect(errorField('Algo inesperado')).toBeNull();
   });
 });
 
@@ -176,6 +266,23 @@ describe('buildReviseBody', () => {
     expect(
       buildReviseBody(editInputOf(rule, '2026-12-01'), rule, '2027-01-31'),
     ).toBe('A alteração só pode valer a partir de 31/01/2027.');
+  });
+
+  it('refuses a currency different from the linked account', () => {
+    const linked = {
+      ...rule,
+      current: {
+        ...rule.current,
+        accountId: 'c722103a-e28a-482c-b6e9-e3320d8a44e3',
+      },
+    } as unknown as RecurrenceView;
+    expect(
+      buildReviseBody(
+        { ...editInputOf(linked, '2027-02-01'), currencyCode: 'USD' },
+        linked,
+        '2027-02-01',
+      ),
+    ).toBe(LINKED_CURRENCY);
   });
 
   it('defaults changes to today or later', () => {

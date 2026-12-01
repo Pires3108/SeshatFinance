@@ -151,8 +151,86 @@ export function laterDate(a: string, b: string): string {
 
 export type RuleStatus = Readonly<{ label: string; detail: string | null }>;
 
-/** Textual status: never conveyed by color alone. */
-export function ruleStatus(rule: RecurrenceView): RuleStatus {
+/**
+ * Terms in effect on `today`: the version with the greatest effectiveFrom
+ * not after today (the latest number on a tie). Before the start date, the
+ * earliest version. Later versions are scheduled changes.
+ */
+export function versionInEffect(
+  rule: RecurrenceView,
+  today: string,
+): RecurrenceVersion {
+  const versions = rule.versions.length > 0 ? rule.versions : [rule.current];
+  const ordered = [...versions].sort((a, b) =>
+    a.effectiveFrom === b.effectiveFrom
+      ? a.number - b.number
+      : a.effectiveFrom < b.effectiveFrom
+        ? -1
+        : 1,
+  );
+  let effective = ordered[0] ?? rule.current;
+  for (const version of ordered)
+    if (version.effectiveFrom <= today) effective = version;
+  return effective;
+}
+
+/** Scheduled changes after today, in date order, described in pt-BR. */
+export function scheduledChanges(
+  rule: RecurrenceView,
+  today: string,
+): string[] {
+  let previous = versionInEffect(rule, today);
+  const future = [...rule.versions]
+    .filter((version) => version.effectiveFrom > today)
+    .sort((a, b) =>
+      a.effectiveFrom === b.effectiveFrom
+        ? a.number - b.number
+        : a.effectiveFrom < b.effectiveFrom
+          ? -1
+          : 1,
+    );
+  const lines: string[] = [];
+  for (const version of future) {
+    const date = formatCivilDate(version.effectiveFrom);
+    if (version.status !== previous.status) {
+      lines.push(
+        version.status === 'paused'
+          ? `Pausa a partir de ${date}`
+          : `Retomada a partir de ${date}`,
+      );
+    } else {
+      const parts: string[] = [];
+      if (
+        version.amount !== previous.amount ||
+        version.currencyCode !== previous.currencyCode
+      )
+        parts.push(formatAmount(version.amount, version.currencyCode));
+      if (version.description !== previous.description)
+        parts.push(`descrição "${version.description}"`);
+      if (version.mandatory !== previous.mandatory)
+        parts.push(version.mandatory ? 'Obrigatória' : 'Opcional');
+      if (
+        version.endOn !== previous.endOn ||
+        version.occurrenceCount !== previous.occurrenceCount
+      )
+        parts.push(endText(version));
+      if (version.counterpartyName !== previous.counterpartyName)
+        parts.push(
+          version.counterpartyName === null
+            ? 'sem contraparte'
+            : `contraparte ${version.counterpartyName}`,
+        );
+      lines.push(
+        `A partir de ${date}: ${parts.length > 0 ? parts.join(' · ') : 'termos atualizados'}`,
+      );
+    }
+    previous = version;
+  }
+  return lines;
+}
+
+/** Textual status of the terms in effect today: never conveyed by color. */
+export function ruleStatus(rule: RecurrenceView, today: string): RuleStatus {
   if (rule.lifecycle === 'trashed')
     return { detail: null, label: 'Na lixeira' };
   if (rule.lifecycle === 'ended')
@@ -163,13 +241,58 @@ export function ruleStatus(rule: RecurrenceView): RuleStatus {
           : `sem ocorrências depois de ${formatCivilDate(rule.endedOn)}`,
       label: 'Encerrada',
     };
-  if (rule.current.status === 'paused')
+  const effective = versionInEffect(rule, today);
+  if (effective.status === 'paused')
     return {
-      detail: `a partir de ${formatCivilDate(rule.current.effectiveFrom)}`,
+      detail: `a partir de ${formatCivilDate(effective.effectiveFrom)}`,
       label: 'Pausada',
     };
-  return { detail: null, label: 'Ativa' };
+  const pause = rule.versions
+    .filter(
+      (version) => version.effectiveFrom > today && version.status === 'paused',
+    )
+    .map((version) => version.effectiveFrom)
+    .sort()[0];
+  return pause === undefined
+    ? { detail: null, label: 'Ativa' }
+    : {
+        detail: null,
+        label: `Ativa · pausa agendada para ${formatCivilDate(pause)}`,
+      };
 }
+
+export type ErrorField =
+  | 'description'
+  | 'amount'
+  | 'currency'
+  | 'start'
+  | 'interval'
+  | 'end-on'
+  | 'count'
+  | 'from';
+
+const fieldPrefixes: readonly (readonly [string, ErrorField])[] = [
+  ['Informe a descrição', 'description'],
+  ['Informe um valor', 'amount'],
+  ['O valor', 'amount'],
+  ['A moeda', 'currency'],
+  ['Informe a data de início', 'start'],
+  ['Informe de quantas', 'interval'],
+  ['Informe a data final', 'end-on'],
+  ['A data final', 'end-on'],
+  ['Informe a quantidade', 'count'],
+  ['Informe a partir de quando', 'from'],
+  ['A alteração só pode valer', 'from'],
+];
+
+/** The form field a validation message refers to, to focus and mark it. */
+export function errorField(message: string): ErrorField | null {
+  return (
+    fieldPrefixes.find(([prefix]) => message.startsWith(prefix))?.[1] ?? null
+  );
+}
+
+export const LINKED_CURRENCY = 'A moeda deve ser a mesma da conta vinculada.';
 
 /** Brazilian decimal ("1.234,56") to API decimal ("1234.56"), or null. */
 export function parseDecimalInput(value: string): string | null {
@@ -341,6 +464,11 @@ export function buildReviseBody(
   const amount = parseDecimalInput(input.amount);
   if (amount === null || !/^\d+(?:\.\d{1,2})?$/u.test(amount))
     return 'Informe um valor maior que zero, com no máximo duas casas decimais.';
+  if (
+    rule.current.accountId !== null &&
+    input.currencyCode !== rule.current.currencyCode
+  )
+    return LINKED_CURRENCY;
   if (!isCivilDate(input.effectiveFrom))
     return 'Informe a partir de quando a alteração vale.';
   if (input.effectiveFrom < minFrom)

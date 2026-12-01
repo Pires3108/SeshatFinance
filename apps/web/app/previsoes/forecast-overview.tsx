@@ -22,6 +22,7 @@ import {
   sourceText,
   windowMonths,
   type ForecastView,
+  type MonthGroup,
 } from './forecast-presentation';
 import {
   formatAmount,
@@ -150,7 +151,7 @@ export function ForecastOverview(): ReactNode {
         : monthLabel(period.from);
 
   return (
-    <div className="site-shell">
+    <div className="site-shell forecast-shell">
       <a className="skip-link" href="#main-content">
         Pular para o conteúdo
       </a>
@@ -163,7 +164,11 @@ export function ForecastOverview(): ReactNode {
         <Link href="/previsoes/recorrencias">Recorrências</Link>
         <Link href="/preferencias">Preferências</Link>
       </header>
-      <main className="accounts-page" id="main-content" tabIndex={-1}>
+      <main
+        className="accounts-page forecast-page"
+        id="main-content"
+        tabIndex={-1}
+      >
         <nav aria-label="Trilha de navegação">
           <span className="section-label">Previsões</span>
         </nav>
@@ -218,7 +223,11 @@ export function ForecastOverview(): ReactNode {
             </p>
           )}
           {selection !== 'horizon' && (
-            <div aria-label="Navegar entre meses" role="group">
+            <div
+              aria-label="Navegar entre meses"
+              className="account-actions"
+              role="group"
+            >
               <button
                 disabled={bounds === null || selection === 0}
                 onClick={() => {
@@ -248,23 +257,85 @@ export function ForecastOverview(): ReactNode {
           )}
           {load.status === 'error' && (
             <p className="form-message error" role="alert">
-              {load.text}
-              {load.unauthorized && (
-                <>
-                  {' '}
-                  <Link href="/entrar">Entrar novamente</Link>
-                </>
+              {load.text}{' '}
+              {load.unauthorized ? (
+                <Link href="/entrar">Entrar novamente</Link>
+              ) : (
+                <button
+                  onClick={() => {
+                    if (bounds === null) void discover();
+                    else void show(periodOf(selection, bounds));
+                  }}
+                  type="button"
+                >
+                  Tentar novamente
+                </button>
               )}
             </p>
           )}
-          {load.status === 'ready' && <ForecastBody view={load.view} />}
+          {load.status === 'ready' && (
+            <ForecastBody byMonth={selection === 'horizon'} view={load.view} />
+          )}
         </section>
       </main>
     </div>
   );
 }
 
-function ForecastBody({ view }: Readonly<{ view: ForecastView }>): ReactNode {
+function OccurrenceTable({
+  group,
+}: Readonly<{ group: MonthGroup }>): ReactNode {
+  return (
+    <div
+      aria-label={`Tabela de ocorrências de ${group.label}`}
+      className="table-scroll"
+      role="region"
+      tabIndex={0}
+    >
+      <table className="stack-table">
+        <caption>Ocorrências previstas em {group.label}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Data</th>
+            <th scope="col">Origem</th>
+            <th scope="col">Tipo</th>
+            <th scope="col">Valor</th>
+            <th scope="col">Situação</th>
+          </tr>
+        </thead>
+        <tbody>
+          {group.occurrences.map((item) => (
+            <tr key={item.id}>
+              <td data-label="Data">{formatCivilDate(item.scheduledOn)}</td>
+              <td data-label="Origem">
+                {sourceText(item)}
+                {item.counterpartyName === null
+                  ? ''
+                  : ` · ${item.counterpartyName}`}
+              </td>
+              <td data-label="Tipo">
+                {item.kind === 'income' ? 'Entrada prevista' : 'Saída prevista'}
+              </td>
+              <td data-label="Valor">
+                {formatAmount(item.amount, item.currencyCode)}
+              </td>
+              <td data-label="Situação">Previsto · {mandatoryText(item)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * In the 12-month view each month gets its own heading; in the monthly view
+ * the period heading already names the month, so it is not repeated.
+ */
+function ForecastBody({
+  byMonth,
+  view,
+}: Readonly<{ byMonth: boolean; view: ForecastView }>): ReactNode {
   if (view.occurrences.length === 0)
     return (
       <p>
@@ -275,62 +346,47 @@ function ForecastBody({ view }: Readonly<{ view: ForecastView }>): ReactNode {
   const totals = formatTotals(view.totals);
   return (
     <>
-      <table>
-        <caption>Totais previstos no período, por moeda</caption>
-        <thead>
-          <tr>
-            <th scope="col">Moeda</th>
-            <th scope="col">Entradas previstas</th>
-            <th scope="col">Saídas previstas</th>
-          </tr>
-        </thead>
-        <tbody>
-          {totals.map((line) => (
-            <tr key={line.currencyCode}>
-              <th scope="row">{line.currencyCode}</th>
-              <td>{line.income}</td>
-              <td>{line.expense}</td>
+      <div
+        aria-label="Tabela de totais previstos"
+        className="table-scroll"
+        role="region"
+        tabIndex={0}
+      >
+        <table className="stack-table">
+          <caption>Totais previstos no período, por moeda</caption>
+          <thead>
+            <tr>
+              <th scope="col">Moeda</th>
+              <th scope="col">Entradas previstas</th>
+              <th scope="col">Saídas previstas</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {groupByMonth(view.occurrences).map((group) => (
-        <section aria-labelledby={`forecast-${group.month}`} key={group.month}>
-          <h3 id={`forecast-${group.month}`}>{group.label}</h3>
-          <table>
-            <caption>Ocorrências previstas em {group.label}</caption>
-            <thead>
-              <tr>
-                <th scope="col">Data</th>
-                <th scope="col">Origem</th>
-                <th scope="col">Tipo</th>
-                <th scope="col">Valor</th>
-                <th scope="col">Situação</th>
+          </thead>
+          <tbody>
+            {totals.map((line) => (
+              <tr key={line.currencyCode}>
+                <th data-label="Moeda" scope="row">
+                  {line.currencyCode}
+                </th>
+                <td data-label="Entradas previstas">{line.income}</td>
+                <td data-label="Saídas previstas">{line.expense}</td>
               </tr>
-            </thead>
-            <tbody>
-              {group.occurrences.map((item) => (
-                <tr key={item.id}>
-                  <td>{formatCivilDate(item.scheduledOn)}</td>
-                  <td>
-                    {sourceText(item)}
-                    {item.counterpartyName === null
-                      ? ''
-                      : ` · ${item.counterpartyName}`}
-                  </td>
-                  <td>
-                    {item.kind === 'income'
-                      ? 'Entrada prevista'
-                      : 'Saída prevista'}
-                  </td>
-                  <td>{formatAmount(item.amount, item.currencyCode)}</td>
-                  <td>Previsto · {mandatoryText(item)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ))}
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {groupByMonth(view.occurrences).map((group) =>
+        byMonth ? (
+          <section
+            aria-labelledby={`forecast-${group.month}`}
+            key={group.month}
+          >
+            <h3 id={`forecast-${group.month}`}>{group.label}</h3>
+            <OccurrenceTable group={group} />
+          </section>
+        ) : (
+          <OccurrenceTable group={group} key={group.month} />
+        ),
+      )}
     </>
   );
 }

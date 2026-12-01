@@ -277,8 +277,15 @@ test('a monthly recurrence on day 31 is reviewed, created with 3 occurrences, pa
   await expect(page.getByRole('status')).toContainText(
     'Recorrência pausada: Aluguel do dia 31',
   );
-  await expect(card).toContainText('Situação: Pausada');
-  await expect(card).toContainText(`a partir de ${br(pauseFrom)}`);
+  // A pausa é futura: hoje a regra segue ativa e a pausa aparece agendada.
+  await expect(card).toContainText(
+    `Situação: Ativa · pausa agendada para ${br(pauseFrom)}`,
+  );
+  await expect(
+    card.getByRole('list', {
+      name: 'Alterações agendadas de Aluguel do dia 31',
+    }),
+  ).toHaveText(`Pausa a partir de ${br(pauseFrom)}`);
   await expect(next.getByRole('listitem')).toHaveText(
     upcoming.filter((date) => date < pauseFrom).map(br),
   );
