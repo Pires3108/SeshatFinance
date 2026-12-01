@@ -139,6 +139,19 @@ describe('versions in effect', () => {
     expect(scheduledChanges(rule, '2027-03-01')).toEqual([]);
   });
 
+  it('shows only the winning version of a date and skips no-op saves', () => {
+    const v4 = { ...v2, number: 4 };
+    const v5 = { ...v2, amount: '95.00', number: 5 };
+    const v6 = { ...v5, effectiveFrom: '2027-03-01', number: 6 };
+    const tied = {
+      ...rule,
+      versions: [v1, v2, v4, v5, v6],
+    } as unknown as RecurrenceView;
+    expect(scheduledChanges(tied, '2026-12-01')).toEqual([
+      'A partir de 01/01/2027: 95,00 BRL',
+    ]);
+  });
+
   it('does not list the first version as a change before the rule starts', () => {
     expect(scheduledChanges(rule, '2026-11-01')).toEqual([
       'A partir de 01/01/2027: 90,00 BRL',

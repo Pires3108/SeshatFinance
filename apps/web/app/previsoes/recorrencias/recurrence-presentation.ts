@@ -174,6 +174,17 @@ export function versionInEffect(
   return effective;
 }
 
+/** True when a version only repeats the terms of the one before it. */
+function sameTerms(a: RecurrenceVersion, b: RecurrenceVersion): boolean {
+  const ignored = new Set(['number', 'effectiveFrom']);
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
+    (key) => !ignored.has(key),
+  );
+  const left = a as Readonly<Record<string, unknown>>;
+  const right = b as Readonly<Record<string, unknown>>;
+  return keys.every((key) => left[key] === right[key]);
+}
+
 /** Scheduled changes after today, in date order, described in pt-BR. */
 export function scheduledChanges(
   rule: RecurrenceView,
@@ -183,20 +194,23 @@ export function scheduledChanges(
   const effectiveNumber = previous.number;
   // Before the start date the first version is the one shown as current:
   // it is the start of the series, not a scheduled change.
-  const future = [...rule.versions]
+  // A date belongs to one version only (ADR-045): on a tie the latest number
+  // wins, so earlier versions with the same date never take effect.
+  const winners = new Map<string, RecurrenceVersion>();
+  for (const version of rule.versions) {
+    const kept = winners.get(version.effectiveFrom);
+    if (kept === undefined || version.number > kept.number)
+      winners.set(version.effectiveFrom, version);
+  }
+  const future = [...winners.values()]
     .filter(
       (version) =>
         version.effectiveFrom > today && version.number !== effectiveNumber,
     )
-    .sort((a, b) =>
-      a.effectiveFrom === b.effectiveFrom
-        ? a.number - b.number
-        : a.effectiveFrom < b.effectiveFrom
-          ? -1
-          : 1,
-    );
+    .sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? -1 : 1));
   const lines: string[] = [];
   for (const version of future) {
+    if (sameTerms(version, previous)) continue;
     const date = formatCivilDate(version.effectiveFrom);
     if (version.status !== previous.status) {
       lines.push(
