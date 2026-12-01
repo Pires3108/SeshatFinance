@@ -25,8 +25,10 @@ export const forecastDueStatuses = [
  * - `overdue`: past due and still pending in the active list. A mandatory
  *   one stays here until the holder resolves it (INV-024); an optional one
  *   only until 48 h after the due instant.
- * - `expired`: optional and `now >= due + 48 h`; it shows among the archived
- *   even before the worker persists the archive at 14 days.
+ * - `expired`: optional and `now >= due + 48 h`. It leaves the active list
+ *   and is listed among the archived at read time, even while its stored
+ *   lifecycle is still `active` (the worker persists the archive at 14
+ *   days, US-063). Restoring it is refused; rescheduling reactivates it.
  */
 export type ForecastDueStatus = (typeof forecastDueStatuses)[number];
 

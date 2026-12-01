@@ -6,6 +6,7 @@ import { Money } from '../money/money.js';
 import {
   dueInstant,
   ForecastEvent,
+  ForecastEventExpiredError,
   ForecastEventLifecycleError,
   forecastEventStatus,
   InvalidForecastEventError,
@@ -242,6 +243,38 @@ describe('future events (US-061, RF-059, ADR-045)', () => {
       item.reschedule(on('2027-02-01'), today, later(2));
       expect(item.lifecycle).toBe('active');
       expect(item.toSnapshot().archivedAt).toBeNull();
+    });
+
+    it('restores an archived event only while it is undated or not expired', () => {
+      // Due 2026-12-01 (date only): due instant 2026-12-02T03:00Z.
+      const due = new Date('2026-12-02T03:00:00.000Z').getTime();
+      const optional = event(on('2026-12-01'));
+      optional.archive(later(1));
+      expect(() => {
+        optional.restore(new Date(due + OPTIONAL_EXPIRY_MS));
+      }).toThrow(ForecastEventExpiredError);
+      expect(optional.lifecycle).toBe('archived');
+      optional.restore(new Date(due + OPTIONAL_EXPIRY_MS - 1));
+      expect(optional.lifecycle).toBe('active');
+
+      const mandatory = event(on('2026-12-01'), { mandatory: true });
+      mandatory.archive(later(1));
+      mandatory.restore(new Date(due + 100 * OPTIONAL_EXPIRY_MS));
+      expect(mandatory.lifecycle).toBe('active');
+
+      const undated = event(null);
+      undated.archive(later(1));
+      undated.restore(new Date(due + 100 * OPTIONAL_EXPIRY_MS));
+      expect(undated.lifecycle).toBe('active');
+
+      const expired = event(on('2026-12-01'));
+      expired.archive(later(1));
+      expired.reschedule(
+        on('2027-01-10'),
+        d('2026-12-20'),
+        new Date(due + 20 * OPTIONAL_EXPIRY_MS),
+      );
+      expect(expired.lifecycle).toBe('active');
     });
 
     it('refuses a change older than the last one', () => {

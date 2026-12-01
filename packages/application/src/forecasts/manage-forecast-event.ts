@@ -30,9 +30,10 @@ import {
 
 export const CREATE_FORECAST_EVENT_OPERATION = 'forecast-event.create';
 
+/** The event and its audit entries, written in one transaction in order. */
 export type ForecastEventWrite = Readonly<{
   event: ForecastEvent;
-  auditEvent: FinancialAuditEvent;
+  auditEvents: readonly FinancialAuditEvent[];
 }>;
 
 /** Owner-scoped persistence of future events (US-061). */
@@ -206,13 +207,15 @@ export class CreateForecastEventUseCase {
     const stored = await this.events.insertAtomically(
       request,
       {
-        auditEvent: audit(
-          command.actorId,
-          at,
-          this.identifiers.generate(),
-          event.id,
-          'created',
-        ),
+        auditEvents: [
+          audit(
+            command.actorId,
+            at,
+            this.identifiers.generate(),
+            event.id,
+            'created',
+          ),
+        ],
         event,
       },
       serializeForecastEventResponse,
@@ -228,14 +231,42 @@ export class ListForecastEventsUseCase {
     private readonly clock: Clock,
   ) {}
 
+  /**
+   * Read-time lists (ADR-045), the stored lifecycle unchanged:
+   * - `active`: stored active and not expired;
+   * - `archived`: stored archived, plus stored active optional events 48 h
+   *   or more past due (expired before the 14-day worker persists them);
+   * - `trashed`: stored trashed.
+   */
   public async execute(
     actorId: string,
     lifecycle: ForecastEventLifecycle = 'active',
   ): Promise<readonly ForecastEventView[]> {
     const now = this.clock.now();
-    return (await this.events.listForOwner(actorId, lifecycle)).map((event) =>
-      forecastEventView(event, now),
-    );
+    const views = async (
+      stored: ForecastEventLifecycle,
+    ): Promise<ForecastEventView[]> =>
+      (await this.events.listForOwner(actorId, stored)).map((event) =>
+        forecastEventView(event, now),
+      );
+    switch (lifecycle) {
+      case 'active':
+        return (await views('active')).filter(
+          (view) => view.status !== 'expired',
+        );
+      case 'archived': {
+        const [archived, active] = await Promise.all([
+          views('archived'),
+          views('active'),
+        ]);
+        return [
+          ...archived,
+          ...active.filter((view) => view.status === 'expired'),
+        ].sort(byDue);
+      }
+      case 'trashed':
+        return views('trashed');
+    }
   }
 }
 
@@ -293,7 +324,9 @@ export class UpdateForecastEventUseCase {
       (event) => {
         event.update(terms, at);
         return {
-          auditEvent: audit(command.actorId, at, auditId, event.id, 'updated'),
+          auditEvents: [
+            audit(command.actorId, at, auditId, event.id, 'updated'),
+          ],
           event,
         };
       },
@@ -321,14 +354,35 @@ export class RescheduleForecastEventUseCase {
     const due = toDue(command);
     const at = this.clock.now();
     const auditId = this.identifiers.generate();
+    const unarchiveAuditId = this.identifiers.generate();
     const saved = await this.events.saveAtomically(
       command.eventId,
       command.actorId,
       command.expectedVersion,
       (event) => {
+        const wasArchived = event.lifecycle === 'archived';
         event.reschedule(due, this.calendar.todayIn(event.timeZone), at);
+        const updated = audit(
+          command.actorId,
+          at,
+          auditId,
+          event.id,
+          'updated',
+        );
         return {
-          auditEvent: audit(command.actorId, at, auditId, event.id, 'updated'),
+          // Rescheduling an archived event also brings it back (ADR-045).
+          auditEvents: wasArchived
+            ? [
+                updated,
+                audit(
+                  command.actorId,
+                  at,
+                  unarchiveAuditId,
+                  event.id,
+                  'unarchived',
+                ),
+              ]
+            : [updated],
           event,
         };
       },
@@ -358,7 +412,7 @@ export class ChangeForecastEventLifecycleUseCase {
       (event) => {
         const action = applyLifecycle(event, command.action, at);
         return {
-          auditEvent: audit(command.actorId, at, auditId, event.id, action),
+          auditEvents: [audit(command.actorId, at, auditId, event.id, action)],
           event,
         };
       },
@@ -366,6 +420,17 @@ export class ChangeForecastEventLifecycleUseCase {
     if (saved === null) throw new ForecastEventNotFoundError();
     return forecastEventView(saved, at);
   }
+}
+
+/** Dated events by due date, undated last, then by id (stable). */
+function byDue(left: ForecastEventView, right: ForecastEventView): number {
+  const a = left.event.due?.on ?? null;
+  const b = right.event.due?.on ?? null;
+  if (a !== null && b !== null && a.compare(b) !== 0) return a.compare(b);
+  if (a === null && b !== null) return 1;
+  if (a !== null && b === null) return -1;
+  if (left.event.id === right.event.id) return 0;
+  return left.event.id < right.event.id ? -1 : 1;
 }
 
 function applyLifecycle(

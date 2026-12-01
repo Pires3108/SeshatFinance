@@ -8,6 +8,7 @@ import {
 } from '@seshat/application';
 import {
   Currency,
+  InvalidForecastEventError,
   ForecastEvent,
   Money,
   type ForecastEventKind,
@@ -23,6 +24,7 @@ import {
   storeIdempotentResponse,
 } from '../idempotency/idempotency-records.js';
 import { PrismaTransactionRunner } from '../prisma/prisma-transaction-runner.js';
+import { forecastWriteGuard } from './forecast-write-errors.js';
 
 type PersistedEvent = Prisma.ForecastEventGetPayload<object>;
 
@@ -119,7 +121,9 @@ export class PrismaForecastEventRepository
             timeZone: value.timeZone,
           },
         });
-        await insertFinancialAuditEvent(client, write.auditEvent);
+        for (const auditEvent of write.auditEvents) {
+          await insertFinancialAuditEvent(client, auditEvent);
+        }
         const response = serialize(write.event);
         await storeIdempotentResponse(client, request, response);
         return response;
@@ -157,41 +161,23 @@ export class PrismaForecastEventRepository
           where: { id, ownerId, version: row.version },
         });
         if (updated.count !== 1) throw new ForecastEventVersionConflictError();
-        await insertFinancialAuditEvent(client, write.auditEvent);
+        for (const auditEvent of write.auditEvents) {
+          await insertFinancialAuditEvent(client, auditEvent);
+        }
         return write.event;
       }),
     );
   }
 }
 
-/**
- * A reference that vanished or belongs to another holder fails the composite
- * foreign key (P2003 / 23503); it is reported as an unavailable reference.
- */
-async function referenceGuard<T>(write: Promise<T>): Promise<T> {
-  try {
-    return await write;
-  } catch (error) {
-    if (isForeignKeyViolation(error)) {
-      throw new InvalidForecastEventReferenceError('reference');
-    }
-    throw error;
-  }
+function referenceGuard<T>(write: Promise<T>): Promise<T> {
+  return forecastWriteGuard(write, {
+    reference: () => new InvalidForecastEventReferenceError('reference'),
+    rejected: () =>
+      new InvalidForecastEventError('PostgreSQL refused the future event.'),
+  });
 }
 
-function isForeignKeyViolation(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const code = (error as { code?: unknown }).code;
-  const text = error instanceof Error ? error.message : '';
-  return (
-    code === 'P2003' ||
-    code === '23503' ||
-    text.includes('23503') ||
-    /foreign key constraint/iu.test(text)
-  );
-}
-
-/** Every mutable column; id, owner, zone and creation never change. */
 type EventColumns = Readonly<{
   accountId: string | null;
   amountMinorUnits: string;

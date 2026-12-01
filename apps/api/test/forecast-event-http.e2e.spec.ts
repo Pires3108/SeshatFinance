@@ -359,13 +359,15 @@ describe('Future event HTTP contract (US-061)', () => {
       await post({ ...body, mandatory: true }, keys[1])
     ).json();
     const undated = (await post({ ...body, dueOn: null }, keys[2])).json();
-    const statuses = async (): Promise<Record<string, string>> =>
+    const statuses = async (
+      lifecycle: 'active' | 'archived' = 'active',
+    ): Promise<Record<string, string>> =>
       Object.fromEntries(
         (
           await application.inject({
             headers: auth,
             method: 'GET',
-            url: '/api/v1/forecast-events?lifecycle=active',
+            url: `/api/v1/forecast-events?lifecycle=${lifecycle}`,
           })
         )
           .json<EventBody[]>()
@@ -377,16 +379,61 @@ describe('Future event HTTP contract (US-061)', () => {
       [optional.id]: 'overdue',
       [undated.id]: 'undated',
     });
+    expect(await statuses('archived')).toEqual({});
+    // ADR-045: at due + 48 h the optional event leaves the active list and
+    // shows among the archived before the 14-day worker persists it.
     now = new Date('2026-12-04T03:00:00.000Z');
     expect(await statuses()).toEqual({
       [mandatory.id]: 'overdue',
-      [optional.id]: 'expired',
       [undated.id]: 'undated',
     });
+    expect(await statuses('archived')).toEqual({ [optional.id]: 'expired' });
     now = new Date('2027-06-01T12:00:00.000Z');
-    const later = await statuses();
-    expect(later[mandatory.id]).toBe('overdue');
-    expect(later[undated.id]).toBe('undated');
+    expect(await statuses()).toEqual({
+      [mandatory.id]: 'overdue',
+      [undated.id]: 'undated',
+    });
+  });
+
+  it('refuses to restore an expired optional event (422) and reactivates it by rescheduling', async () => {
+    const created = (await post(body)).json();
+    const url = `/api/v1/forecast-events/${created.id}`;
+    const archived = await application.inject({
+      headers: { ...auth, 'if-match': '1' },
+      method: 'POST',
+      payload: { action: 'archive' },
+      url: `${url}/lifecycle`,
+    });
+    expect(archived.statusCode).toBe(200);
+    now = new Date('2026-12-04T03:00:00.000Z');
+    const restore = await application.inject({
+      headers: { ...auth, 'if-match': '2' },
+      method: 'POST',
+      payload: { action: 'restore' },
+      url: `${url}/lifecycle`,
+    });
+    expect(restore.statusCode).toBe(422);
+    expect(restore.json()).toMatchObject({
+      error: {
+        code: 'FORECAST_EVENT_EXPIRED',
+        message: 'Reagende o evento para restaurá-lo.',
+      },
+    });
+    const moved = await application.inject({
+      headers: { ...auth, 'if-match': '2' },
+      method: 'POST',
+      payload: { dueOn: '2026-12-20' },
+      url: `${url}/reschedule`,
+    });
+    expect(moved.statusCode).toBe(200);
+    expect(moved.json()).toMatchObject({
+      lifecycle: 'active',
+      status: 'upcoming',
+      version: 3,
+    });
+    expect(
+      events.writes.at(-1)?.auditEvents.map((item) => item.action),
+    ).toEqual(['updated', 'unarchived']);
   });
 
   it('accepts a due instant on the due date only', async () => {
@@ -550,7 +597,11 @@ describe('Future event HTTP contract (US-061)', () => {
     );
     expect((await act('restore', 4)).json().lifecycle).toBe('active');
     expect((await act('delete', 5)).statusCode).toBe(400);
-    expect(events.writes.map((write) => write.auditEvent.action)).toEqual([
+    expect(
+      events.writes.flatMap((write) =>
+        write.auditEvents.map((item) => item.action),
+      ),
+    ).toEqual([
       'created',
       'archived',
       'moved-to-trash',

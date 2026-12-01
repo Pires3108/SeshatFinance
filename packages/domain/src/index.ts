@@ -453,6 +453,7 @@ export {
   dueInstant,
   dueInstantOf,
   ForecastEvent,
+  ForecastEventExpiredError,
   ForecastEventLifecycleError,
   forecastEventKinds,
   forecastEventLifecycles,

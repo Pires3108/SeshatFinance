@@ -84,6 +84,18 @@ export class ForecastEventLifecycleError extends Error {
 }
 
 /**
+ * An optional event 48 h or more past due cannot go back to the active
+ * list by restoring: it would be expired again at once. Rescheduling it
+ * reactivates it with a new due date.
+ */
+export class ForecastEventExpiredError extends ForecastEventLifecycleError {
+  public constructor() {
+    super('Reagende o evento para restaurá-lo.');
+    this.name = 'ForecastEventExpiredError';
+  }
+}
+
+/**
  * An explicit future event declared by the holder (US-061, RF-059,
  * ADR-045). It is a hypothesis: registering, editing or rescheduling it
  * never creates a transaction nor changes a balance (INV-020), and Seshat
@@ -252,12 +264,18 @@ export class ForecastEvent {
     this.change({ ...this.state, archivedAt, lifecycle: 'archived' }, at);
   }
 
-  /** Archived back to active. */
+  /**
+   * Archived back to active, only while it is undated or not expired at
+   * `at` (an expired optional event must be rescheduled instead).
+   */
   public restore(at: Date): void {
     this.assertLifecycle(
       ['archived'],
       'Only an archived event can be restored.',
     );
+    if (forecastEventStatus(this, at) === 'expired') {
+      throw new ForecastEventExpiredError();
+    }
     this.change({ ...this.state, archivedAt: null, lifecycle: 'active' }, at);
   }
 

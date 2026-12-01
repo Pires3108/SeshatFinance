@@ -1321,7 +1321,7 @@ export type paths = {
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** List the holder future events of one lifecycle (active by default), undated ones included */
+        /** List future events by read-time lifecycle: active = stored active and not expired (default); archived = stored archived plus optional events 48 h or more past due; trashed. Undated events included. */
         readonly get: operations["ForecastEventController_list"];
         readonly put?: never;
         /** Register a future event; it never creates a transaction nor changes a balance */
@@ -11364,7 +11364,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Transition not allowed from the current lifecycle */
+            /** @description Transition not allowed from the current lifecycle. FORECAST_EVENT_EXPIRED: restoring an optional event 48 h or more past due is refused; reschedule it instead. */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;

@@ -25,6 +25,8 @@ import {
   Counterparty,
   Currency,
   FinancialAuditEvent,
+  ForecastEvent,
+  InvalidForecastEventError,
   Money,
 } from '@seshat/domain';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
@@ -59,6 +61,14 @@ const newYork = new ForecastCalendar(
   {
     findById: (): Promise<never> =>
       Promise.resolve({ timeZone: 'America/New_York' } as never),
+  },
+  clock,
+);
+
+const centralEurope = new ForecastCalendar(
+  {
+    findById: (): Promise<never> =>
+      Promise.resolve({ timeZone: 'CET' } as never),
   },
   clock,
 );
@@ -407,6 +417,99 @@ describe('future events in PostgreSQL (US-061, RF-059, ADR-045)', () => {
     ]);
   });
 
+  it('stores the canonical zone of an alias profile (CET) so PostgreSQL agrees with the domain', async () => {
+    const created = await create(centralEurope).execute(
+      command({
+        accountId: null,
+        dueAt: '2027-07-14T22:30:00Z',
+        dueOn: '2027-07-15',
+      }),
+    );
+    const stored = await repository().findByIdForOwner(
+      created.event.id,
+      ownerId,
+    );
+    expect(stored?.timeZone).toBe('Europe/Brussels');
+    expect(stored?.due?.on.toString()).toBe('2027-07-15');
+    expect(stored?.due?.at?.toISOString()).toBe('2027-07-14T22:30:00.000Z');
+    // Bypassing the canonical name, PostgreSQL reads CET as a fixed +01
+    // abbreviation (14/07 23:30): the CHECK refusal is a 422, not a 500.
+    const raw = ForecastEvent.create({
+      createdAt: now,
+      due: {
+        at: new Date('2027-07-14T22:30:00.000Z'),
+        on: CivilDate.parse('2027-07-15'),
+      },
+      id: randomUUID(),
+      ownerId,
+      terms: created.event.terms(),
+      timeZone: 'CET',
+      today: CivilDate.parse('2026-11-30'),
+    });
+    await expect(
+      repository().insertAtomically(
+        {
+          key: randomUUID(),
+          operation: 'forecast-event.create',
+          ownerId,
+          payload: { test: 'cet' },
+          requestedAt: now,
+        },
+        {
+          auditEvents: [
+            FinancialAuditEvent.create({
+              action: 'created',
+              actorId: ownerId,
+              id: randomUUID(),
+              occurredAt: now,
+              ownerId,
+              resourceId: raw.id,
+              resourceType: 'forecast-event',
+            }),
+          ],
+          event: raw,
+        },
+        () => '{}',
+      ),
+    ).rejects.toThrow(InvalidForecastEventError);
+    expect(await repository().findByIdForOwner(raw.id, ownerId)).toBeNull();
+  });
+
+  it('audits updated and unarchived when an archived event is rescheduled, in one transaction', async () => {
+    const created = (await create().execute(command())).event;
+    await new ChangeForecastEventLifecycleUseCase(
+      repository(),
+      clock,
+      identifiers,
+    ).execute({
+      action: 'archive',
+      actorId: ownerId,
+      eventId: created.id,
+      expectedVersion: 1,
+    });
+    const moved = await reschedule().execute({
+      actorId: ownerId,
+      dueOn: '2027-01-20',
+      eventId: created.id,
+      expectedVersion: 2,
+    });
+    expect(moved.event.lifecycle).toBe('active');
+    const stored = await prisma().forecastEvent.findUniqueOrThrow({
+      where: { id: created.id },
+    });
+    expect(stored).toMatchObject({ archivedAt: null, lifecycle: 'active' });
+    const actions = await prisma().financialAuditEvent.findMany({
+      select: { action: true },
+      where: { resourceId: created.id },
+    });
+    expect(actions.map((item) => item.action).sort()).toEqual([
+      'archived',
+      'created',
+      'unarchived',
+      'updated',
+    ]);
+  });
+
   it('isolates owners and refuses references of another holder', async () => {
     const created = (await create().execute(command())).event;
     expect(await repository().findByIdForOwner(created.id, otherId)).toBeNull();
@@ -448,15 +551,17 @@ describe('future events in PostgreSQL (US-061, RF-059, ADR-045)', () => {
           now,
         );
         return {
-          auditEvent: FinancialAuditEvent.create({
-            action: 'updated',
-            actorId: ownerId,
-            id: randomUUID(),
-            occurredAt: now,
-            ownerId,
-            resourceId: event.id,
-            resourceType: 'forecast-event',
-          }),
+          auditEvents: [
+            FinancialAuditEvent.create({
+              action: 'updated',
+              actorId: ownerId,
+              id: randomUUID(),
+              occurredAt: now,
+              ownerId,
+              resourceId: event.id,
+              resourceType: 'forecast-event',
+            }),
+          ],
           event,
         };
       }),

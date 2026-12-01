@@ -14,6 +14,7 @@ import {
 import {
   CurrencyMismatchError,
   encodeEventOccurrenceId,
+  ForecastEventExpiredError,
   ForecastEventLifecycleError,
   forecastDueStatuses,
   forecastEventKinds,
@@ -73,6 +74,7 @@ import {
   mapIdempotencyError,
   parseIdempotencyKeyHeader,
 } from '../platform/idempotency-key.js';
+import { PublicErrorException } from '../platform/public-error.exception.js';
 import { ZodValidationPipe } from '../platform/zod-validation.pipe.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/u;
@@ -322,7 +324,7 @@ export class ForecastEventController {
   @Get()
   @ApiOperation({
     summary:
-      'List the holder future events of one lifecycle (active by default), undated ones included',
+      'List future events by read-time lifecycle: active = stored active and not expired (default); archived = stored archived plus optional events 48 h or more past due; trashed. Undated events included.',
   })
   @ApiQuery({
     description: 'Lifecycle to list; defaults to active.',
@@ -503,7 +505,8 @@ export class ForecastEventController {
   @ApiConflictResponse({ description: 'Stale If-Match version' })
   @ApiResponse({ description: 'If-Match missing', status: 428 })
   @ApiUnprocessableEntityResponse({
-    description: 'Transition not allowed from the current lifecycle',
+    description:
+      'Transition not allowed from the current lifecycle. FORECAST_EVENT_EXPIRED: restoring an optional event 48 h or more past due is refused; reschedule it instead.',
   })
   public async lifecycle(
     @Req() request: FastifyRequest,
@@ -590,6 +593,13 @@ function mapError(error: unknown): Error {
   }
   if (error instanceof ForecastEventVersionConflictError) {
     return new ConflictException(error.message);
+  }
+  if (error instanceof ForecastEventExpiredError) {
+    return new PublicErrorException(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'FORECAST_EVENT_EXPIRED',
+      'Reagende o evento para restaurá-lo.',
+    );
   }
   if (
     error instanceof InvalidForecastEventError ||

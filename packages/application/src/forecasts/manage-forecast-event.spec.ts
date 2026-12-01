@@ -4,6 +4,7 @@ import {
   Category,
   Counterparty,
   Currency,
+  ForecastEventExpiredError,
   ForecastEventLifecycleError,
   InvalidForecastEventError,
   Money,
@@ -14,7 +15,7 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import type { IdempotencyRequest } from '../ports/idempotency.js';
-import { ForecastCalendar } from './forecast-calendar.js';
+import { canonicalTimeZone, ForecastCalendar } from './forecast-calendar.js';
 import type { ForecastReferenceSources } from './forecast-references.js';
 import {
   EventForecastSource,
@@ -277,7 +278,7 @@ describe('future event use cases (US-061, ADR-045)', () => {
       timeZone: 'America/Sao_Paulo',
       version: 1,
     });
-    expect(events.writes[0]?.auditEvent).toMatchObject({
+    expect(events.writes[0]?.auditEvents[0]).toMatchObject({
       action: 'created',
       resourceType: 'forecast-event',
     });
@@ -299,6 +300,16 @@ describe('future event use cases (US-061, ADR-045)', () => {
         }),
       ),
     ).rejects.toThrow(InvalidForecastEventError);
+  });
+
+  it('copies the canonical IANA name of a zone alias (CET → Europe/Brussels)', async () => {
+    const { create } = setup('CET');
+    const view = await create.execute(
+      command({ dueAt: '2027-07-14T22:30:00Z', dueOn: '2027-07-15' }),
+    );
+    expect(view.event.timeZone).toBe('Europe/Brussels');
+    expect(canonicalTimeZone('america/sao_paulo')).toBe('America/Sao_Paulo');
+    expect(canonicalTimeZone('Mars/Olympus')).toBe('Mars/Olympus');
   });
 
   it('accepts an undated event and a due instant on the due date', async () => {
@@ -442,9 +453,11 @@ describe('future event use cases (US-061, ADR-045)', () => {
       }),
     );
     const list = new ListForecastEventsUseCase(events, clock);
-    const statuses = async (): Promise<Record<string, string>> =>
+    const statuses = async (
+      lifecycle: 'active' | 'archived' = 'active',
+    ): Promise<Record<string, string>> =>
       Object.fromEntries(
-        (await list.execute(ownerId)).map((view) => [
+        (await list.execute(ownerId, lifecycle)).map((view) => [
           view.event.id,
           view.status,
         ]),
@@ -456,21 +469,25 @@ describe('future event use cases (US-061, ADR-045)', () => {
       [optional.event.id]: 'overdue',
       [undated.event.id]: 'undated',
     });
+    expect(await statuses('archived')).toEqual({});
+    // At exactly due + 48 h the optional event leaves the active list and
+    // is listed among the archived, its stored lifecycle still active.
     clock.set('2026-12-04T03:00:00.000Z');
     expect(await statuses()).toEqual({
       [mandatory.event.id]: 'overdue',
-      [optional.event.id]: 'expired',
       [undated.event.id]: 'undated',
     });
+    expect(await statuses('archived')).toEqual({
+      [optional.event.id]: 'expired',
+    });
+    expect((await list.execute(ownerId, 'archived'))[0]?.event.lifecycle).toBe(
+      'active',
+    );
     clock.set('2027-12-04T03:00:00.000Z');
-    const later = await statuses();
-    expect(later[mandatory.event.id]).toBe('overdue');
-    expect(later[undated.event.id]).toBe('undated');
-    expect(
-      (await list.execute(ownerId)).every(
-        (view) => view.event.lifecycle === 'active',
-      ),
-    ).toBe(true);
+    expect(await statuses()).toEqual({
+      [mandatory.event.id]: 'overdue',
+      [undated.event.id]: 'undated',
+    });
     expect(
       await new GetForecastEventUseCase(events, clock).execute({
         actorId: ownerId,
@@ -496,7 +513,9 @@ describe('future event use cases (US-061, ADR-045)', () => {
     });
     expect(moved.event.due?.on.toString()).toBe('2026-11-30');
     expect(moved.event.id).toBe(created.event.id);
-    expect(events.writes.at(-1)?.auditEvent.action).toBe('updated');
+    expect(
+      events.writes.at(-1)?.auditEvents.map((item) => item.action),
+    ).toEqual(['updated']);
     await expect(
       reschedule.execute({
         actorId: ownerId,
@@ -539,7 +558,11 @@ describe('future event use cases (US-061, ADR-045)', () => {
     await expect(run('restore', 5)).rejects.toThrow(
       ForecastEventLifecycleError,
     );
-    expect(events.writes.map((write) => write.auditEvent.action)).toEqual([
+    expect(
+      events.writes.flatMap((write) =>
+        write.auditEvents.map((item) => item.action),
+      ),
+    ).toEqual([
       'created',
       'archived',
       'moved-to-trash',
@@ -549,5 +572,51 @@ describe('future event use cases (US-061, ADR-045)', () => {
     const list = new ListForecastEventsUseCase(events, clock);
     expect(await list.execute(ownerId)).toHaveLength(1);
     expect(await list.execute(ownerId, 'archived')).toHaveLength(0);
+  });
+
+  it('refuses to restore an expired optional event; rescheduling reactivates it with an unarchived audit', async () => {
+    const { calendar, clock, create, events, ids } = setup();
+    const created = await create.execute(command({ dueOn: '2026-12-01' }));
+    const lifecycle = new ChangeForecastEventLifecycleUseCase(
+      events,
+      clock,
+      ids,
+    );
+    await lifecycle.execute({
+      action: 'archive',
+      actorId: ownerId,
+      eventId: created.event.id,
+      expectedVersion: 1,
+    });
+    clock.set('2026-12-04T03:00:00.000Z');
+    await expect(
+      lifecycle.execute({
+        action: 'restore',
+        actorId: ownerId,
+        eventId: created.event.id,
+        expectedVersion: 2,
+      }),
+    ).rejects.toThrow(ForecastEventExpiredError);
+    const moved = await new RescheduleForecastEventUseCase(
+      events,
+      calendar,
+      clock,
+      ids,
+    ).execute({
+      actorId: ownerId,
+      dueOn: '2026-12-20',
+      eventId: created.event.id,
+      expectedVersion: 2,
+    });
+    expect(moved).toMatchObject({ status: 'upcoming' });
+    expect(moved.event.lifecycle).toBe('active');
+    expect(
+      events.writes.at(-1)?.auditEvents.map((item) => item.action),
+    ).toEqual(['updated', 'unarchived']);
+    expect(
+      (await new ListForecastEventsUseCase(events, clock).execute(ownerId)).map(
+        (view) => view.event.id,
+      ),
+    ).toEqual([created.event.id]);
   });
 });
