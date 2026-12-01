@@ -6,6 +6,7 @@ import {
   MAX_PROJECTED_OCCURRENCES,
   orderProjectedOccurrences,
   projectOccurrences,
+  type ForecastEvent,
   type ForecastTotal,
   type ForecastWindow,
   type ProjectedOccurrence,
@@ -67,6 +68,46 @@ export class RecurrenceForecastSource implements ForecastSource {
     }
     return projectOccurrences(
       { recurrences: rules.filter((rule) => rule.isOwnedBy(ownerId)) },
+      window,
+      new Set<string>(),
+      limit,
+    );
+  }
+}
+
+/**
+ * Owner-scoped read of the active future events whose due date is inside
+ * the window, at most `limit + 1` of them so the caller can tell an
+ * oversized window apart (one event is one occurrence).
+ */
+export interface ForecastEventProjectionReader {
+  listForProjection(
+    ownerId: string,
+    window: ForecastWindow,
+    limit: number,
+  ): Promise<readonly ForecastEvent[]>;
+}
+
+/**
+ * Active dated future events (US-061). Undated, archived and trashed events
+ * are not in the dated projection. More than `limit` events throw
+ * ForecastWindowTooLargeError, like any oversized window.
+ */
+export class EventForecastSource implements ForecastSource {
+  public constructor(private readonly events: ForecastEventProjectionReader) {}
+
+  public async occurrencesFor(
+    ownerId: string,
+    window: ForecastWindow,
+    limit: number,
+  ): Promise<readonly ProjectedOccurrence[]> {
+    const events = await this.events.listForProjection(ownerId, window, limit);
+    if (events.length > limit) throw new ForecastWindowTooLargeError(limit);
+    return projectOccurrences(
+      {
+        events: events.filter((event) => event.isOwnedBy(ownerId)),
+        recurrences: [],
+      },
       window,
       new Set<string>(),
       limit,

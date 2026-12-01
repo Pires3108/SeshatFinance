@@ -47,6 +47,7 @@ model Counterparty {
 
   loans                  Loan[]
   recurrenceRuleVersions RecurrenceRuleVersion[]
+  forecastEvents         ForecastEvent[]
 
   @@unique([id, ownerId])
   @@index([ownerId, status, name])
@@ -164,6 +165,7 @@ model Account {
   goalLinks                GoalAccountLink[]
   reserve                  AccountReserve?
   recurrenceRuleVersions   RecurrenceRuleVersion[]
+  forecastEvents           ForecastEvent[]
 
   @@unique([id, ownerId])
   @@index([ownerId, lifecycle])
@@ -403,6 +405,7 @@ enum FinancialAuditResourceType {
   investment_event         @map("investment-event")
   investment_current_value @map("investment-current-value")
   recurrence_rule          @map("recurrence-rule")
+  forecast_event           @map("forecast-event")
 
   @@map("financial_audit_resource_type")
 }
@@ -478,6 +481,8 @@ model Category {
   cardPurchases                 CardPurchase[]
   recurrenceCategoryVersions    RecurrenceRuleVersion[] @relation("recurrence_category")
   recurrenceSubcategoryVersions RecurrenceRuleVersion[] @relation("recurrence_subcategory")
+  forecastEventCategories       ForecastEvent[]         @relation("forecast_event_category")
+  forecastEventSubcategories    ForecastEvent[]         @relation("forecast_event_subcategory")
 
   @@unique([id, ownerId])
   @@index([ownerId, parentCategoryId])
@@ -517,6 +522,7 @@ model CostCenter {
   version                Int                     @default(1)
   transactions           Transaction[]
   recurrenceRuleVersions RecurrenceRuleVersion[]
+  forecastEvents         ForecastEvent[]
 
   @@unique([id, ownerId])
   @@index([ownerId, name])
@@ -1034,4 +1040,42 @@ model RecurrenceRuleVersion {
   @@id([ruleId, ruleVersion])
   @@index([ownerId, ruleId])
   @@map("recurrence_rule_versions")
+}
+
+/// US-061 / ADR-045: an explicit future event declared by the holder. It is
+/// a hypothesis: it never creates a transaction nor changes a balance
+/// (INV-020). The IANA zone is copied from the profile at registration.
+model ForecastEvent {
+  id                     String        @id @db.Uuid
+  ownerId                String        @map("owner_id") @db.Uuid
+  kind                   String        @db.VarChar(16)
+  amountMinorUnits       Decimal       @map("amount_minor_units") @db.Decimal(1000, 0)
+  currencyCode           String        @map("currency_code") @db.Char(3)
+  currencyMinorUnitScale Int           @map("currency_minor_unit_scale") @db.SmallInt
+  description            String        @db.VarChar(255)
+  accountId              String?       @map("account_id") @db.Uuid
+  categoryId             String?       @map("category_id") @db.Uuid
+  subcategoryId          String?       @map("subcategory_id") @db.Uuid
+  costCenterId           String?       @map("cost_center_id") @db.Uuid
+  counterpartyId         String?       @map("counterparty_id") @db.Uuid
+  counterpartyName       String?       @map("counterparty_name") @db.VarChar(120)
+  mandatory              Boolean
+  dueOn                  DateTime?     @map("due_on") @db.Date
+  dueAt                  DateTime?     @map("due_at") @db.Timestamptz(6)
+  timeZone               String        @map("time_zone") @db.VarChar(64)
+  lifecycle              String        @db.VarChar(16)
+  archivedAt             DateTime?     @map("archived_at") @db.Timestamptz(6)
+  trashedAt              DateTime?     @map("trashed_at") @db.Timestamptz(6)
+  createdAt              DateTime      @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime      @map("updated_at") @db.Timestamptz(6)
+  version                Int
+  account                Account?      @relation(fields: [accountId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_account_fkey")
+  category               Category?     @relation("forecast_event_category", fields: [categoryId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_category_fkey")
+  subcategory            Category?     @relation("forecast_event_subcategory", fields: [subcategoryId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_subcategory_fkey")
+  costCenter             CostCenter?   @relation(fields: [costCenterId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_cost_center_fkey")
+  counterparty           Counterparty? @relation(fields: [counterpartyId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_events_counterparty_fkey")
+
+  @@unique([id, ownerId])
+  @@index([ownerId, lifecycle, dueOn])
+  @@map("forecast_events")
 }

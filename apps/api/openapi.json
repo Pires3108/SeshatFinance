@@ -20010,7 +20010,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "Expected events only: Seshat Finance never pays, transfers or receives anything, and a projection never changes a balance.",
+                  "description": "Expected events only (recurrences and active dated future events): Seshat Finance never pays, transfers or receives anything, and a projection never changes a balance. Undated future events are listed by GET /forecast-events.",
                   "properties": {
                     "from": {
                       "description": "Inclusive civil date.",
@@ -20065,8 +20065,20 @@
                           "description": {
                             "type": "string"
                           },
+                          "dueAt": {
+                            "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "eventId": {
+                            "description": "Future event of an event occurrence; null for recurrences.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "id": {
-                            "description": "Stable opaque occurrence id (rule + version + civil date); URL-safe.",
+                            "description": "Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe.",
                             "type": "string"
                           },
                           "kind": {
@@ -20077,19 +20089,23 @@
                             "type": "boolean"
                           },
                           "ruleId": {
+                            "description": "Rule of a recurrence occurrence; null for events.",
                             "format": "uuid",
+                            "nullable": true,
                             "type": "string"
                           },
                           "ruleVersion": {
                             "minimum": 1,
+                            "nullable": true,
                             "type": "integer"
                           },
                           "scheduledOn": {
+                            "description": "Civil date: the recurrence date or the event due date.",
                             "format": "date",
                             "type": "string"
                           },
                           "source": {
-                            "enum": ["recurrence"],
+                            "enum": ["recurrence", "event"],
                             "type": "string"
                           },
                           "subcategoryId": {
@@ -20111,6 +20127,8 @@
                           "currencyCode",
                           "currencyMinorUnitScale",
                           "description",
+                          "dueAt",
+                          "eventId",
                           "id",
                           "kind",
                           "mandatory",
@@ -20192,6 +20210,1446 @@
         ],
         "summary": "Projected occurrences in [from, to) within 12 months; computed on read, never in any balance",
         "tags": ["forecast"]
+      }
+    },
+    "/api/v1/forecast-events": {
+      "post": {
+        "operationId": "ForecastEventController_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "accountId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "amount": {
+                    "description": "Positive decimal string in the currency (never a number).",
+                    "pattern": "^\\d+(?:\\.\\d+)?$",
+                    "type": "string"
+                  },
+                  "categoryId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "costCenterId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "counterpartyId": {
+                    "description": "Owned active counterparty; exclusive with counterpartyName.",
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "counterpartyName": {
+                    "maxLength": 120,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "currencyCode": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "currencyMinorUnitScale": {
+                    "maximum": 18,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "description": {
+                    "maxLength": 255,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": ["income", "expense"],
+                    "type": "string"
+                  },
+                  "mandatory": {
+                    "description": "Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant.",
+                    "type": "boolean"
+                  },
+                  "subcategoryId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "dueAt": {
+                    "description": "Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.",
+                    "format": "date-time",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "dueOn": {
+                    "description": "Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.",
+                    "format": "date",
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "currencyCode",
+                  "currencyMinorUnitScale",
+                  "description",
+                  "kind",
+                  "mandatory"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A future event. It only describes an expected fact: Seshat Finance never pays, transfers or receives anything, and an event never changes a balance.",
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "amount": {
+                      "description": "Positive decimal string in the currency (never a number).",
+                      "pattern": "^\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "categoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "costCenterId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyId": {
+                      "description": "Owned active counterparty; exclusive with counterpartyName.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyName": {
+                      "maxLength": 120,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "maxLength": 255,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["income", "expense"],
+                      "type": "string"
+                    },
+                    "mandatory": {
+                      "description": "Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant.",
+                      "type": "boolean"
+                    },
+                    "subcategoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "dueAt": {
+                      "description": "Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "dueInstant": {
+                      "description": "When the event falls due: dueAt, or the start of the day after dueOn in the event zone. Null when undated.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "dueOn": {
+                      "description": "Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.",
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "lifecycle": {
+                      "enum": ["active", "archived", "trashed"],
+                      "type": "string"
+                    },
+                    "occurrenceId": {
+                      "description": "Stable opaque occurrence id (e.<id>) used by the projection.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.",
+                      "enum": ["upcoming", "overdue", "expired", "undated"],
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "description": "IANA zone copied from the profile at registration.",
+                      "type": "string"
+                    },
+                    "trashedAt": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "amount",
+                    "categoryId",
+                    "costCenterId",
+                    "counterpartyId",
+                    "counterpartyName",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "description",
+                    "kind",
+                    "mandatory",
+                    "subcategoryId",
+                    "archivedAt",
+                    "createdAt",
+                    "dueAt",
+                    "dueInstant",
+                    "dueOn",
+                    "id",
+                    "lifecycle",
+                    "occurrenceId",
+                    "status",
+                    "timeZone",
+                    "trashedAt",
+                    "updatedAt",
+                    "version"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or key"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "409": {
+            "description": "Idempotency key reused"
+          },
+          "422": {
+            "description": "Due date before today or beyond the horizon, instant off the due date, or reference not available"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Register a future event; it never creates a transaction nor changes a balance",
+        "tags": ["forecast-events"]
+      },
+      "get": {
+        "operationId": "ForecastEventController_list",
+        "parameters": [
+          {
+            "name": "lifecycle",
+            "required": false,
+            "in": "query",
+            "description": "Lifecycle to list; defaults to active.",
+            "schema": {
+              "enum": ["active", "archived", "trashed"],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "description": "A future event. It only describes an expected fact: Seshat Finance never pays, transfers or receives anything, and an event never changes a balance.",
+                    "properties": {
+                      "accountId": {
+                        "format": "uuid",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "amount": {
+                        "description": "Positive decimal string in the currency (never a number).",
+                        "pattern": "^\\d+(?:\\.\\d+)?$",
+                        "type": "string"
+                      },
+                      "categoryId": {
+                        "format": "uuid",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "costCenterId": {
+                        "format": "uuid",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "counterpartyId": {
+                        "description": "Owned active counterparty; exclusive with counterpartyName.",
+                        "format": "uuid",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "counterpartyName": {
+                        "maxLength": 120,
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "currencyCode": {
+                        "pattern": "^[A-Z]{3}$",
+                        "type": "string"
+                      },
+                      "currencyMinorUnitScale": {
+                        "maximum": 18,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "description": {
+                        "maxLength": 255,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": ["income", "expense"],
+                        "type": "string"
+                      },
+                      "mandatory": {
+                        "description": "Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant.",
+                        "type": "boolean"
+                      },
+                      "subcategoryId": {
+                        "format": "uuid",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "archivedAt": {
+                        "format": "date-time",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "createdAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "dueAt": {
+                        "description": "Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.",
+                        "format": "date-time",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "dueInstant": {
+                        "description": "When the event falls due: dueAt, or the start of the day after dueOn in the event zone. Null when undated.",
+                        "format": "date-time",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "dueOn": {
+                        "description": "Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.",
+                        "format": "date",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "lifecycle": {
+                        "enum": ["active", "archived", "trashed"],
+                        "type": "string"
+                      },
+                      "occurrenceId": {
+                        "description": "Stable opaque occurrence id (e.<id>) used by the projection.",
+                        "type": "string"
+                      },
+                      "status": {
+                        "description": "Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.",
+                        "enum": ["upcoming", "overdue", "expired", "undated"],
+                        "type": "string"
+                      },
+                      "timeZone": {
+                        "description": "IANA zone copied from the profile at registration.",
+                        "type": "string"
+                      },
+                      "trashedAt": {
+                        "format": "date-time",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "updatedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "version": {
+                        "description": "Concurrency version to send in If-Match.",
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "accountId",
+                      "amount",
+                      "categoryId",
+                      "costCenterId",
+                      "counterpartyId",
+                      "counterpartyName",
+                      "currencyCode",
+                      "currencyMinorUnitScale",
+                      "description",
+                      "kind",
+                      "mandatory",
+                      "subcategoryId",
+                      "archivedAt",
+                      "createdAt",
+                      "dueAt",
+                      "dueInstant",
+                      "dueOn",
+                      "id",
+                      "lifecycle",
+                      "occurrenceId",
+                      "status",
+                      "timeZone",
+                      "trashedAt",
+                      "updatedAt",
+                      "version"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown lifecycle"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the holder future events of one lifecycle (active by default), undated ones included",
+        "tags": ["forecast-events"]
+      }
+    },
+    "/api/v1/forecast-events/{eventId}": {
+      "get": {
+        "operationId": "ForecastEventController_get",
+        "parameters": [
+          {
+            "name": "eventId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A future event. It only describes an expected fact: Seshat Finance never pays, transfers or receives anything, and an event never changes a balance.",
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "amount": {
+                      "description": "Positive decimal string in the currency (never a number).",
+                      "pattern": "^\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "categoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "costCenterId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyId": {
+                      "description": "Owned active counterparty; exclusive with counterpartyName.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyName": {
+                      "maxLength": 120,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "maxLength": 255,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["income", "expense"],
+                      "type": "string"
+                    },
+                    "mandatory": {
+                      "description": "Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant.",
+                      "type": "boolean"
+                    },
+                    "subcategoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "dueAt": {
+                      "description": "Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "dueInstant": {
+                      "description": "When the event falls due: dueAt, or the start of the day after dueOn in the event zone. Null when undated.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "dueOn": {
+                      "description": "Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.",
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "lifecycle": {
+                      "enum": ["active", "archived", "trashed"],
+                      "type": "string"
+                    },
+                    "occurrenceId": {
+                      "description": "Stable opaque occurrence id (e.<id>) used by the projection.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.",
+                      "enum": ["upcoming", "overdue", "expired", "undated"],
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "description": "IANA zone copied from the profile at registration.",
+                      "type": "string"
+                    },
+                    "trashedAt": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "amount",
+                    "categoryId",
+                    "costCenterId",
+                    "counterpartyId",
+                    "counterpartyName",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "description",
+                    "kind",
+                    "mandatory",
+                    "subcategoryId",
+                    "archivedAt",
+                    "createdAt",
+                    "dueAt",
+                    "dueInstant",
+                    "dueOn",
+                    "id",
+                    "lifecycle",
+                    "occurrenceId",
+                    "status",
+                    "timeZone",
+                    "trashedAt",
+                    "updatedAt",
+                    "version"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned event not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read one owned future event",
+        "tags": ["forecast-events"]
+      },
+      "patch": {
+        "operationId": "ForecastEventController_update",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Current event version. Missing: 428. Stale: 409.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "eventId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "accountId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "amount": {
+                    "description": "Positive decimal string in the currency (never a number).",
+                    "pattern": "^\\d+(?:\\.\\d+)?$",
+                    "type": "string"
+                  },
+                  "categoryId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "costCenterId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "counterpartyId": {
+                    "description": "Owned active counterparty; exclusive with counterpartyName.",
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "counterpartyName": {
+                    "maxLength": 120,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "currencyCode": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "currencyMinorUnitScale": {
+                    "maximum": 18,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "description": {
+                    "maxLength": 255,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": ["income", "expense"],
+                    "type": "string"
+                  },
+                  "mandatory": {
+                    "description": "Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant.",
+                    "type": "boolean"
+                  },
+                  "subcategoryId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A future event. It only describes an expected fact: Seshat Finance never pays, transfers or receives anything, and an event never changes a balance.",
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "amount": {
+                      "description": "Positive decimal string in the currency (never a number).",
+                      "pattern": "^\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "categoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "costCenterId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyId": {
+                      "description": "Owned active counterparty; exclusive with counterpartyName.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyName": {
+                      "maxLength": 120,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "maxLength": 255,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["income", "expense"],
+                      "type": "string"
+                    },
+                    "mandatory": {
+                      "description": "Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant.",
+                      "type": "boolean"
+                    },
+                    "subcategoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "dueAt": {
+                      "description": "Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "dueInstant": {
+                      "description": "When the event falls due: dueAt, or the start of the day after dueOn in the event zone. Null when undated.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "dueOn": {
+                      "description": "Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.",
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "lifecycle": {
+                      "enum": ["active", "archived", "trashed"],
+                      "type": "string"
+                    },
+                    "occurrenceId": {
+                      "description": "Stable opaque occurrence id (e.<id>) used by the projection.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.",
+                      "enum": ["upcoming", "overdue", "expired", "undated"],
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "description": "IANA zone copied from the profile at registration.",
+                      "type": "string"
+                    },
+                    "trashedAt": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "amount",
+                    "categoryId",
+                    "costCenterId",
+                    "counterpartyId",
+                    "counterpartyName",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "description",
+                    "kind",
+                    "mandatory",
+                    "subcategoryId",
+                    "archivedAt",
+                    "createdAt",
+                    "dueAt",
+                    "dueInstant",
+                    "dueOn",
+                    "id",
+                    "lifecycle",
+                    "occurrenceId",
+                    "status",
+                    "timeZone",
+                    "trashedAt",
+                    "updatedAt",
+                    "version"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or If-Match"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned event not found"
+          },
+          "409": {
+            "description": "Stale If-Match version"
+          },
+          "422": {
+            "description": "Not active, impossible combination or reference"
+          },
+          "428": {
+            "description": "If-Match missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit the terms of an active event; the due date changes only by rescheduling",
+        "tags": ["forecast-events"]
+      }
+    },
+    "/api/v1/forecast-events/{eventId}/reschedule": {
+      "post": {
+        "operationId": "ForecastEventController_reschedule",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Current event version. Missing: 428. Stale: 409.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "eventId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "dueAt": {
+                        "description": "Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.",
+                        "format": "date-time",
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "dueOn": {
+                        "description": "Civil due date in the event zone, from today to the 12-month horizon.",
+                        "format": "date",
+                        "type": "string"
+                      }
+                    },
+                    "required": ["dueOn"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "due": {
+                        "description": "null removes the due date (undated event).",
+                        "enum": [null],
+                        "nullable": true,
+                        "type": "string"
+                      }
+                    },
+                    "required": ["due"],
+                    "type": "object"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A future event. It only describes an expected fact: Seshat Finance never pays, transfers or receives anything, and an event never changes a balance.",
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "amount": {
+                      "description": "Positive decimal string in the currency (never a number).",
+                      "pattern": "^\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "categoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "costCenterId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyId": {
+                      "description": "Owned active counterparty; exclusive with counterpartyName.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyName": {
+                      "maxLength": 120,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "maxLength": 255,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["income", "expense"],
+                      "type": "string"
+                    },
+                    "mandatory": {
+                      "description": "Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant.",
+                      "type": "boolean"
+                    },
+                    "subcategoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "dueAt": {
+                      "description": "Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "dueInstant": {
+                      "description": "When the event falls due: dueAt, or the start of the day after dueOn in the event zone. Null when undated.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "dueOn": {
+                      "description": "Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.",
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "lifecycle": {
+                      "enum": ["active", "archived", "trashed"],
+                      "type": "string"
+                    },
+                    "occurrenceId": {
+                      "description": "Stable opaque occurrence id (e.<id>) used by the projection.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.",
+                      "enum": ["upcoming", "overdue", "expired", "undated"],
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "description": "IANA zone copied from the profile at registration.",
+                      "type": "string"
+                    },
+                    "trashedAt": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "amount",
+                    "categoryId",
+                    "costCenterId",
+                    "counterpartyId",
+                    "counterpartyName",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "description",
+                    "kind",
+                    "mandatory",
+                    "subcategoryId",
+                    "archivedAt",
+                    "createdAt",
+                    "dueAt",
+                    "dueInstant",
+                    "dueOn",
+                    "id",
+                    "lifecycle",
+                    "occurrenceId",
+                    "status",
+                    "timeZone",
+                    "trashedAt",
+                    "updatedAt",
+                    "version"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request or If-Match"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned event not found"
+          },
+          "409": {
+            "description": "Stale If-Match version"
+          },
+          "422": {
+            "description": "Trashed event, date before today or beyond the horizon, or instant off the date"
+          },
+          "428": {
+            "description": "If-Match missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Move the due date to today or later within 12 months, or remove it ({\"due\": null}); an archived event becomes active",
+        "tags": ["forecast-events"]
+      }
+    },
+    "/api/v1/forecast-events/{eventId}/lifecycle": {
+      "post": {
+        "operationId": "ForecastEventController_lifecycle",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Current event version. Missing: 428. Stale: 409.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "eventId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "archive",
+                      "restore",
+                      "trash",
+                      "restore-from-trash"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": ["action"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A future event. It only describes an expected fact: Seshat Finance never pays, transfers or receives anything, and an event never changes a balance.",
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "amount": {
+                      "description": "Positive decimal string in the currency (never a number).",
+                      "pattern": "^\\d+(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "categoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "costCenterId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyId": {
+                      "description": "Owned active counterparty; exclusive with counterpartyName.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyName": {
+                      "maxLength": 120,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "maxLength": 255,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["income", "expense"],
+                      "type": "string"
+                    },
+                    "mandatory": {
+                      "description": "Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant.",
+                      "type": "boolean"
+                    },
+                    "subcategoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "archivedAt": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "dueAt": {
+                      "description": "Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "dueInstant": {
+                      "description": "When the event falls due: dueAt, or the start of the day after dueOn in the event zone. Null when undated.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "dueOn": {
+                      "description": "Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.",
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "lifecycle": {
+                      "enum": ["active", "archived", "trashed"],
+                      "type": "string"
+                    },
+                    "occurrenceId": {
+                      "description": "Stable opaque occurrence id (e.<id>) used by the projection.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.",
+                      "enum": ["upcoming", "overdue", "expired", "undated"],
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "description": "IANA zone copied from the profile at registration.",
+                      "type": "string"
+                    },
+                    "trashedAt": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "amount",
+                    "categoryId",
+                    "costCenterId",
+                    "counterpartyId",
+                    "counterpartyName",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "description",
+                    "kind",
+                    "mandatory",
+                    "subcategoryId",
+                    "archivedAt",
+                    "createdAt",
+                    "dueAt",
+                    "dueInstant",
+                    "dueOn",
+                    "id",
+                    "lifecycle",
+                    "occurrenceId",
+                    "status",
+                    "timeZone",
+                    "trashedAt",
+                    "updatedAt",
+                    "version"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned event not found"
+          },
+          "409": {
+            "description": "Stale If-Match version"
+          },
+          "422": {
+            "description": "Transition not allowed from the current lifecycle"
+          },
+          "428": {
+            "description": "If-Match missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Archive, restore (archived to active), move to trash or restore from the trash",
+        "tags": ["forecast-events"]
       }
     },
     "/api/v1/manual-exchange-quotes": {
@@ -24048,7 +25506,8 @@
                 "investment",
                 "investment-event",
                 "investment-current-value",
-                "recurrence-rule"
+                "recurrence-rule",
+                "forecast-event"
               ],
               "type": "string"
             }
@@ -24120,7 +25579,8 @@
                           "investment",
                           "investment-event",
                           "investment-current-value",
-                          "recurrence-rule"
+                          "recurrence-rule",
+                          "forecast-event"
                         ]
                       },
                       "resourceId": {

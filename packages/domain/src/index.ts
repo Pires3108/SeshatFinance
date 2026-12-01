@@ -438,7 +438,10 @@ export {
   ForecastWindowTooLargeError,
   MAX_PROJECTED_OCCURRENCES,
   orderProjectedOccurrences,
+  projectEvent,
+  projectionSourceKinds,
   projectOccurrences,
+  resolveEventOccurrence,
   resolveOccurrence,
   type ForecastTotal,
   type ProjectedOccurrence,
@@ -446,3 +449,31 @@ export {
   type ProjectionSources,
   type ResolvedOccurrenceIds,
 } from './forecasts/projection.js';
+export {
+  dueInstant,
+  dueInstantOf,
+  ForecastEvent,
+  ForecastEventLifecycleError,
+  forecastEventKinds,
+  forecastEventLifecycles,
+  forecastEventStatus,
+  InvalidForecastEventError,
+  type ForecastEventDue,
+  type ForecastEventKind,
+  type ForecastEventLifecycle,
+  type ForecastEventSnapshot,
+  type ForecastEventTerms,
+} from './forecasts/forecast-event.js';
+export {
+  classifyDue,
+  forecastDueStatuses,
+  isArchiveDue,
+  OPTIONAL_ARCHIVE_PERSIST_MS,
+  OPTIONAL_EXPIRY_MS,
+  type ForecastDueStatus,
+} from './forecasts/overdue.js';
+export {
+  civilDateAt,
+  InvalidTimeZoneError,
+  startOfCivilDay,
+} from './calendar/zoned-time.js';
