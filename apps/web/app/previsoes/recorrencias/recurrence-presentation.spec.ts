@@ -139,6 +139,13 @@ describe('versions in effect', () => {
     expect(scheduledChanges(rule, '2027-03-01')).toEqual([]);
   });
 
+  it('does not list the first version as a change before the rule starts', () => {
+    expect(scheduledChanges(rule, '2026-11-01')).toEqual([
+      'A partir de 01/01/2027: 90,00 BRL',
+      'Pausa a partir de 01/02/2027',
+    ]);
+  });
+
   it('is active with a scheduled pause until the pause takes effect', () => {
     expect(ruleStatus(rule, '2026-12-01')).toEqual({
       detail: null,

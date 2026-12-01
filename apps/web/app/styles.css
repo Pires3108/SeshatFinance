@@ -476,8 +476,12 @@ button:focus-visible {
 }
 .forecast-page .account-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.35rem;
   max-width: 40rem;
+}
+.forecast-page .account-form > * {
+  min-width: 0;
 }
 .forecast-page .account-form label {
   margin-top: 0.75rem;
@@ -488,6 +492,8 @@ button:focus-visible {
 .recurrence-card input,
 .recurrence-card select {
   min-height: 2.75rem;
+  width: 100%;
+  min-width: 0;
   max-width: 100%;
   padding: 0.4rem 0.6rem;
   font: inherit;
@@ -548,6 +554,10 @@ button:focus-visible {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+  .stack-table caption {
+    display: block;
+    width: 100%;
   }
   .stack-table,
   .stack-table tbody,

@@ -269,8 +269,29 @@ export function RecurrenceManager(): ReactNode {
     };
   }
 
+  /** An error about one field is shown right below that field. */
+  function fieldError(id: string): ReactNode {
+    if (message?.kind !== 'error' || message.field !== id) return null;
+    return (
+      <p
+        className="form-message error"
+        id={messageId(message.scope)}
+        role="alert"
+      >
+        {message.text}
+      </p>
+    );
+  }
+
+  /** Correcting the value clears the error that pointed at the field. */
+  function clearFieldError(): void {
+    if (message?.kind === 'error' && message.field !== undefined)
+      setMessage(null);
+  }
+
   function feedback(scope: string): ReactNode {
     if (message?.scope !== scope) return null;
+    if (message.kind === 'error' && message.field !== undefined) return null;
     return (
       <p
         className={
@@ -695,6 +716,7 @@ export function RecurrenceManager(): ReactNode {
             aria-label="Nova recorrência"
             className="account-form"
             noValidate
+            onChange={clearFieldError}
             onSubmit={startReview}
           >
             <label htmlFor="recurrence-kind">Tipo</label>
@@ -719,6 +741,7 @@ export function RecurrenceManager(): ReactNode {
               }}
               value={description}
             />
+            {fieldError('recurrence-description')}
             <label htmlFor="recurrence-amount">Valor</label>
             <input
               {...fieldState('recurrence-amount', 'recurrence-amount-hint')}
@@ -730,6 +753,7 @@ export function RecurrenceManager(): ReactNode {
               }}
               value={amount}
             />
+            {fieldError('recurrence-amount')}
             <p className="account-note" id="recurrence-amount-hint">
               Use vírgula para os centavos, por exemplo 1.500,00.
             </p>
@@ -748,6 +772,7 @@ export function RecurrenceManager(): ReactNode {
                 </option>
               ))}
             </select>
+            {fieldError('recurrence-currency')}
             <label htmlFor="recurrence-mandatory">Obrigatoriedade</label>
             <select
               id="recurrence-mandatory"
@@ -785,6 +810,7 @@ export function RecurrenceManager(): ReactNode {
                   }}
                   value={intervalCount}
                 />
+                {fieldError('recurrence-interval')}
                 <label htmlFor="recurrence-unit">Unidade</label>
                 <select
                   id="recurrence-unit"
@@ -812,6 +838,7 @@ export function RecurrenceManager(): ReactNode {
               type="date"
               value={startOn}
             />
+            {fieldError('recurrence-start')}
             <p className="account-note" id="recurrence-start-hint">
               A data de início é a primeira ocorrência e não muda depois do
               cadastro.
@@ -842,6 +869,7 @@ export function RecurrenceManager(): ReactNode {
                   type="date"
                   value={endOn}
                 />
+                {fieldError('recurrence-end-on')}
               </>
             )}
             {endMode === 'count' && (
@@ -858,6 +886,7 @@ export function RecurrenceManager(): ReactNode {
                   }}
                   value={occurrenceCount}
                 />
+                {fieldError('recurrence-count')}
               </>
             )}
             <p className="account-note">
@@ -1197,6 +1226,7 @@ export function RecurrenceManager(): ReactNode {
                         type="date"
                         value={changeDates[rule.id] ?? defaultFrom}
                       />
+                      {fieldError(dateId)}
                     </>
                   )}
                   {feedback(`rule:${rule.id}`)}
@@ -1292,6 +1322,7 @@ export function RecurrenceManager(): ReactNode {
                       aria-label={`Editar ${terms.description}`}
                       className="account-form"
                       noValidate
+                      onChange={clearFieldError}
                       onSubmit={(event) => void saveEdit(event, rule, edit)}
                     >
                       <p>
@@ -1322,6 +1353,7 @@ export function RecurrenceManager(): ReactNode {
                         type="date"
                         value={edit.effectiveFrom}
                       />
+                      {fieldError(`${editPrefix}-from`)}
                       <p
                         className="account-note"
                         id={`${editPrefix}-from-hint`}
@@ -1342,6 +1374,7 @@ export function RecurrenceManager(): ReactNode {
                         }}
                         value={edit.description}
                       />
+                      {fieldError(`${editPrefix}-description`)}
                       <label htmlFor={`${editPrefix}-amount`}>Valor</label>
                       <input
                         {...fieldState(`${editPrefix}-amount`)}
@@ -1353,6 +1386,7 @@ export function RecurrenceManager(): ReactNode {
                         }}
                         value={edit.amount}
                       />
+                      {fieldError(`${editPrefix}-amount`)}
                       <label htmlFor={`${editPrefix}-currency`}>Moeda</label>
                       <select
                         {...fieldState(
@@ -1378,6 +1412,7 @@ export function RecurrenceManager(): ReactNode {
                           </option>
                         ))}
                       </select>
+                      {fieldError(`${editPrefix}-currency`)}
                       {rule.current.accountId !== null && (
                         <p
                           className="account-note"
@@ -1431,6 +1466,7 @@ export function RecurrenceManager(): ReactNode {
                             type="date"
                             value={edit.endOn}
                           />
+                          {fieldError(`${editPrefix}-end-on`)}
                         </>
                       )}
                       {edit.endMode === 'count' && (
@@ -1449,6 +1485,7 @@ export function RecurrenceManager(): ReactNode {
                             }}
                             value={edit.occurrenceCount}
                           />
+                          {fieldError(`${editPrefix}-count`)}
                         </>
                       )}
                       <label htmlFor={`${editPrefix}-counterparty`}>

@@ -180,8 +180,14 @@ export function scheduledChanges(
   today: string,
 ): string[] {
   let previous = versionInEffect(rule, today);
+  const effectiveNumber = previous.number;
+  // Before the start date the first version is the one shown as current:
+  // it is the start of the series, not a scheduled change.
   const future = [...rule.versions]
-    .filter((version) => version.effectiveFrom > today)
+    .filter(
+      (version) =>
+        version.effectiveFrom > today && version.number !== effectiveNumber,
+    )
     .sort((a, b) =>
       a.effectiveFrom === b.effectiveFrom
         ? a.number - b.number
@@ -221,7 +227,7 @@ export function scheduledChanges(
             : `contraparte ${version.counterpartyName}`,
         );
       lines.push(
-        `A partir de ${date}: ${parts.length > 0 ? parts.join(' · ') : 'termos atualizados'}`,
+        `A partir de ${date}: ${parts.length > 0 ? parts.join(' · ') : 'outros dados da regra alterados'}`,
       );
     }
     previous = version;
