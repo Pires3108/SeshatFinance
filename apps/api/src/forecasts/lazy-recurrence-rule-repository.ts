@@ -1,16 +1,23 @@
 import type {
   IdempotencyRequest,
+  RecurrenceProjectionReader,
   RecurrenceRuleRepository,
   RecurrenceRuleWrite,
 } from '@seshat/application';
-import type { RecurrenceRule } from '@seshat/domain';
+import type {
+  ForecastWindow,
+  RecurrenceRule,
+  RecurrenceRuleLifecycle,
+} from '@seshat/domain';
 import { PrismaRecurrenceRuleRepository } from '@seshat/database';
 import { Injectable } from '@nestjs/common';
 
 import { LazyPrismaClient } from '../platform/lazy-prisma-client.js';
 
 @Injectable()
-export class LazyRecurrenceRuleRepository implements RecurrenceRuleRepository {
+export class LazyRecurrenceRuleRepository
+  implements RecurrenceRuleRepository, RecurrenceProjectionReader
+{
   private repository: PrismaRecurrenceRuleRepository | undefined;
 
   public constructor(private readonly prisma: LazyPrismaClient) {}
@@ -28,8 +35,18 @@ export class LazyRecurrenceRuleRepository implements RecurrenceRuleRepository {
     return this.getRepository().findByIdForOwner(id, ownerId);
   }
 
-  public listForOwner(ownerId: string): Promise<readonly RecurrenceRule[]> {
-    return this.getRepository().listForOwner(ownerId);
+  public listForOwner(
+    ownerId: string,
+    lifecycle?: RecurrenceRuleLifecycle,
+  ): Promise<readonly RecurrenceRule[]> {
+    return this.getRepository().listForOwner(ownerId, lifecycle);
+  }
+
+  public listForProjection(
+    ownerId: string,
+    window: ForecastWindow,
+  ): Promise<readonly RecurrenceRule[]> {
+    return this.getRepository().listForProjection(ownerId, window);
   }
 
   public insertAtomically(

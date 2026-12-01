@@ -1211,6 +1211,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/recurrences/preview": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Preview the next dates of an unsaved rule within the 12-month horizon; writes nothing */
+        readonly post: operations["RecurrenceRuleController_preview"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/recurrences/{ruleId}": {
         readonly parameters: {
             readonly query?: never;
@@ -1274,6 +1291,23 @@ export type paths = {
         readonly put?: never;
         /** End (keeps today, stops later occurrences), move to trash or restore */
         readonly post: operations["RecurrenceRuleController_lifecycle"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/forecast/occurrences": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Projected occurrences in [from, to) within 12 months; computed on read, never in any balance */
+        readonly get: operations["ForecastOccurrenceController_list"];
+        readonly put?: never;
+        readonly post?: never;
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -9336,6 +9370,107 @@ export interface operations {
             };
         };
     };
+    readonly RecurrenceRuleController_preview: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** Format: uuid */
+                    readonly accountId?: string | null;
+                    /** @description Positive decimal string in the currency (never a number). */
+                    readonly amount: string;
+                    /** Format: uuid */
+                    readonly categoryId?: string | null;
+                    /** Format: uuid */
+                    readonly costCenterId?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Owned active counterparty; exclusive with counterpartyName.
+                     */
+                    readonly counterpartyId?: string | null;
+                    readonly counterpartyName?: string | null;
+                    readonly currencyCode: string;
+                    readonly currencyMinorUnitScale: number;
+                    /**
+                     * @description Only for the custom frequency.
+                     * @enum {string|null}
+                     */
+                    readonly customUnit?: "day" | "week" | "month" | "year" | null;
+                    readonly description: string;
+                    /**
+                     * Format: date
+                     * @description Inclusive end date; not together with occurrenceCount.
+                     */
+                    readonly endOn?: string | null;
+                    /** @enum {string} */
+                    readonly frequency: "daily" | "weekly" | "biweekly" | "monthly" | "yearly" | "custom";
+                    /** @description N of "every N units"; 1 unless the frequency is custom. */
+                    readonly intervalCount?: number;
+                    /** @enum {string} */
+                    readonly kind: "income" | "expense";
+                    readonly mandatory: boolean;
+                    /**
+                     * @description Monthly/yearly day missing in a month: last valid day (default) or skip.
+                     * @enum {string}
+                     */
+                    readonly missingDayPolicy?: "last-valid-day" | "skip";
+                    /** @description Inclusive count over the series, paused and skipped dates included. */
+                    readonly occurrenceCount?: number | null;
+                    /** Format: uuid */
+                    readonly subcategoryId?: string | null;
+                    /**
+                     * Format: date
+                     * @description Anchor and first occurrence; fixed after creation.
+                     */
+                    readonly startOn: string;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /**
+                         * Format: date
+                         * @description Exclusive end of the horizon (today + 12 months).
+                         */
+                        readonly horizonEnd: string;
+                        /** @description Up to 12 next projected dates from today. */
+                        readonly occurrences: readonly string[];
+                    };
+                };
+            };
+            /** @description Malformed request */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Impossible combination */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     readonly RecurrenceRuleController_get: {
         readonly parameters: {
             readonly query?: never;
@@ -10273,6 +10408,107 @@ export interface operations {
             };
             /** @description If-Match missing */
             readonly 428: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastOccurrenceController_list: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Exclusive civil date; defaults to the horizon end. After it: 422. */
+                readonly to?: string;
+                /** @description Inclusive civil date; defaults to today in the holder zone. */
+                readonly from?: string;
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /**
+                         * Format: date
+                         * @description Inclusive civil date.
+                         */
+                        readonly from: string;
+                        /**
+                         * Format: date
+                         * @description Exclusive end of the 12-month horizon (today + 12 months).
+                         */
+                        readonly horizonEnd: string;
+                        readonly occurrences: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /** Format: uuid */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            readonly description: string;
+                            /** @description Stable opaque occurrence id (rule + version + civil date); URL-safe. */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /** Format: uuid */
+                            readonly ruleId: string;
+                            readonly ruleVersion: number;
+                            /** Format: date */
+                            readonly scheduledOn: string;
+                            /** @enum {string} */
+                            readonly source: "recurrence";
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            readonly timeZone: string;
+                        }[];
+                        /**
+                         * Format: date
+                         * @description Exclusive civil date.
+                         */
+                        readonly to: string;
+                        /** @description Projected income and expense per currency; currencies are never summed together. */
+                        readonly totals: readonly {
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** @description Decimal string. */
+                            readonly expense: string;
+                            /** @description Decimal string. */
+                            readonly income: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Malformed date or unknown parameter */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description UNPROCESSABLE_REQUEST: impossible date, from before today, from not before to, or to after the horizon end. FORECAST_WINDOW_TOO_LARGE: more than 5000 occurrences; narrow the window. FORECAST_TOO_MANY_RULES: too many rules overlap the window. */
+            readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

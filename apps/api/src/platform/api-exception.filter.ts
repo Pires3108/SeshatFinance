@@ -11,6 +11,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { CorrelationContext } from './correlation-context.js';
 import { PrivacySafeLogger } from './privacy-safe-logger.js';
 import { PasswordRejectedException } from './password-rejected.exception.js';
+import { PublicErrorException } from './public-error.exception.js';
 
 type ErrorEnvelope = Readonly<{
   error: Readonly<{
@@ -43,11 +44,15 @@ export class ApiExceptionFilter implements ExceptionFilter {
         code:
           exception instanceof PasswordRejectedException
             ? 'PASSWORD_REJECTED'
-            : publicErrorCode(status),
+            : exception instanceof PublicErrorException
+              ? exception.publicCode
+              : publicErrorCode(status),
         message:
           exception instanceof PasswordRejectedException
             ? 'A senha não atende à política de segurança.'
-            : publicErrorMessage(status),
+            : exception instanceof PublicErrorException
+              ? exception.publicMessage
+              : publicErrorMessage(status),
         correlationId,
       },
     };
