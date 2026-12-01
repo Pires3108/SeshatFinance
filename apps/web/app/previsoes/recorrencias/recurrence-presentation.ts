@@ -12,10 +12,31 @@ export type MissingDayPolicy = NonNullable<
   CreateRecurrenceBody['missingDayPolicy']
 >;
 export type EndMode = 'none' | 'date' | 'count';
+export type RecurrencePreview =
+  paths['/api/v1/recurrences/preview']['post']['responses'][200]['content']['application/json'];
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/u;
+const PREVIEW_LIMIT = 12;
+
+/** Validates the preview the API computed (at most 12 civil dates). */
+export function isRecurrencePreview(
+  value: unknown,
+): value is RecurrencePreview {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.horizonEnd === 'string' &&
+    DATE.test(record.horizonEnd) &&
+    Array.isArray(record.occurrences) &&
+    record.occurrences.length <= PREVIEW_LIMIT &&
+    record.occurrences.every(
+      (item) => typeof item === 'string' && DATE.test(item),
+    )
+  );
+}
 
 export const MAX_INTERVAL = 999;
 export const MAX_OCCURRENCES = 9999;
-const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
 export const frequencyLabels: Readonly<Record<Frequency, string>> = {
   biweekly: 'Quinzenal (a cada 14 dias)',
@@ -44,16 +65,6 @@ export const missingDayLabels: Readonly<Record<MissingDayPolicy, string>> = {
   'last-valid-day': 'Usar o último dia válido do mês',
   skip: 'Pular a data',
 };
-
-export type ScheduleTerms = Readonly<{
-  startOn: string;
-  frequency: Frequency;
-  intervalCount: number;
-  customUnit: CustomUnit | null;
-  endOn: string | null;
-  occurrenceCount: number | null;
-  missingDayPolicy: MissingDayPolicy;
-}>;
 
 export function formatCivilDate(value: string): string {
   const [year = '', month = '', day = ''] = value.split('-');
@@ -116,97 +127,8 @@ function parseCivil(value: string): Civil {
   return { day, month, year };
 }
 
-function civilToString(value: Civil): string {
-  return `${String(value.year).padStart(4, '0')}-${String(value.month).padStart(2, '0')}-${String(value.day).padStart(2, '0')}`;
-}
-
 function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
-}
-
-function addDays(start: Civil, days: number): string {
-  const date = new Date(Date.UTC(start.year, start.month - 1, start.day));
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-/** start + months, on the start day or per the missing-day policy. */
-function addMonths(
-  start: Civil,
-  months: number,
-  policy: MissingDayPolicy,
-): string | null {
-  const index = start.month - 1 + months;
-  const year = start.year + Math.floor(index / 12);
-  const month = (((index % 12) + 12) % 12) + 1;
-  const last = daysInMonth(year, month);
-  if (start.day <= last) return civilToString({ day: start.day, month, year });
-  return policy === 'skip' ? null : civilToString({ day: last, month, year });
-}
-
-/**
- * The n-th date of the series, always anchored on the start date (never on
- * the previous occurrence). Null when the missing-day policy omits it.
- */
-export function seriesDate(terms: ScheduleTerms, n: number): string | null {
-  const start = parseCivil(terms.startOn);
-  const every = terms.intervalCount;
-  switch (terms.frequency) {
-    case 'daily':
-      return addDays(start, n);
-    case 'weekly':
-      return addDays(start, 7 * n);
-    case 'biweekly':
-      return addDays(start, 14 * n);
-    case 'monthly':
-      return addMonths(start, n, terms.missingDayPolicy);
-    case 'yearly':
-      return addMonths(start, 12 * n, terms.missingDayPolicy);
-    case 'custom':
-      switch (terms.customUnit) {
-        case 'day':
-          return addDays(start, every * n);
-        case 'week':
-          return addDays(start, 7 * every * n);
-        case 'month':
-          return addMonths(start, every * n, terms.missingDayPolicy);
-        case 'year':
-          return addMonths(start, 12 * every * n, terms.missingDayPolicy);
-        case null:
-          return null;
-      }
-  }
-}
-
-/** Exclusive end of the 12-month horizon, with the last-valid-day rule. */
-export function horizonEnd(today: string): string {
-  return addMonths(parseCivil(today), 12, 'last-valid-day') ?? today;
-}
-
-/**
- * Preview of the next dates from `today` within 12 months, mirroring the
- * API rules: inclusive limits, the count spans the whole series (skipped
- * dates included). The saved rule shows the dates the API computes.
- */
-export function previewOccurrences(
-  terms: ScheduleTerms,
-  today: string,
-  limit = 3,
-): readonly string[] {
-  const end = horizonEnd(today);
-  const result: string[] = [];
-  const maxSteps = terms.occurrenceCount ?? 50_000;
-  for (let n = 0; n < maxSteps && result.length < limit; n += 1) {
-    const date = seriesDate(terms, n);
-    if (date === null) {
-      if (terms.frequency === 'custom' && terms.customUnit === null) break;
-      continue;
-    }
-    if (terms.endOn !== null && date > terms.endOn) break;
-    if (date >= end) break;
-    if (date >= today) result.push(date);
-  }
-  return result;
 }
 
 export function localToday(now: Date = new Date()): string {

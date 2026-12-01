@@ -8,96 +8,30 @@ import {
   endText,
   formatAmount,
   frequencyText,
-  horizonEnd,
-  previewOccurrences,
+  isRecurrencePreview,
   ruleStatus,
   type FormInput,
   type RecurrenceView,
-  type ScheduleTerms,
 } from './recurrence-presentation';
 
-const monthly31: ScheduleTerms = {
-  customUnit: null,
-  endOn: null,
-  frequency: 'monthly',
-  intervalCount: 1,
-  missingDayPolicy: 'last-valid-day',
-  occurrenceCount: 3,
-  startOn: '2027-01-31',
-};
-
-describe('previewOccurrences', () => {
-  it('anchors on the start day and uses the last valid day in February', () => {
-    expect(previewOccurrences(monthly31, '2026-11-30')).toEqual([
-      '2027-01-31',
-      '2027-02-28',
-      '2027-03-31',
-    ]);
-  });
-
-  it('omits the missing day when the policy is skip, still counting it', () => {
+describe('isRecurrencePreview', () => {
+  it('accepts the API preview and refuses malformed or oversized lists', () => {
     expect(
-      previewOccurrences(
-        { ...monthly31, missingDayPolicy: 'skip' },
-        '2026-11-30',
-      ),
-    ).toEqual(['2027-01-31', '2027-03-31']);
-  });
-
-  it('uses 29 February in a leap year and keeps only dates from today', () => {
+      isRecurrencePreview({
+        horizonEnd: '2027-12-01',
+        occurrences: ['2027-01-31', '2027-02-28'],
+      }),
+    ).toBe(true);
     expect(
-      previewOccurrences(
-        { ...monthly31, occurrenceCount: null, startOn: '2028-01-31' },
-        '2028-02-10',
-      ),
-    ).toEqual(['2028-02-29', '2028-03-31', '2028-04-30']);
-  });
-
-  it('treats the end date as inclusive and stops at the 12-month horizon', () => {
+      isRecurrencePreview({ horizonEnd: '2027-12-01', occurrences: [1] }),
+    ).toBe(false);
     expect(
-      previewOccurrences(
-        {
-          ...monthly31,
-          endOn: '2027-02-28',
-          occurrenceCount: null,
-        },
-        '2026-11-30',
-      ),
-    ).toEqual(['2027-01-31', '2027-02-28']);
-    expect(
-      previewOccurrences(
-        { ...monthly31, frequency: 'yearly', occurrenceCount: null },
-        '2026-11-30',
-      ),
-    ).toEqual(['2027-01-31']);
-    expect(horizonEnd('2028-02-29')).toBe('2029-02-28');
-  });
-
-  it('computes biweekly and custom steps from the start date', () => {
-    expect(
-      previewOccurrences(
-        {
-          ...monthly31,
-          frequency: 'biweekly',
-          occurrenceCount: null,
-          startOn: '2026-12-01',
-        },
-        '2026-11-30',
-      ),
-    ).toEqual(['2026-12-01', '2026-12-15', '2026-12-29']);
-    expect(
-      previewOccurrences(
-        {
-          ...monthly31,
-          customUnit: 'week',
-          frequency: 'custom',
-          intervalCount: 3,
-          occurrenceCount: null,
-          startOn: '2026-12-01',
-        },
-        '2026-11-30',
-      ),
-    ).toEqual(['2026-12-01', '2026-12-22', '2027-01-12']);
+      isRecurrencePreview({
+        horizonEnd: '2027-12-01',
+        occurrences: Array.from({ length: 13 }, () => '2027-01-01'),
+      }),
+    ).toBe(false);
+    expect(isRecurrencePreview(null)).toBe(false);
   });
 });
 

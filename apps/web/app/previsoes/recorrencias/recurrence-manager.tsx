@@ -26,10 +26,10 @@ import {
   frequencyLabels,
   frequencyText,
   isRecurrenceList,
+  isRecurrencePreview,
   kindLabels,
   localToday,
   missingDayLabels,
-  previewOccurrences,
   ruleStatus,
   usesMonths,
   type CreateRecurrenceBody,
@@ -53,6 +53,16 @@ type LifecycleAction = 'end' | 'trash' | 'restore';
 type ScheduleAction = 'pause' | 'resume';
 type View = 'current' | 'trashed';
 type Editing = Readonly<{ ruleId: string; input: EditInput }>;
+type PreviewState =
+  | Readonly<{ status: 'loading' }>
+  | Readonly<{ status: 'ready'; dates: readonly string[] }>
+  | Readonly<{ status: 'error'; text: string }>;
+
+const previewErrors: Readonly<Record<number, string>> = {
+  400: 'Não foi possível calcular a prévia: confira os dados informados.',
+  401: 'Seu acesso expirou. Entre novamente para ver a prévia.',
+  422: 'Não foi possível calcular a prévia: a combinação é impossível (por exemplo, data final antes do início) ou a conta, a categoria ou o centro de custo não está disponível.',
+};
 
 const currencies = ['BRL', 'USD', 'EUR'] as const;
 const STALE = 'A regra mudou; recarregue a página e tente novamente.';
@@ -142,6 +152,7 @@ export function RecurrenceManager(): ReactNode {
   const [costCenters, setCostCenters] = useState<readonly Option[]>([]);
   const [creating, setCreating] = useState(false);
   const [review, setReview] = useState<CreateRecurrenceBody | null>(null);
+  const [preview, setPreview] = useState<PreviewState>({ status: 'loading' });
   const [kind, setKind] = useState<'expense' | 'income'>('expense');
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
@@ -225,6 +236,44 @@ export function RecurrenceManager(): ReactNode {
   useEffect(() => {
     if (creating) void loadOptions();
   }, [creating, loadOptions]);
+
+  // The API computes the dates once per review step (never on keystrokes).
+  useEffect(() => {
+    if (review === null) return undefined;
+    const controller = new AbortController();
+    setPreview({ status: 'loading' });
+    void (async (): Promise<void> => {
+      try {
+        const response = await fetch('/api/recurrences/preview', {
+          body: JSON.stringify(review),
+          headers: { 'Content-Type': 'application/json' },
+          method: 'POST',
+          signal: controller.signal,
+        });
+        const data: unknown = response.ok ? await response.json() : null;
+        if (controller.signal.aborted) return;
+        if (!response.ok || !isRecurrencePreview(data)) {
+          setPreview({
+            status: 'error',
+            text:
+              previewErrors[response.status] ??
+              'Prévia indisponível no momento. Você ainda pode confirmar a recorrência.',
+          });
+          return;
+        }
+        setPreview({ dates: data.occurrences, status: 'ready' });
+      } catch {
+        if (!controller.signal.aborted)
+          setPreview({
+            status: 'error',
+            text: 'Prévia indisponível no momento. Você ainda pode confirmar a recorrência.',
+          });
+      }
+    })();
+    return () => {
+      controller.abort();
+    };
+  }, [review]);
 
   const parents = categories.filter((item) => item.parentCategoryId === null);
   const children = categories.filter(
@@ -435,22 +484,6 @@ export function RecurrenceManager(): ReactNode {
     }
   }
 
-  const reviewDates =
-    review === null
-      ? []
-      : previewOccurrences(
-          {
-            customUnit: review.customUnit ?? null,
-            endOn: review.endOn ?? null,
-            frequency: review.frequency,
-            intervalCount: review.intervalCount ?? 1,
-            missingDayPolicy: review.missingDayPolicy ?? 'last-valid-day',
-            occurrenceCount: review.occurrenceCount ?? null,
-            startOn: review.startOn,
-          },
-          today,
-        );
-
   return (
     <div className="site-shell">
       <a className="skip-link" href="#main-content">
@@ -462,11 +495,14 @@ export function RecurrenceManager(): ReactNode {
         </Link>
         <Link href="/contas">Contas</Link>
         <Link href="/investimentos">Investimentos</Link>
+        <Link href="/previsoes">Previsões</Link>
         <Link href="/preferencias">Preferências</Link>
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <nav aria-label="Trilha de navegação">
-          <span className="section-label">Previsões › Recorrências</span>
+          <span className="section-label">
+            <Link href="/previsoes">Previsões</Link> › Recorrências
+          </span>
         </nav>
         <div className="accounts-heading">
           <div>
@@ -866,16 +902,30 @@ export function RecurrenceManager(): ReactNode {
               )}
               <dt>Próxima ocorrência</dt>
               <dd>
-                {reviewDates[0] === undefined
-                  ? 'Nenhuma nos próximos 12 meses'
-                  : formatCivilDate(reviewDates[0])}
+                {preview.status === 'ready'
+                  ? preview.dates[0] === undefined
+                    ? 'Nenhuma nos próximos 12 meses'
+                    : formatCivilDate(preview.dates[0])
+                  : preview.status === 'loading'
+                    ? 'Calculando…'
+                    : 'Indisponível'}
               </dd>
             </dl>
             <h3>Próximas ocorrências previstas</h3>
-            <OccurrenceList
-              dates={reviewDates}
-              label="Próximas ocorrências previstas"
-            />
+            {preview.status === 'loading' && (
+              <p role="status">Calculando as próximas ocorrências…</p>
+            )}
+            {preview.status === 'error' && (
+              <p className="form-message error" role="alert">
+                {preview.text}
+              </p>
+            )}
+            {preview.status === 'ready' && (
+              <OccurrenceList
+                dates={preview.dates}
+                label="Próximas ocorrências previstas"
+              />
+            )}
             <p className="account-note">
               Os limites são inclusivos: a data de início é a primeira
               ocorrência e a quantidade conta todas as datas da série. Depois de
