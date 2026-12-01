@@ -1,0 +1,134 @@
+import {
+  assertWithinHorizon,
+  CivilDate,
+  forecastTotals,
+  ForecastWindowTooLargeError,
+  MAX_PROJECTED_OCCURRENCES,
+  orderProjectedOccurrences,
+  projectOccurrences,
+  type ForecastTotal,
+  type ForecastWindow,
+  type ProjectedOccurrence,
+  type RecurrenceRule,
+} from '@seshat/domain';
+
+import type { ForecastCalendar } from './forecast-calendar.js';
+
+/** Most rules one projection reads; more answers an explicit error. */
+export const MAX_PROJECTION_RULES = 2000;
+
+/** The holder has more rules in the window than one projection reads. */
+export class ForecastSourceLimitError extends Error {
+  public constructor(public readonly limit: number) {
+    super(`More than ${String(limit)} rules overlap the window.`);
+    this.name = 'ForecastSourceLimitError';
+  }
+}
+
+/**
+ * Owner-scoped read of the rules that can project into a window: active,
+ * or ended on or after `window.from`, and started before
+ * `window.toExclusive`. Never truncates: more than MAX_PROJECTION_RULES
+ * throws ForecastSourceLimitError.
+ */
+export interface RecurrenceProjectionReader {
+  listForProjection(
+    ownerId: string,
+    window: ForecastWindow,
+  ): Promise<readonly RecurrenceRule[]>;
+}
+
+/**
+ * A source of projected occurrences for one holder (ADR-045). Sprint 10 has
+ * recurrences; US-061 adds future events. Sources only read: nothing is
+ * materialized and no balance changes (INV-020).
+ */
+export interface ForecastSource {
+  /** Throws ForecastWindowTooLargeError beyond `limit` occurrences. */
+  occurrencesFor(
+    ownerId: string,
+    window: ForecastWindow,
+    limit: number,
+  ): Promise<readonly ProjectedOccurrence[]>;
+}
+
+/** Active and ended rules (ended up to their end date); trashed are excluded. */
+export class RecurrenceForecastSource implements ForecastSource {
+  public constructor(private readonly rules: RecurrenceProjectionReader) {}
+
+  public async occurrencesFor(
+    ownerId: string,
+    window: ForecastWindow,
+    limit: number,
+  ): Promise<readonly ProjectedOccurrence[]> {
+    const rules = await this.rules.listForProjection(ownerId, window);
+    if (rules.length > MAX_PROJECTION_RULES) {
+      throw new ForecastSourceLimitError(MAX_PROJECTION_RULES);
+    }
+    return projectOccurrences(
+      { recurrences: rules.filter((rule) => rule.isOwnedBy(ownerId)) },
+      window,
+      new Set<string>(),
+      limit,
+    );
+  }
+}
+
+export type ListForecastOccurrencesQuery = Readonly<{
+  actorId: string;
+  /** Inclusive civil date; defaults to today in the holder zone. */
+  from?: string | undefined;
+  /** Exclusive civil date; defaults to the horizon end. */
+  to?: string | undefined;
+}>;
+
+export type ForecastOccurrencesView = Readonly<{
+  window: ForecastWindow;
+  horizon: ForecastWindow;
+  occurrences: readonly ProjectedOccurrence[];
+  totals: readonly ForecastTotal[];
+}>;
+
+/**
+ * Lists the holder's projected occurrences in `[from, to)` within the
+ * 12-month horizon (US-060). Computed on every read, deterministic, and
+ * never written anywhere. A window with more than MAX_PROJECTED_OCCURRENCES
+ * throws ForecastWindowTooLargeError instead of a truncated list.
+ */
+export class ListForecastOccurrencesUseCase {
+  public constructor(
+    private readonly sources: readonly ForecastSource[],
+    private readonly calendar: Pick<ForecastCalendar, 'horizon'>,
+  ) {}
+
+  public async execute(
+    query: ListForecastOccurrencesQuery,
+  ): Promise<ForecastOccurrencesView> {
+    const horizon = await this.calendar.horizon(query.actorId);
+    const window: ForecastWindow = {
+      from:
+        query.from === undefined ? horizon.from : CivilDate.parse(query.from),
+      toExclusive:
+        query.to === undefined
+          ? horizon.toExclusive
+          : CivilDate.parse(query.to),
+    };
+    assertWithinHorizon(window, horizon);
+    const projected = await Promise.all(
+      this.sources.map((source) =>
+        source.occurrencesFor(query.actorId, window, MAX_PROJECTED_OCCURRENCES),
+      ),
+    );
+    const merged = projected.flat();
+    if (merged.length > MAX_PROJECTED_OCCURRENCES) {
+      throw new ForecastWindowTooLargeError(MAX_PROJECTED_OCCURRENCES);
+    }
+    const occurrences = orderProjectedOccurrences(merged);
+    return {
+      horizon,
+      occurrences,
+      totals: forecastTotals(occurrences),
+      window,
+    };
+  }
+}
