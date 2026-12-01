@@ -19,6 +19,7 @@ import {
   monthLabel,
   monthWindow,
   nextMonthStart,
+  occurrenceDateText,
   sourceText,
   windowMonths,
   type ForecastView,
@@ -162,6 +163,7 @@ export function ForecastOverview(): ReactNode {
         <Link href="/contas">Contas</Link>
         <Link href="/investimentos">Investimentos</Link>
         <Link href="/previsoes/recorrencias">Recorrências</Link>
+        <Link href="/previsoes/eventos">Eventos futuros</Link>
         <Link href="/preferencias">Preferências</Link>
       </header>
       <main
@@ -176,12 +178,16 @@ export function ForecastOverview(): ReactNode {
           <div>
             <h1>Previsões</h1>
             <p>
-              Ocorrências previstas a partir das suas recorrências, de hoje até
-              12 meses à frente. A Seshat apenas registra: nada aqui paga,
-              recebe ou entra no saldo das contas.
+              Ocorrências previstas a partir das suas recorrências e dos seus
+              eventos futuros com data, de hoje até 12 meses à frente. A Seshat
+              apenas registra: nada aqui paga, recebe ou entra no saldo das
+              contas.
             </p>
           </div>
-          <Link href="/previsoes/recorrencias">Gerenciar recorrências</Link>
+          <div className="account-actions">
+            <Link href="/previsoes/recorrencias">Gerenciar recorrências</Link>
+            <Link href="/previsoes/eventos">Gerenciar eventos futuros</Link>
+          </div>
         </div>
         <p className="form-message warning" role="note">
           {ESTIMATE}
@@ -306,7 +312,7 @@ function OccurrenceTable({
         <tbody>
           {group.occurrences.map((item) => (
             <tr key={item.id}>
-              <td data-label="Data">{formatCivilDate(item.scheduledOn)}</td>
+              <td data-label="Data">{occurrenceDateText(item)}</td>
               <td data-label="Origem">
                 {sourceText(item)}
                 {item.counterpartyName === null
@@ -340,7 +346,8 @@ function ForecastBody({
     return (
       <p>
         Nenhuma ocorrência prevista neste período.{' '}
-        <Link href="/previsoes/recorrencias">Cadastrar uma recorrência</Link>
+        <Link href="/previsoes/recorrencias">Cadastrar uma recorrência</Link> ou{' '}
+        <Link href="/previsoes/eventos">um evento futuro</Link>
       </p>
     );
   const totals = formatTotals(view.totals);

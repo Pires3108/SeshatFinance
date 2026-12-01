@@ -1,8 +1,10 @@
 import { CivilDate } from '../calendar/civil-date.js';
 import type { Currency } from '../money/currency.js';
 import { Money } from '../money/money.js';
+import type { ForecastEvent } from './forecast-event.js';
 import type { ForecastWindow } from './forecast-horizon.js';
 import {
+  encodeEventOccurrenceId,
   encodeRecurrenceOccurrenceId,
   type OccurrenceIdParts,
 } from './occurrence-id.js';
@@ -28,8 +30,9 @@ export class ForecastWindowTooLargeError extends Error {
   }
 }
 
-/** Where a projected occurrence comes from; US-061 adds `event`. */
-export type ProjectionSourceKind = 'recurrence';
+/** Where a projected occurrence comes from. */
+export const projectionSourceKinds = ['recurrence', 'event'] as const;
+export type ProjectionSourceKind = (typeof projectionSourceKinds)[number];
 
 /**
  * An expected event computed on read (ADR-045). It is a hypothesis: it never
@@ -37,12 +40,17 @@ export type ProjectionSourceKind = 'recurrence';
  * worth (INV-020), and Seshat Finance never executes it.
  */
 export type ProjectedOccurrence = Readonly<{
-  /** Stable opaque id: rule + version + civil date. */
+  /** Stable opaque id: rule + version + civil date, or the event. */
   id: string;
   source: ProjectionSourceKind;
-  ruleId: string;
-  ruleVersion: number;
+  /** Recurrence source only; null for an event. */
+  ruleId: string | null;
+  ruleVersion: number | null;
+  /** Event source only; null for a recurrence. */
+  eventId: string | null;
   scheduledOn: CivilDate;
+  /** Exact due instant of an event that has one; null otherwise. */
+  dueAt: Date | null;
   timeZone: string;
   kind: RecurrenceKind;
   amount: Money;
@@ -56,9 +64,10 @@ export type ProjectedOccurrence = Readonly<{
   counterpartyName: string | null;
 }>;
 
-/** Every source of the projection. Sprint 10: recurrences, then events. */
+/** Every source of the projection. Sprint 10: recurrences and events. */
 export type ProjectionSources = Readonly<{
   recurrences: readonly RecurrenceRule[];
+  events?: readonly ForecastEvent[] | undefined;
 }>;
 
 /** Ids of occurrences already resolved (US-062); they are not projected. */
@@ -91,6 +100,11 @@ export function projectOccurrences(
     }
     if (collected.length > limit) throw new ForecastWindowTooLargeError(limit);
   }
+  for (const event of sources.events ?? []) {
+    const item = projectEvent(event, window);
+    if (item !== null && !resolutions.has(item.id)) collected.push(item);
+    if (collected.length > limit) throw new ForecastWindowTooLargeError(limit);
+  }
   return orderProjectedOccurrences(collected);
 }
 
@@ -119,6 +133,42 @@ export function resolveOccurrence(
   }
   const version = rule.versions[occurrence.ruleVersion - 1];
   return version === undefined ? null : fromVersion(rule, version, date);
+}
+
+/**
+ * The projected occurrence of an active, dated future event, or null when
+ * its due date is outside the window (an undated event is never in the
+ * dated projection; it is listed with the events).
+ */
+export function projectEvent(
+  event: ForecastEvent,
+  window: ForecastWindow,
+): ProjectedOccurrence | null {
+  const due = event.due;
+  if (
+    event.lifecycle !== 'active' ||
+    due === null ||
+    due.on.compare(window.from) < 0 ||
+    due.on.compare(window.toExclusive) >= 0
+  ) {
+    return null;
+  }
+  return fromEvent(event, due.on, due.at);
+}
+
+/**
+ * Event counterpart of resolveOccurrence for US-062: the occurrence of an
+ * active, dated event that the decoded id names, else null (other event,
+ * archived, trashed or undated).
+ */
+export function resolveEventOccurrence(
+  event: ForecastEvent,
+  parts: OccurrenceIdParts,
+): ProjectedOccurrence | null {
+  if (parts.source !== 'event' || parts.eventId !== event.id) return null;
+  const due = event.due;
+  if (event.lifecycle !== 'active' || due === null) return null;
+  return fromEvent(event, due.on, due.at);
 }
 
 /**
@@ -196,6 +246,8 @@ function fromVersion(
     counterpartyId: version.counterpartyId,
     counterpartyName: version.counterpartyName,
     description: version.description,
+    dueAt: null,
+    eventId: null,
     id: encodeRecurrenceOccurrenceId(rule.id, version.number, scheduledOn),
     kind: version.kind,
     mandatory: version.mandatory,
@@ -205,5 +257,33 @@ function fromVersion(
     source: 'recurrence',
     subcategoryId: version.subcategoryId,
     timeZone: rule.timeZone,
+  };
+}
+
+function fromEvent(
+  event: ForecastEvent,
+  scheduledOn: CivilDate,
+  dueAt: Date | null,
+): ProjectedOccurrence {
+  const terms = event.terms();
+  return {
+    accountId: terms.accountId,
+    amount: terms.amount,
+    categoryId: terms.categoryId,
+    costCenterId: terms.costCenterId,
+    counterpartyId: terms.counterpartyId,
+    counterpartyName: terms.counterpartyName,
+    description: terms.description,
+    dueAt,
+    eventId: event.id,
+    id: encodeEventOccurrenceId(event.id),
+    kind: terms.kind,
+    mandatory: terms.mandatory,
+    ruleId: null,
+    ruleVersion: null,
+    scheduledOn,
+    source: 'event',
+    subcategoryId: terms.subcategoryId,
+    timeZone: event.timeZone,
   };
 }

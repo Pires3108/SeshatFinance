@@ -16,10 +16,6 @@ import {
   type RecurrenceTerms,
 } from '@seshat/domain';
 
-import type { AccountRepository } from '../accounts/create-account.js';
-import type { CategoryRepository } from '../classifications/manage-category.js';
-import type { CostCenterRepository } from '../classifications/manage-cost-center.js';
-import type { CounterpartyRepository } from '../counterparties/manage-counterparty.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdentifierGenerator } from '../ports/identifier-generator.js';
 import {
@@ -27,6 +23,10 @@ import {
   type IdempotencyRequest,
 } from '../ports/idempotency.js';
 import type { ForecastCalendar } from './forecast-calendar.js';
+import {
+  assertForecastReferences,
+  type ForecastReferenceSources,
+} from './forecast-references.js';
 
 export const CREATE_RECURRENCE_RULE_OPERATION = 'recurrence-rule.create';
 /** How many upcoming occurrences explain a rule in the interface. */
@@ -66,12 +66,7 @@ export interface RecurrenceRuleRepository {
 }
 
 /** Accounts and classifications that a rule may reference (owner-scoped). */
-export type RecurrenceReferenceSources = Readonly<{
-  accounts: Pick<AccountRepository, 'findByIdForOwner'>;
-  categories: Pick<CategoryRepository, 'findByIdForOwner'>;
-  costCenters: Pick<CostCenterRepository, 'findByIdForOwner'>;
-  counterparties: Pick<CounterpartyRepository, 'findByIdForOwner'>;
-}>;
+export type RecurrenceReferenceSources = ForecastReferenceSources;
 
 export class RecurrenceRuleNotFoundError extends Error {
   public constructor() {
@@ -453,80 +448,19 @@ function viewOf(rule: RecurrenceRule, today: CivilDate): RecurrenceRuleView {
   };
 }
 
-/**
- * Every referenced account and classification must belong to the holder.
- * Archived ones stay acceptable only when the current version already uses
- * them; the account must be in the rule currency.
- */
-async function assertReferences(
+function assertReferences(
   sources: RecurrenceReferenceSources,
   ownerId: string,
   terms: RecurrenceTerms,
   current: RecurrenceTerms | null,
 ): Promise<void> {
-  if (terms.accountId !== null) {
-    const account = await sources.accounts.findByIdForOwner(
-      terms.accountId,
-      ownerId,
-    );
-    const kept = current?.accountId === terms.accountId;
-    if (
-      account === null ||
-      account.lifecycle === 'trashed' ||
-      (account.lifecycle === 'archived' && !kept) ||
-      !account.initialBalance.currency.equals(terms.amount.currency)
-    ) {
-      throw new InvalidRecurrenceReferenceError('account');
-    }
-  }
-  if (terms.categoryId !== null) {
-    const category = await sources.categories.findByIdForOwner(
-      terms.categoryId,
-      ownerId,
-    );
-    if (
-      category?.parentCategoryId !== null ||
-      (category.isArchived && current?.categoryId !== terms.categoryId)
-    ) {
-      throw new InvalidRecurrenceReferenceError('category');
-    }
-  }
-  if (terms.subcategoryId !== null) {
-    const subcategory = await sources.categories.findByIdForOwner(
-      terms.subcategoryId,
-      ownerId,
-    );
-    if (
-      subcategory?.parentCategoryId !== terms.categoryId ||
-      (subcategory.isArchived && current?.subcategoryId !== terms.subcategoryId)
-    ) {
-      throw new InvalidRecurrenceReferenceError('subcategory');
-    }
-  }
-  if (terms.costCenterId !== null) {
-    const costCenter = await sources.costCenters.findByIdForOwner(
-      terms.costCenterId,
-      ownerId,
-    );
-    if (
-      costCenter === null ||
-      (costCenter.isArchived && current?.costCenterId !== terms.costCenterId)
-    ) {
-      throw new InvalidRecurrenceReferenceError('cost center');
-    }
-  }
-  if (
-    terms.counterpartyId !== null &&
-    terms.counterpartyId !== current?.counterpartyId
-  ) {
-    const counterparty = await sources.counterparties.findByIdForOwner(
-      terms.counterpartyId,
-      ownerId,
-    );
-    if (counterparty?.toSnapshot().status !== 'active') {
-      throw new InvalidRecurrenceReferenceError('counterparty');
-    }
-  }
+  return assertForecastReferences(
+    sources,
+    ownerId,
+    terms,
+    current,
+    (field) => new InvalidRecurrenceReferenceError(field),
+  );
 }
 
 /** Builds domain terms from the request fields; the domain validates them. */

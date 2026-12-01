@@ -173,6 +173,8 @@ describe('Forecast occurrences HTTP contract (US-060)', () => {
       currencyCode: 'BRL',
       currencyMinorUnitScale: 2,
       description: 'Academia',
+      dueAt: null,
+      eventId: null,
       id: `r.${ruleId}.1.2026-12-05`,
       kind: 'expense',
       mandatory: true,

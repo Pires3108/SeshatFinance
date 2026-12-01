@@ -10,6 +10,7 @@ import {
 } from '@seshat/application';
 import {
   Currency,
+  InvalidRecurrenceRuleError,
   Money,
   RecurrenceRule,
   type ForecastWindow,
@@ -30,6 +31,7 @@ import {
   storeIdempotentResponse,
 } from '../idempotency/idempotency-records.js';
 import { PrismaTransactionRunner } from '../prisma/prisma-transaction-runner.js';
+import { forecastWriteGuard } from './forecast-write-errors.js';
 
 type QueryClient = PrismaClient | Prisma.TransactionClient;
 
@@ -187,31 +189,12 @@ export class PrismaRecurrenceRuleRepository
   }
 }
 
-/**
- * A reference that vanished or belongs to another holder fails the composite
- * foreign key (P2003 / 23503); it is reported as an unavailable reference.
- */
-async function referenceGuard<T>(write: Promise<T>): Promise<T> {
-  try {
-    return await write;
-  } catch (error) {
-    if (isForeignKeyViolation(error)) {
-      throw new InvalidRecurrenceReferenceError('reference');
-    }
-    throw error;
-  }
-}
-
-function isForeignKeyViolation(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const code = (error as { code?: unknown }).code;
-  const text = error instanceof Error ? error.message : '';
-  return (
-    code === 'P2003' ||
-    code === '23503' ||
-    text.includes('23503') ||
-    /foreign key constraint/iu.test(text)
-  );
+function referenceGuard<T>(write: Promise<T>): Promise<T> {
+  return forecastWriteGuard(write, {
+    reference: () => new InvalidRecurrenceReferenceError('reference'),
+    rejected: () =>
+      new InvalidRecurrenceRuleError('PostgreSQL refused the recurrence rule.'),
+  });
 }
 
 function columns(rule: RecurrenceRule): {

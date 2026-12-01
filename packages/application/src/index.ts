@@ -605,6 +605,7 @@ export {
   type CreateBudgetCommand,
 } from './budgets/manage-budget.js';
 export {
+  canonicalTimeZone,
   FORECAST_HORIZON_MONTHS,
   ForecastCalendar,
   type ForecastHorizon,
@@ -638,10 +639,12 @@ export {
   toRecurrenceTerms,
 } from './forecasts/manage-recurrence-rule.js';
 export {
+  EventForecastSource,
   ForecastSourceLimitError,
   ListForecastOccurrencesUseCase,
   MAX_PROJECTION_RULES,
   RecurrenceForecastSource,
+  type ForecastEventProjectionReader,
   type ForecastOccurrencesView,
   type ForecastSource,
   type ListForecastOccurrencesQuery,
@@ -653,3 +656,36 @@ export {
   type PreviewRecurrenceOccurrencesCommand,
   type RecurrenceOccurrencesPreview,
 } from './forecasts/preview-recurrence-occurrences.js';
+export {
+  assertForecastReferences,
+  type ForecastReferenceSources,
+  type ReferencedTerms,
+} from './forecasts/forecast-references.js';
+export {
+  ChangeForecastEventLifecycleUseCase,
+  CREATE_FORECAST_EVENT_OPERATION,
+  CreateForecastEventUseCase,
+  ForecastEventNotFoundError,
+  ForecastEventVersionConflictError,
+  forecastEventLifecycleActions,
+  forecastEventView,
+  GetForecastEventUseCase,
+  InvalidForecastEventReferenceError,
+  ListForecastEventsUseCase,
+  parseForecastEventResponse,
+  RescheduleForecastEventUseCase,
+  serializeForecastEventResponse,
+  toForecastEventTerms,
+  UpdateForecastEventUseCase,
+  type ChangeForecastEventLifecycleCommand,
+  type CreateForecastEventCommand,
+  type ForecastEventDueInput,
+  type ForecastEventLifecycleAction,
+  type ForecastEventRepository,
+  type ForecastEventTermsChanges,
+  type ForecastEventTermsInput,
+  type ForecastEventView,
+  type ForecastEventWrite,
+  type RescheduleForecastEventCommand,
+  type UpdateForecastEventCommand,
+} from './forecasts/manage-forecast-event.js';

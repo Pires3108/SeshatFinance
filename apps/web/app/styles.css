@@ -581,3 +581,11 @@ button:focus-visible {
     font-weight: 650;
   }
 }
+
+/* Eventos futuros (US-061): an overdue obligation is red and says so. */
+.recurrence-card.event-overdue {
+  border-left: 6px solid #a52d2d;
+}
+.event-status-alert {
+  color: #a52d2d;
+}

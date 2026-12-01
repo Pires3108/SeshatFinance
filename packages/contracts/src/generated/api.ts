@@ -1314,6 +1314,76 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/forecast-events": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List future events by read-time lifecycle: active = stored active and not expired (default); archived = stored archived plus optional events 48 h or more past due; trashed. Undated events included. */
+        readonly get: operations["ForecastEventController_list"];
+        readonly put?: never;
+        /** Register a future event; it never creates a transaction nor changes a balance */
+        readonly post: operations["ForecastEventController_create"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/forecast-events/{eventId}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Read one owned future event */
+        readonly get: operations["ForecastEventController_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        /** Edit the terms of an active event; the due date changes only by rescheduling */
+        readonly patch: operations["ForecastEventController_update"];
+        readonly trace?: never;
+    };
+    readonly "/api/v1/forecast-events/{eventId}/reschedule": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Move the due date to today or later within 12 months, or remove it ({"due": null}); an archived event becomes active */
+        readonly post: operations["ForecastEventController_reschedule"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/forecast-events/{eventId}/lifecycle": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Archive, restore (archived to active), move to trash or restore from the trash */
+        readonly post: operations["ForecastEventController_lifecycle"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/manual-exchange-quotes": {
         readonly parameters: {
             readonly query?: never;
@@ -10460,18 +10530,34 @@ export interface operations {
                             readonly currencyCode: string;
                             readonly currencyMinorUnitScale: number;
                             readonly description: string;
-                            /** @description Stable opaque occurrence id (rule + version + civil date); URL-safe. */
+                            /**
+                             * Format: date-time
+                             * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                             */
+                            readonly dueAt: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Future event of an event occurrence; null for recurrences.
+                             */
+                            readonly eventId: string | null;
+                            /** @description Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe. */
                             readonly id: string;
                             /** @enum {string} */
                             readonly kind: "income" | "expense";
                             readonly mandatory: boolean;
-                            /** Format: uuid */
-                            readonly ruleId: string;
-                            readonly ruleVersion: number;
-                            /** Format: date */
+                            /**
+                             * Format: uuid
+                             * @description Rule of a recurrence occurrence; null for events.
+                             */
+                            readonly ruleId: string | null;
+                            readonly ruleVersion: number | null;
+                            /**
+                             * Format: date
+                             * @description Civil date: the recurrence date or the event due date.
+                             */
                             readonly scheduledOn: string;
                             /** @enum {string} */
-                            readonly source: "recurrence";
+                            readonly source: "recurrence" | "event";
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
                             readonly timeZone: string;
@@ -10509,6 +10595,784 @@ export interface operations {
             };
             /** @description UNPROCESSABLE_REQUEST: impossible date, from before today, from not before to, or to after the horizon end. FORECAST_WINDOW_TOO_LARGE: more than 5000 occurrences; narrow the window. FORECAST_TOO_MANY_RULES: too many rules overlap the window. */
             readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastEventController_list: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Lifecycle to list; defaults to active. */
+                readonly lifecycle?: "active" | "archived" | "trashed";
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Owned active counterparty; exclusive with counterpartyName.
+                         */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        /** @description Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant. */
+                        readonly mandatory: boolean;
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        /** Format: date-time */
+                        readonly archivedAt: string | null;
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        /**
+                         * Format: date-time
+                         * @description Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description When the event falls due: dueAt, or the start of the day after dueOn in the event zone. Null when undated.
+                         */
+                        readonly dueInstant: string | null;
+                        /**
+                         * Format: date
+                         * @description Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.
+                         */
+                        readonly dueOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "archived" | "trashed";
+                        /** @description Stable opaque occurrence id (e.<id>) used by the projection. */
+                        readonly occurrenceId: string;
+                        /**
+                         * @description Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.
+                         * @enum {string}
+                         */
+                        readonly status: "upcoming" | "overdue" | "expired" | "undated";
+                        /** @description IANA zone copied from the profile at registration. */
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly trashedAt: string | null;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                    }[];
+                };
+            };
+            /** @description Unknown lifecycle */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastEventController_create: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409. */
+                readonly "Idempotency-Key": string;
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** Format: uuid */
+                    readonly accountId?: string | null;
+                    /** @description Positive decimal string in the currency (never a number). */
+                    readonly amount: string;
+                    /** Format: uuid */
+                    readonly categoryId?: string | null;
+                    /** Format: uuid */
+                    readonly costCenterId?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Owned active counterparty; exclusive with counterpartyName.
+                     */
+                    readonly counterpartyId?: string | null;
+                    readonly counterpartyName?: string | null;
+                    readonly currencyCode: string;
+                    readonly currencyMinorUnitScale: number;
+                    readonly description: string;
+                    /** @enum {string} */
+                    readonly kind: "income" | "expense";
+                    /** @description Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant. */
+                    readonly mandatory: boolean;
+                    /** Format: uuid */
+                    readonly subcategoryId?: string | null;
+                    /**
+                     * Format: date-time
+                     * @description Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.
+                     */
+                    readonly dueAt?: string | null;
+                    /**
+                     * Format: date
+                     * @description Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.
+                     */
+                    readonly dueOn?: string | null;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Owned active counterparty; exclusive with counterpartyName.
+                         */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        /** @description Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant. */
+                        readonly mandatory: boolean;
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        /** Format: date-time */
+                        readonly archivedAt: string | null;
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        /**
+                         * Format: date-time
+                         * @description Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description When the event falls due: dueAt, or the start of the day after dueOn in the event zone. Null when undated.
+                         */
+                        readonly dueInstant: string | null;
+                        /**
+                         * Format: date
+                         * @description Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.
+                         */
+                        readonly dueOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "archived" | "trashed";
+                        /** @description Stable opaque occurrence id (e.<id>) used by the projection. */
+                        readonly occurrenceId: string;
+                        /**
+                         * @description Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.
+                         * @enum {string}
+                         */
+                        readonly status: "upcoming" | "overdue" | "expired" | "undated";
+                        /** @description IANA zone copied from the profile at registration. */
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly trashedAt: string | null;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                    };
+                };
+            };
+            /** @description Malformed request or key */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Idempotency key reused */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Due date before today or beyond the horizon, instant off the due date, or reference not available */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastEventController_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly eventId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Owned active counterparty; exclusive with counterpartyName.
+                         */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        /** @description Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant. */
+                        readonly mandatory: boolean;
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        /** Format: date-time */
+                        readonly archivedAt: string | null;
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        /**
+                         * Format: date-time
+                         * @description Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description When the event falls due: dueAt, or the start of the day after dueOn in the event zone. Null when undated.
+                         */
+                        readonly dueInstant: string | null;
+                        /**
+                         * Format: date
+                         * @description Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.
+                         */
+                        readonly dueOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "archived" | "trashed";
+                        /** @description Stable opaque occurrence id (e.<id>) used by the projection. */
+                        readonly occurrenceId: string;
+                        /**
+                         * @description Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.
+                         * @enum {string}
+                         */
+                        readonly status: "upcoming" | "overdue" | "expired" | "undated";
+                        /** @description IANA zone copied from the profile at registration. */
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly trashedAt: string | null;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned event not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastEventController_update: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Current event version. Missing: 428. Stale: 409. */
+                readonly "If-Match": string;
+            };
+            readonly path: {
+                readonly eventId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** Format: uuid */
+                    readonly accountId?: string | null;
+                    /** @description Positive decimal string in the currency (never a number). */
+                    readonly amount?: string;
+                    /** Format: uuid */
+                    readonly categoryId?: string | null;
+                    /** Format: uuid */
+                    readonly costCenterId?: string | null;
+                    /**
+                     * Format: uuid
+                     * @description Owned active counterparty; exclusive with counterpartyName.
+                     */
+                    readonly counterpartyId?: string | null;
+                    readonly counterpartyName?: string | null;
+                    readonly currencyCode?: string;
+                    readonly currencyMinorUnitScale?: number;
+                    readonly description?: string;
+                    /** @enum {string} */
+                    readonly kind?: "income" | "expense";
+                    /** @description Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant. */
+                    readonly mandatory?: boolean;
+                    /** Format: uuid */
+                    readonly subcategoryId?: string | null;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Owned active counterparty; exclusive with counterpartyName.
+                         */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        /** @description Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant. */
+                        readonly mandatory: boolean;
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        /** Format: date-time */
+                        readonly archivedAt: string | null;
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        /**
+                         * Format: date-time
+                         * @description Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description When the event falls due: dueAt, or the start of the day after dueOn in the event zone. Null when undated.
+                         */
+                        readonly dueInstant: string | null;
+                        /**
+                         * Format: date
+                         * @description Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.
+                         */
+                        readonly dueOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "archived" | "trashed";
+                        /** @description Stable opaque occurrence id (e.<id>) used by the projection. */
+                        readonly occurrenceId: string;
+                        /**
+                         * @description Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.
+                         * @enum {string}
+                         */
+                        readonly status: "upcoming" | "overdue" | "expired" | "undated";
+                        /** @description IANA zone copied from the profile at registration. */
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly trashedAt: string | null;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                    };
+                };
+            };
+            /** @description Malformed request or If-Match */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned event not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale If-Match version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not active, impossible combination or reference */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match missing */
+            readonly 428: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastEventController_reschedule: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Current event version. Missing: 428. Stale: 409. */
+                readonly "If-Match": string;
+            };
+            readonly path: {
+                readonly eventId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /**
+                     * Format: date-time
+                     * @description Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.
+                     */
+                    readonly dueAt?: string | null;
+                    /**
+                     * Format: date
+                     * @description Civil due date in the event zone, from today to the 12-month horizon.
+                     */
+                    readonly dueOn: string;
+                } | {
+                    /**
+                     * @description null removes the due date (undated event).
+                     * @enum {string|null}
+                     */
+                    readonly due: null;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Owned active counterparty; exclusive with counterpartyName.
+                         */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        /** @description Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant. */
+                        readonly mandatory: boolean;
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        /** Format: date-time */
+                        readonly archivedAt: string | null;
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        /**
+                         * Format: date-time
+                         * @description Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description When the event falls due: dueAt, or the start of the day after dueOn in the event zone. Null when undated.
+                         */
+                        readonly dueInstant: string | null;
+                        /**
+                         * Format: date
+                         * @description Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.
+                         */
+                        readonly dueOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "archived" | "trashed";
+                        /** @description Stable opaque occurrence id (e.<id>) used by the projection. */
+                        readonly occurrenceId: string;
+                        /**
+                         * @description Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.
+                         * @enum {string}
+                         */
+                        readonly status: "upcoming" | "overdue" | "expired" | "undated";
+                        /** @description IANA zone copied from the profile at registration. */
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly trashedAt: string | null;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                    };
+                };
+            };
+            /** @description Malformed request or If-Match */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned event not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale If-Match version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Trashed event, date before today or beyond the horizon, or instant off the date */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match missing */
+            readonly 428: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastEventController_lifecycle: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Current event version. Missing: 428. Stale: 409. */
+                readonly "If-Match": string;
+            };
+            readonly path: {
+                readonly eventId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** @enum {string} */
+                    readonly action: "archive" | "restore" | "trash" | "restore-from-trash";
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Owned active counterparty; exclusive with counterpartyName.
+                         */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        /** @description Mandatory events stay pending when overdue; optional ones expire 48 h after the due instant. */
+                        readonly mandatory: boolean;
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        /** Format: date-time */
+                        readonly archivedAt: string | null;
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        /**
+                         * Format: date-time
+                         * @description Optional exact due instant (ISO-8601 with offset); it must fall on dueOn in the event zone.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description When the event falls due: dueAt, or the start of the day after dueOn in the event zone. Null when undated.
+                         */
+                        readonly dueInstant: string | null;
+                        /**
+                         * Format: date
+                         * @description Civil due date in the event zone, from today to the 12-month horizon; null or absent for an undated event.
+                         */
+                        readonly dueOn: string | null;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly lifecycle: "active" | "archived" | "trashed";
+                        /** @description Stable opaque occurrence id (e.<id>) used by the projection. */
+                        readonly occurrenceId: string;
+                        /**
+                         * @description Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.
+                         * @enum {string}
+                         */
+                        readonly status: "upcoming" | "overdue" | "expired" | "undated";
+                        /** @description IANA zone copied from the profile at registration. */
+                        readonly timeZone: string;
+                        /** Format: date-time */
+                        readonly trashedAt: string | null;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned event not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale If-Match version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Transition not allowed from the current lifecycle. FORECAST_EVENT_EXPIRED: restoring an optional event 48 h or more past due is refused; reschedule it instead. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match missing */
+            readonly 428: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
@@ -12468,7 +13332,7 @@ export interface operations {
         readonly parameters: {
             readonly query?: {
                 readonly resourceId?: unknown;
-                readonly resourceType?: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule";
+                readonly resourceType?: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event";
                 readonly limit?: number;
                 readonly afterSequence?: string;
             };
@@ -12493,7 +13357,7 @@ export interface operations {
                         readonly actorId: string;
                         readonly action: string;
                         /** @enum {string} */
-                        readonly resourceType: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule";
+                        readonly resourceType: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event";
                         /** Format: uuid */
                         readonly resourceId: string;
                         /** @enum {string} */

@@ -39,3 +39,4 @@ export { PrismaInvestmentEventRepository } from './investments/prisma-investment
 export { PrismaInvestmentCurrentValueRepository } from './investments/prisma-investment-current-value-repository.js';
 export { PrismaAccountReserveRepository } from './reserves/prisma-account-reserve-repository.js';
 export { PrismaRecurrenceRuleRepository } from './forecasts/prisma-recurrence-rule-repository.js';
+export { PrismaForecastEventRepository } from './forecasts/prisma-forecast-event-repository.js';

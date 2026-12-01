@@ -8,6 +8,7 @@ import {
   ForecastWindowTooLargeError,
   InvalidForecastWindowError,
   MAX_PROJECTED_OCCURRENCES,
+  projectionSourceKinds,
   recurrenceKinds,
   type ProjectedOccurrence,
 } from '@seshat/domain';
@@ -66,17 +67,39 @@ const occurrenceProperties: Record<string, SchemaObject> = {
   currencyCode: { pattern: '^[A-Z]{3}$', type: 'string' },
   currencyMinorUnitScale: { maximum: 18, minimum: 0, type: 'integer' },
   description: { type: 'string' },
+  dueAt: {
+    description:
+      'Exact due instant of an event that has one; null for recurrences and date-only events.',
+    format: 'date-time',
+    nullable: true,
+    type: 'string',
+  },
+  eventId: {
+    description: 'Future event of an event occurrence; null for recurrences.',
+    format: 'uuid',
+    nullable: true,
+    type: 'string',
+  },
   id: {
     description:
-      'Stable opaque occurrence id (rule + version + civil date); URL-safe.',
+      'Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe.',
     type: 'string',
   },
   kind: { enum: [...recurrenceKinds], type: 'string' },
   mandatory: { type: 'boolean' },
-  ruleId: { format: 'uuid', type: 'string' },
-  ruleVersion: { minimum: 1, type: 'integer' },
-  scheduledOn: { format: 'date', type: 'string' },
-  source: { enum: ['recurrence'], type: 'string' },
+  ruleId: {
+    description: 'Rule of a recurrence occurrence; null for events.',
+    format: 'uuid',
+    nullable: true,
+    type: 'string',
+  },
+  ruleVersion: { minimum: 1, nullable: true, type: 'integer' },
+  scheduledOn: {
+    description: 'Civil date: the recurrence date or the event due date.',
+    format: 'date',
+    type: 'string',
+  },
+  source: { enum: [...projectionSourceKinds], type: 'string' },
   subcategoryId: nullableUuid,
   timeZone: { type: 'string' },
 };
@@ -121,9 +144,11 @@ const responseProperties: Record<string, SchemaObject> = {
 export type ForecastOccurrenceResponse = Readonly<{
   id: string;
   source: string;
-  ruleId: string;
-  ruleVersion: number;
+  ruleId: string | null;
+  ruleVersion: number | null;
+  eventId: string | null;
   scheduledOn: string;
+  dueAt: string | null;
   timeZone: string;
   kind: string;
   amount: string;
@@ -188,7 +213,7 @@ export class ForecastOccurrenceController {
   @ApiOkResponse({
     schema: {
       description:
-        'Expected events only: Seshat Finance never pays, transfers or receives anything, and a projection never changes a balance.',
+        'Expected events only (recurrences and active dated future events): Seshat Finance never pays, transfers or receives anything, and a projection never changes a balance. Undated future events are listed by GET /forecast-events.',
       properties: responseProperties,
       required: Object.keys(responseProperties),
       type: 'object',
@@ -248,6 +273,8 @@ function mapOccurrence(item: ProjectedOccurrence): ForecastOccurrenceResponse {
     currencyCode: item.amount.currency.code,
     currencyMinorUnitScale: item.amount.currency.minorUnitScale,
     description: item.description,
+    dueAt: item.dueAt?.toISOString() ?? null,
+    eventId: item.eventId,
     id: item.id,
     kind: item.kind,
     mandatory: item.mandatory,

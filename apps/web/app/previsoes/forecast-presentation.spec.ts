@@ -8,6 +8,7 @@ import {
   isForecastView,
   mandatoryText,
   monthLabel,
+  occurrenceDateText,
   monthWindow,
   sourceText,
   windowMonths,
@@ -28,6 +29,8 @@ function occurrence(
     currencyCode: 'BRL',
     currencyMinorUnitScale: 2,
     description: 'Aluguel',
+    dueAt: null,
+    eventId: null,
     id: `occ-${scheduledOn}`,
     kind: 'expense',
     mandatory: true,
@@ -39,6 +42,23 @@ function occurrence(
     timeZone: 'America/Sao_Paulo',
     ...overrides,
   };
+}
+
+function eventOccurrence(
+  scheduledOn: string,
+  overrides: Partial<ForecastOccurrence> = {},
+): ForecastOccurrence {
+  return occurrence(scheduledOn, {
+    description: 'Bônus',
+    eventId: '5d1f7c1e-6c1a-4f0b-9a63-2c6f0e7b8d11',
+    id: 'e.5d1f7c1e-6c1a-4f0b-9a63-2c6f0e7b8d11',
+    kind: 'income',
+    mandatory: false,
+    ruleId: null,
+    ruleVersion: null,
+    source: 'event',
+    ...overrides,
+  });
 }
 
 describe('months', () => {
@@ -111,10 +131,28 @@ describe('texts', () => {
 
   it('states the source and whether it is mandatory in words', () => {
     expect(sourceText(occurrence('2027-01-31'))).toBe('Recorrência: Aluguel');
+    expect(sourceText(eventOccurrence('2027-01-05'))).toBe('Evento: Bônus');
     expect(mandatoryText(occurrence('2027-01-31'))).toBe('Obrigatória');
     expect(mandatoryText(occurrence('2027-01-31', { mandatory: false }))).toBe(
       'Opcional',
     );
+  });
+
+  it('shows the time of an event in its own zone, pt-BR', () => {
+    expect(occurrenceDateText(occurrence('2027-01-31'))).toBe('31/01/2027');
+    expect(
+      occurrenceDateText(
+        eventOccurrence('2027-01-05', { dueAt: '2027-01-05T17:30:00.000Z' }),
+      ),
+    ).toBe('05/01/2027 às 14:30');
+    expect(
+      occurrenceDateText(
+        eventOccurrence('2027-01-05', {
+          dueAt: '2027-01-05T17:30:00.000Z',
+          timeZone: 'Europe/Lisbon',
+        }),
+      ),
+    ).toBe('05/01/2027 às 17:30');
   });
 
   it('maps the public error codes to pt-BR messages', () => {
@@ -154,5 +192,31 @@ describe('isForecastView', () => {
       }),
     ).toBe(false);
     expect(isForecastView(null)).toBe(false);
+  });
+
+  it('accepts event occurrences and refuses one without its event', () => {
+    const view = {
+      from: '2026-12-01',
+      horizonEnd: '2027-12-01',
+      occurrences: [
+        occurrence('2027-01-31'),
+        eventOccurrence('2027-01-05', { dueAt: '2027-01-05T17:30:00.000Z' }),
+      ],
+      to: '2027-02-01',
+      totals: [],
+    };
+    expect(isForecastView(view)).toBe(true);
+    expect(
+      isForecastView({
+        ...view,
+        occurrences: [eventOccurrence('2027-01-05', { eventId: null })],
+      }),
+    ).toBe(false);
+    expect(
+      isForecastView({
+        ...view,
+        occurrences: [{ ...occurrence('2027-01-31'), source: 'other' }],
+      }),
+    ).toBe(false);
   });
 });

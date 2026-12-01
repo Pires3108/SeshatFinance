@@ -179,9 +179,17 @@ import {
   type TransferLifecycleRepository,
   type TransferReadRepository,
   type LinkedRefundRepository,
+  ChangeForecastEventLifecycleUseCase,
   ChangeRecurrenceRuleLifecycleUseCase,
+  CreateForecastEventUseCase,
   CreateRecurrenceRuleUseCase,
+  EventForecastSource,
   ForecastCalendar,
+  GetForecastEventUseCase,
+  ListForecastEventsUseCase,
+  RescheduleForecastEventUseCase,
+  UpdateForecastEventUseCase,
+  type ForecastEventRepository,
   GetRecurrenceRuleUseCase,
   ListForecastOccurrencesUseCase,
   ListRecurrenceRulesUseCase,
@@ -267,7 +275,9 @@ import { NetWorthController } from './investments/net-worth.controller.js';
 import { LazyInvestmentCurrentValueRepository } from './investments/lazy-investment-current-value-repository.js';
 import { LazyInvestmentEventRepository } from './investments/lazy-investment-event-repository.js';
 import { LazyInvestmentRepository } from './investments/lazy-investment-repository.js';
+import { ForecastEventController } from './forecasts/forecast-event.controller.js';
 import { ForecastOccurrenceController } from './forecasts/forecast-occurrence.controller.js';
+import { LazyForecastEventRepository } from './forecasts/lazy-forecast-event-repository.js';
 import { RecurrenceRuleController } from './forecasts/recurrence-rule.controller.js';
 import { LazyRecurrenceRuleRepository } from './forecasts/lazy-recurrence-rule-repository.js';
 import { LazyManualExchangeQuoteRepository } from './money/lazy-manual-exchange-quote-repository.js';
@@ -329,6 +339,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     NetWorthController,
     RecurrenceRuleController,
     ForecastOccurrenceController,
+    ForecastEventController,
     ManualExchangeQuoteController,
     PasswordRecoveryController,
     SessionController,
@@ -474,15 +485,123 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
         ),
     },
     {
-      inject: [LazyRecurrenceRuleRepository, LazyUserProfileRepository],
+      inject: [
+        LazyRecurrenceRuleRepository,
+        LazyForecastEventRepository,
+        LazyUserProfileRepository,
+      ],
       provide: ListForecastOccurrencesUseCase,
       useFactory: (
         rules: LazyRecurrenceRuleRepository,
+        events: LazyForecastEventRepository,
         profiles: UserProfileRepository,
       ): ListForecastOccurrencesUseCase =>
         new ListForecastOccurrencesUseCase(
-          [new RecurrenceForecastSource(rules)],
+          [
+            new RecurrenceForecastSource(rules),
+            new EventForecastSource(events),
+          ],
           new ForecastCalendar(profiles, new SystemClock()),
+        ),
+    },
+    LazyForecastEventRepository,
+    {
+      inject: [
+        LazyForecastEventRepository,
+        LazyAccountRepository,
+        LazyCategoryRepository,
+        LazyCostCenterRepository,
+        LazyCounterpartyRepository,
+        LazyUserProfileRepository,
+      ],
+      provide: CreateForecastEventUseCase,
+      useFactory: (
+        events: ForecastEventRepository,
+        accounts: AccountRepository,
+        categories: CategoryRepository,
+        costCenters: CostCenterRepository,
+        counterparties: CounterpartyRepository,
+        profiles: UserProfileRepository,
+      ): CreateForecastEventUseCase =>
+        new CreateForecastEventUseCase(
+          events,
+          recurrenceReferences(
+            accounts,
+            categories,
+            costCenters,
+            counterparties,
+          ),
+          new ForecastCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [
+        LazyForecastEventRepository,
+        LazyAccountRepository,
+        LazyCategoryRepository,
+        LazyCostCenterRepository,
+        LazyCounterpartyRepository,
+      ],
+      provide: UpdateForecastEventUseCase,
+      useFactory: (
+        events: ForecastEventRepository,
+        accounts: AccountRepository,
+        categories: CategoryRepository,
+        costCenters: CostCenterRepository,
+        counterparties: CounterpartyRepository,
+      ): UpdateForecastEventUseCase =>
+        new UpdateForecastEventUseCase(
+          events,
+          recurrenceReferences(
+            accounts,
+            categories,
+            costCenters,
+            counterparties,
+          ),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [LazyForecastEventRepository],
+      provide: ListForecastEventsUseCase,
+      useFactory: (
+        events: ForecastEventRepository,
+      ): ListForecastEventsUseCase =>
+        new ListForecastEventsUseCase(events, new SystemClock()),
+    },
+    {
+      inject: [LazyForecastEventRepository],
+      provide: GetForecastEventUseCase,
+      useFactory: (events: ForecastEventRepository): GetForecastEventUseCase =>
+        new GetForecastEventUseCase(events, new SystemClock()),
+    },
+    {
+      inject: [LazyForecastEventRepository, LazyUserProfileRepository],
+      provide: RescheduleForecastEventUseCase,
+      useFactory: (
+        events: ForecastEventRepository,
+        profiles: UserProfileRepository,
+      ): RescheduleForecastEventUseCase =>
+        new RescheduleForecastEventUseCase(
+          events,
+          new ForecastCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [LazyForecastEventRepository],
+      provide: ChangeForecastEventLifecycleUseCase,
+      useFactory: (
+        events: ForecastEventRepository,
+      ): ChangeForecastEventLifecycleUseCase =>
+        new ChangeForecastEventLifecycleUseCase(
+          events,
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
         ),
     },
     {
