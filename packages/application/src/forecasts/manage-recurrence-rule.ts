@@ -187,7 +187,7 @@ export class CreateRecurrenceRuleUseCase {
     if (replayed !== null) {
       return this.view(parseRecurrenceRuleResponse(replayed));
     }
-    const terms = toTerms(command);
+    const terms = toRecurrenceTerms(command);
     await assertReferences(this.references, command.actorId, terms, null);
     const rule = RecurrenceRule.create({
       createdAt: at,
@@ -529,7 +529,10 @@ async function assertReferences(
   }
 }
 
-function toTerms(input: RecurrenceTermsInput): RecurrenceTerms {
+/** Builds domain terms from the request fields; the domain validates them. */
+export function toRecurrenceTerms(
+  input: RecurrenceTermsInput,
+): RecurrenceTerms {
   const currency = Currency.create(
     input.currencyCode,
     input.currencyMinorUnitScale,

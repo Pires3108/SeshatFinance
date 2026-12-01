@@ -1,16 +1,18 @@
-import { CivilDate, DEFAULT_RECURRENCE_TIME_ZONE } from '@seshat/domain';
+import {
+  CivilDate,
+  DEFAULT_RECURRENCE_TIME_ZONE,
+  forecastHorizon,
+  type ForecastWindow,
+} from '@seshat/domain';
 
 import { readCivilDate } from '../ports/civil-date.js';
 import type { Clock } from '../ports/clock.js';
 import type { UserProfileRepository } from '../users/update-own-user-profile.js';
 
-/** Projection horizon in months (ADR-045): `[today, today + 12 months)`. */
-export const FORECAST_HORIZON_MONTHS = 12;
+export { FORECAST_HORIZON_MONTHS } from '@seshat/domain';
 
-export type ForecastHorizon = Readonly<{
-  from: CivilDate;
-  toExclusive: CivilDate;
-}>;
+/** `[today, today + 12 months)` in the holder zone (ADR-045). */
+export type ForecastHorizon = ForecastWindow;
 
 /**
  * Civil "today" for forecasts in the holder's IANA zone (RII-012, ADR-034),
@@ -37,10 +39,6 @@ export class ForecastCalendar {
 
   /** The horizon ends 12 months later with the last valid day (29/02 → 28/02). */
   public async horizon(ownerId: string): Promise<ForecastHorizon> {
-    const from = await this.today(ownerId);
-    return {
-      from,
-      toExclusive: from.addMonthsClamped(FORECAST_HORIZON_MONTHS, from.day),
-    };
+    return forecastHorizon(await this.today(ownerId));
   }
 }

@@ -159,7 +159,7 @@ test.afterAll(async (): Promise<void> => {
   await releaseApiPort?.();
 });
 
-test('a monthly recurrence on day 31 is reviewed, created with 3 occurrences and paused without touching balances (US-059)', async ({
+test('a monthly recurrence on day 31 is reviewed, created with 3 occurrences, paused and projected without touching balances (US-059, US-060)', async ({
   page,
   context,
   request,
@@ -178,6 +178,32 @@ test('a monthly recurrence on day 31 is reviewed, created with 3 occurrences and
   ]);
   const { startOn, upcoming } = scenario();
   const february = upcoming.find((date) => date.slice(5, 7) === '02');
+  const created = await request.post(`${apiUrl}/api/v1/accounts`, {
+    headers,
+    data: {
+      color: null,
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      description: null,
+      icon: null,
+      initialBalance: '1000.00',
+      institution: null,
+      name: 'Conta sintética',
+      typeKey: 'checking-account',
+    },
+  });
+  expect(created.status()).toBe(201);
+  const account = (await created.json()) as { id: string };
+  const balance = async (): Promise<unknown> =>
+    (
+      await request.get(`${apiUrl}/api/v1/accounts/${account.id}/balance`, {
+        headers,
+      })
+    ).json();
+  expect(await balance()).toMatchObject({
+    amount: '1000.00',
+    currencyCode: 'BRL',
+  });
 
   await page.goto('/previsoes/recorrencias');
   await expect(page.getByText('Nenhuma recorrência registrada.')).toBeVisible();
@@ -189,6 +215,9 @@ test('a monthly recurrence on day 31 is reviewed, created with 3 occurrences and
   await form.getByLabel('Frequência').selectOption('monthly');
   await form.getByLabel('Data de início').fill(startOn);
   await form.getByLabel('Término').selectOption('count');
+  await form
+    .getByLabel('Conta (opcional)')
+    .selectOption({ label: 'Conta sintética (BRL)' });
 
   // Cenário: combinação impossível é recusada antes do envio.
   await form.getByLabel('Quantidade de ocorrências').fill('0');
@@ -248,8 +277,15 @@ test('a monthly recurrence on day 31 is reviewed, created with 3 occurrences and
   await expect(page.getByRole('status')).toContainText(
     'Recorrência pausada: Aluguel do dia 31',
   );
-  await expect(card).toContainText('Situação: Pausada');
-  await expect(card).toContainText(`a partir de ${br(pauseFrom)}`);
+  // A pausa é futura: hoje a regra segue ativa e a pausa aparece agendada.
+  await expect(card).toContainText(
+    `Situação: Ativa · pausa agendada para ${br(pauseFrom)}`,
+  );
+  await expect(
+    card.getByRole('list', {
+      name: 'Alterações agendadas de Aluguel do dia 31',
+    }),
+  ).toHaveText(`Pausa a partir de ${br(pauseFrom)}`);
   await expect(next.getByRole('listitem')).toHaveText(
     upcoming.filter((date) => date < pauseFrom).map(br),
   );
@@ -273,7 +309,74 @@ test('a monthly recurrence on day 31 is reviewed, created with 3 occurrences and
     },
   ]);
 
-  // Cenário: a recorrência não cria conta nem lançamento.
+  // Cenário (US-060): a previsão mostra as ocorrências como estimativa.
+  const projected = upcoming.filter((date) => date < pauseFrom);
+  await page.goto('/previsoes');
+  await expect(
+    page.getByRole('heading', { name: 'Previsões', level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByRole('note')).toHaveText(
+    'Previsto — não altera seu saldo',
+  );
+  await page
+    .getByRole('group', { name: 'Período da previsão' })
+    .getByRole('button', { name: '12 meses' })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'Próximos 12 meses' }),
+  ).toBeVisible();
+  for (const date of projected) {
+    const row = page.getByRole('row').filter({ hasText: br(date) });
+    await expect(row).toContainText('Recorrência: Aluguel do dia 31');
+    await expect(row).toContainText('Saída prevista');
+    await expect(row).toContainText('1.500,00 BRL');
+    await expect(row).toContainText('Previsto · Obrigatória');
+  }
+  const expenseTotal = ['0,00', '1.500,00', '3.000,00', '4.500,00'][
+    projected.length
+  ];
+  if (projected.length > 0 && expenseTotal !== undefined)
+    // Uma linha por moeda: entradas e saídas previstas, nunca somando moedas.
+    await expect(
+      page.getByRole('table', {
+        name: 'Totais previstos no período, por moeda',
+      }),
+    ).toContainText(`BRL0,00 BRL${expenseTotal} BRL`);
+
+  // Cenário: a janela mensal não passa do horizonte de 12 meses.
+  await page
+    .getByRole('group', { name: 'Período da previsão' })
+    .getByRole('button', { name: 'Por mês' })
+    .click();
+  const nextMonth = page.getByRole('button', { name: 'Próximo mês' });
+  await expect(
+    page.getByRole('button', { name: 'Mês anterior' }),
+  ).toBeDisabled();
+  let steps = 0;
+  while (await nextMonth.isEnabled()) {
+    await nextMonth.click();
+    steps += 1;
+    await expect(page.getByText('Carregando previsão…')).toHaveCount(0);
+    expect(steps).toBeLessThanOrEqual(12);
+  }
+  expect(steps).toBeGreaterThanOrEqual(11);
+  await expect(nextMonth).toBeDisabled();
+  await expect(page.locator('#forecast-period-title')).not.toHaveText(
+    'Mês atual',
+  );
+  const [todayYear = 0, todayMonth = 0] = profileToday().split('-').map(Number);
+  const pastHorizon = monthly(todayYear + 1, todayMonth + 1, 1);
+  const outside = await request.get(
+    `${apiUrl}/api/v1/forecast/occurrences?to=${pastHorizon}`,
+    { headers },
+  );
+  expect(outside.status()).toBe(422);
+
+  // Cenário: a recorrência não cria lançamento nem altera o saldo.
   const accounts = await request.get(`${apiUrl}/api/v1/accounts`, { headers });
-  expect(await accounts.json()).toEqual([]);
+  expect(await accounts.json()).toHaveLength(1);
+  expect(await balance()).toMatchObject({
+    amount: '1000.00',
+    currencyCode: 'BRL',
+  });
 });

@@ -183,8 +183,11 @@ import {
   CreateRecurrenceRuleUseCase,
   ForecastCalendar,
   GetRecurrenceRuleUseCase,
+  ListForecastOccurrencesUseCase,
   ListRecurrenceRulesUseCase,
   PauseRecurrenceRuleUseCase,
+  PreviewRecurrenceOccurrencesUseCase,
+  RecurrenceForecastSource,
   ResumeRecurrenceRuleUseCase,
   ReviseRecurrenceRuleUseCase,
   type RecurrenceReferenceSources,
@@ -264,6 +267,7 @@ import { NetWorthController } from './investments/net-worth.controller.js';
 import { LazyInvestmentCurrentValueRepository } from './investments/lazy-investment-current-value-repository.js';
 import { LazyInvestmentEventRepository } from './investments/lazy-investment-event-repository.js';
 import { LazyInvestmentRepository } from './investments/lazy-investment-repository.js';
+import { ForecastOccurrenceController } from './forecasts/forecast-occurrence.controller.js';
 import { RecurrenceRuleController } from './forecasts/recurrence-rule.controller.js';
 import { LazyRecurrenceRuleRepository } from './forecasts/lazy-recurrence-rule-repository.js';
 import { LazyManualExchangeQuoteRepository } from './money/lazy-manual-exchange-quote-repository.js';
@@ -324,6 +328,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     InvestmentPositionController,
     NetWorthController,
     RecurrenceRuleController,
+    ForecastOccurrenceController,
     ManualExchangeQuoteController,
     PasswordRecoveryController,
     SessionController,
@@ -466,6 +471,29 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
           new ForecastCalendar(profiles, new SystemClock()),
           new SystemClock(),
           new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [LazyRecurrenceRuleRepository, LazyUserProfileRepository],
+      provide: ListForecastOccurrencesUseCase,
+      useFactory: (
+        rules: LazyRecurrenceRuleRepository,
+        profiles: UserProfileRepository,
+      ): ListForecastOccurrencesUseCase =>
+        new ListForecastOccurrencesUseCase(
+          [new RecurrenceForecastSource(rules)],
+          new ForecastCalendar(profiles, new SystemClock()),
+        ),
+    },
+    {
+      inject: [LazyUserProfileRepository],
+      provide: PreviewRecurrenceOccurrencesUseCase,
+      useFactory: (
+        profiles: UserProfileRepository,
+      ): PreviewRecurrenceOccurrencesUseCase =>
+        new PreviewRecurrenceOccurrencesUseCase(
+          new ForecastCalendar(profiles, new SystemClock()),
+          new SystemClock(),
         ),
     },
     LazyAccountReserveRepository,

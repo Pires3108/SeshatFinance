@@ -8,96 +8,34 @@ import {
   endText,
   formatAmount,
   frequencyText,
-  horizonEnd,
-  previewOccurrences,
+  isRecurrencePreview,
+  errorField,
+  LINKED_CURRENCY,
   ruleStatus,
+  scheduledChanges,
+  versionInEffect,
   type FormInput,
   type RecurrenceView,
-  type ScheduleTerms,
 } from './recurrence-presentation';
 
-const monthly31: ScheduleTerms = {
-  customUnit: null,
-  endOn: null,
-  frequency: 'monthly',
-  intervalCount: 1,
-  missingDayPolicy: 'last-valid-day',
-  occurrenceCount: 3,
-  startOn: '2027-01-31',
-};
-
-describe('previewOccurrences', () => {
-  it('anchors on the start day and uses the last valid day in February', () => {
-    expect(previewOccurrences(monthly31, '2026-11-30')).toEqual([
-      '2027-01-31',
-      '2027-02-28',
-      '2027-03-31',
-    ]);
-  });
-
-  it('omits the missing day when the policy is skip, still counting it', () => {
+describe('isRecurrencePreview', () => {
+  it('accepts the API preview and refuses malformed or oversized lists', () => {
     expect(
-      previewOccurrences(
-        { ...monthly31, missingDayPolicy: 'skip' },
-        '2026-11-30',
-      ),
-    ).toEqual(['2027-01-31', '2027-03-31']);
-  });
-
-  it('uses 29 February in a leap year and keeps only dates from today', () => {
+      isRecurrencePreview({
+        horizonEnd: '2027-12-01',
+        occurrences: ['2027-01-31', '2027-02-28'],
+      }),
+    ).toBe(true);
     expect(
-      previewOccurrences(
-        { ...monthly31, occurrenceCount: null, startOn: '2028-01-31' },
-        '2028-02-10',
-      ),
-    ).toEqual(['2028-02-29', '2028-03-31', '2028-04-30']);
-  });
-
-  it('treats the end date as inclusive and stops at the 12-month horizon', () => {
+      isRecurrencePreview({ horizonEnd: '2027-12-01', occurrences: [1] }),
+    ).toBe(false);
     expect(
-      previewOccurrences(
-        {
-          ...monthly31,
-          endOn: '2027-02-28',
-          occurrenceCount: null,
-        },
-        '2026-11-30',
-      ),
-    ).toEqual(['2027-01-31', '2027-02-28']);
-    expect(
-      previewOccurrences(
-        { ...monthly31, frequency: 'yearly', occurrenceCount: null },
-        '2026-11-30',
-      ),
-    ).toEqual(['2027-01-31']);
-    expect(horizonEnd('2028-02-29')).toBe('2029-02-28');
-  });
-
-  it('computes biweekly and custom steps from the start date', () => {
-    expect(
-      previewOccurrences(
-        {
-          ...monthly31,
-          frequency: 'biweekly',
-          occurrenceCount: null,
-          startOn: '2026-12-01',
-        },
-        '2026-11-30',
-      ),
-    ).toEqual(['2026-12-01', '2026-12-15', '2026-12-29']);
-    expect(
-      previewOccurrences(
-        {
-          ...monthly31,
-          customUnit: 'week',
-          frequency: 'custom',
-          intervalCount: 3,
-          occurrenceCount: null,
-          startOn: '2026-12-01',
-        },
-        '2026-11-30',
-      ),
-    ).toEqual(['2026-12-01', '2026-12-22', '2027-01-12']);
+      isRecurrencePreview({
+        horizonEnd: '2027-12-01',
+        occurrences: Array.from({ length: 13 }, () => '2027-01-01'),
+      }),
+    ).toBe(false);
+    expect(isRecurrencePreview(null)).toBe(false);
   });
 });
 
@@ -125,18 +63,124 @@ describe('texts', () => {
   });
 
   it('states the rule status in words', () => {
+    const paused = {
+      amount: '80.00',
+      currencyCode: 'BRL',
+      effectiveFrom: '2027-02-28',
+      number: 1,
+      status: 'paused',
+    };
     const rule = {
-      current: { effectiveFrom: '2027-02-28', status: 'paused' },
+      current: paused,
       endedOn: null,
       lifecycle: 'active',
+      versions: [paused],
     } as unknown as RecurrenceView;
-    expect(ruleStatus(rule)).toEqual({
+    expect(ruleStatus(rule, '2027-03-01')).toEqual({
       detail: 'a partir de 28/02/2027',
       label: 'Pausada',
     });
-    expect(ruleStatus({ ...rule, lifecycle: 'trashed' }).label).toBe(
-      'Na lixeira',
+    expect(
+      ruleStatus({ ...rule, lifecycle: 'trashed' }, '2027-03-01').label,
+    ).toBe('Na lixeira');
+  });
+});
+
+describe('versions in effect', () => {
+  const base = {
+    amount: '80.00',
+    counterpartyName: null,
+    currencyCode: 'BRL',
+    description: 'Academia',
+    endOn: null,
+    mandatory: true,
+    occurrenceCount: null,
+  };
+  const v1 = {
+    ...base,
+    effectiveFrom: '2026-11-05',
+    number: 1,
+    status: 'active',
+  };
+  const v2 = {
+    ...base,
+    amount: '90.00',
+    effectiveFrom: '2027-01-01',
+    number: 2,
+    status: 'active',
+  };
+  const v3 = {
+    ...base,
+    amount: '90.00',
+    effectiveFrom: '2027-02-01',
+    number: 3,
+    status: 'paused',
+  };
+  const rule = {
+    current: v3,
+    endedOn: null,
+    lifecycle: 'active',
+    startOn: '2026-11-05',
+    versions: [v3, v1, v2],
+  } as unknown as RecurrenceView;
+
+  it('uses the version whose effectiveFrom is the latest not after today', () => {
+    expect(versionInEffect(rule, '2026-12-01').number).toBe(1);
+    expect(versionInEffect(rule, '2027-01-01').number).toBe(2);
+    expect(versionInEffect(rule, '2027-03-01').number).toBe(3);
+    expect(versionInEffect(rule, '2026-01-01').number).toBe(1);
+  });
+
+  it('lists scheduled changes separately, in date order', () => {
+    expect(scheduledChanges(rule, '2026-12-01')).toEqual([
+      'A partir de 01/01/2027: 90,00 BRL',
+      'Pausa a partir de 01/02/2027',
+    ]);
+    expect(scheduledChanges(rule, '2027-03-01')).toEqual([]);
+  });
+
+  it('shows only the winning version of a date and skips no-op saves', () => {
+    const v4 = { ...v2, number: 4 };
+    const v5 = { ...v2, amount: '95.00', number: 5 };
+    const v6 = { ...v5, effectiveFrom: '2027-03-01', number: 6 };
+    const tied = {
+      ...rule,
+      versions: [v1, v2, v4, v5, v6],
+    } as unknown as RecurrenceView;
+    expect(scheduledChanges(tied, '2026-12-01')).toEqual([
+      'A partir de 01/01/2027: 95,00 BRL',
+    ]);
+  });
+
+  it('does not list the first version as a change before the rule starts', () => {
+    expect(scheduledChanges(rule, '2026-11-01')).toEqual([
+      'A partir de 01/01/2027: 90,00 BRL',
+      'Pausa a partir de 01/02/2027',
+    ]);
+  });
+
+  it('is active with a scheduled pause until the pause takes effect', () => {
+    expect(ruleStatus(rule, '2026-12-01')).toEqual({
+      detail: null,
+      label: 'Ativa · pausa agendada para 01/02/2027',
+    });
+    expect(ruleStatus(rule, '2027-02-01').label).toBe('Pausada');
+  });
+});
+
+describe('errorField', () => {
+  it('maps validation messages to the field they refer to', () => {
+    expect(errorField('Informe a descrição da recorrência.')).toBe(
+      'description',
     );
+    expect(errorField('O valor aceita no máximo duas casas decimais.')).toBe(
+      'amount',
+    );
+    expect(errorField(LINKED_CURRENCY)).toBe('currency');
+    expect(
+      errorField('A alteração só pode valer a partir de 01/01/2027.'),
+    ).toBe('from');
+    expect(errorField('Algo inesperado')).toBeNull();
   });
 });
 
@@ -242,6 +286,23 @@ describe('buildReviseBody', () => {
     expect(
       buildReviseBody(editInputOf(rule, '2026-12-01'), rule, '2027-01-31'),
     ).toBe('A alteração só pode valer a partir de 31/01/2027.');
+  });
+
+  it('refuses a currency different from the linked account', () => {
+    const linked = {
+      ...rule,
+      current: {
+        ...rule.current,
+        accountId: 'c722103a-e28a-482c-b6e9-e3320d8a44e3',
+      },
+    } as unknown as RecurrenceView;
+    expect(
+      buildReviseBody(
+        { ...editInputOf(linked, '2027-02-01'), currencyCode: 'USD' },
+        linked,
+        '2027-02-01',
+      ),
+    ).toBe(LINKED_CURRENCY);
   });
 
   it('defaults changes to today or later', () => {

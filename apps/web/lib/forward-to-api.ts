@@ -36,11 +36,37 @@ export function isUuid(value: string): boolean {
   return UUID.test(value);
 }
 
-export function errorResponse(error: ForwardError): NextResponse {
-  return NextResponse.json(
-    { error },
-    { status: errorStatus[error], headers: noStore },
-  );
+export function errorResponse(
+  error: ForwardError,
+  code?: string,
+): NextResponse {
+  return NextResponse.json(code === undefined ? { error } : { error, code }, {
+    status: errorStatus[error],
+    headers: noStore,
+  });
+}
+
+/**
+ * The upstream envelope code, only when the route allow-listed it: the BFF
+ * never echoes anything else from an upstream error body.
+ */
+async function allowedCode(
+  response: Response,
+  publicCodes: readonly string[] | undefined,
+): Promise<string | undefined> {
+  if (publicCodes === undefined || publicCodes.length === 0) return undefined;
+  try {
+    const data: unknown = await response.json();
+    if (typeof data !== 'object' || data === null) return undefined;
+    const error = (data as Record<string, unknown>).error;
+    if (typeof error !== 'object' || error === null) return undefined;
+    const code = (error as Record<string, unknown>).code;
+    return typeof code === 'string' && publicCodes.includes(code)
+      ? code
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function sessionCookie(request: Request): string | undefined {
@@ -64,12 +90,18 @@ function upstreamError(status: number): ForwardError {
  * Forwards a browser request to the API with only the session cookie (plus
  * Idempotency-Key and If-Match when the route opts in).
  * Upstream error bodies are never echoed; JSON success bodies pass through.
+ * A route may opt in to `publicCodes`: an allow-list of upstream error codes
+ * returned as `{ error, code }` so the page can tell them apart.
  */
 export async function forwardToApi(
   request: Request,
   path: string,
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
-  options: Readonly<{ idempotent?: boolean; ifMatch?: boolean }> = {},
+  options: Readonly<{
+    idempotent?: boolean;
+    ifMatch?: boolean;
+    publicCodes?: readonly string[];
+  }> = {},
 ): Promise<NextResponse> {
   const session = sessionCookie(request);
   if (session === undefined) return errorResponse('unauthorized');
@@ -110,7 +142,11 @@ export async function forwardToApi(
         ...(body === undefined ? {} : { body }),
       },
     );
-    if (!response.ok) return errorResponse(upstreamError(response.status));
+    if (!response.ok)
+      return errorResponse(
+        upstreamError(response.status),
+        await allowedCode(response, options.publicCodes),
+      );
     if (response.status === 204)
       return new NextResponse(null, { status: 204, headers: noStore });
     const data: unknown = await response.json();

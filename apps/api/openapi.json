@@ -17649,6 +17649,183 @@
         "tags": ["recurrences"]
       }
     },
+    "/api/v1/recurrences/preview": {
+      "post": {
+        "operationId": "RecurrenceRuleController_preview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "accountId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "amount": {
+                    "description": "Positive decimal string in the currency (never a number).",
+                    "pattern": "^\\d+(?:\\.\\d+)?$",
+                    "type": "string"
+                  },
+                  "categoryId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "costCenterId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "counterpartyId": {
+                    "description": "Owned active counterparty; exclusive with counterpartyName.",
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "counterpartyName": {
+                    "maxLength": 120,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "currencyCode": {
+                    "pattern": "^[A-Z]{3}$",
+                    "type": "string"
+                  },
+                  "currencyMinorUnitScale": {
+                    "maximum": 18,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "customUnit": {
+                    "description": "Only for the custom frequency.",
+                    "enum": ["day", "week", "month", "year"],
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "description": {
+                    "maxLength": 255,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "endOn": {
+                    "description": "Inclusive end date; not together with occurrenceCount.",
+                    "format": "date",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "frequency": {
+                    "enum": [
+                      "daily",
+                      "weekly",
+                      "biweekly",
+                      "monthly",
+                      "yearly",
+                      "custom"
+                    ],
+                    "type": "string"
+                  },
+                  "intervalCount": {
+                    "description": "N of \"every N units\"; 1 unless the frequency is custom.",
+                    "maximum": 999,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "enum": ["income", "expense"],
+                    "type": "string"
+                  },
+                  "mandatory": {
+                    "type": "boolean"
+                  },
+                  "missingDayPolicy": {
+                    "description": "Monthly/yearly day missing in a month: last valid day (default) or skip.",
+                    "enum": ["last-valid-day", "skip"],
+                    "type": "string"
+                  },
+                  "occurrenceCount": {
+                    "description": "Inclusive count over the series, paused and skipped dates included.",
+                    "maximum": 9999,
+                    "minimum": 1,
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "subcategoryId": {
+                    "format": "uuid",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "startOn": {
+                    "description": "Anchor and first occurrence; fixed after creation.",
+                    "format": "date",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "currencyCode",
+                  "currencyMinorUnitScale",
+                  "description",
+                  "frequency",
+                  "kind",
+                  "mandatory",
+                  "startOn"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "horizonEnd": {
+                      "description": "Exclusive end of the horizon (today + 12 months).",
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "occurrences": {
+                      "description": "Up to 12 next projected dates from today.",
+                      "items": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "maxItems": 12,
+                      "type": "array"
+                    }
+                  },
+                  "required": ["occurrences", "horizonEnd"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "422": {
+            "description": "Impossible combination"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Preview the next dates of an unsaved rule within the 12-month horizon; writes nothing",
+        "tags": ["recurrences"]
+      }
+    },
     "/api/v1/recurrences/{ruleId}": {
       "get": {
         "operationId": "RecurrenceRuleController_get",
@@ -19800,6 +19977,221 @@
         ],
         "summary": "End (keeps today, stops later occurrences), move to trash or restore",
         "tags": ["recurrences"]
+      }
+    },
+    "/api/v1/forecast/occurrences": {
+      "get": {
+        "operationId": "ForecastOccurrenceController_list",
+        "parameters": [
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Exclusive civil date; defaults to the horizon end. After it: 422.",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Inclusive civil date; defaults to today in the holder zone.",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Expected events only: Seshat Finance never pays, transfers or receives anything, and a projection never changes a balance.",
+                  "properties": {
+                    "from": {
+                      "description": "Inclusive civil date.",
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "horizonEnd": {
+                      "description": "Exclusive end of the 12-month horizon (today + 12 months).",
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "occurrences": {
+                      "items": {
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Stable opaque occurrence id (rule + version + civil date); URL-safe.",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "ruleId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "ruleVersion": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "scheduledOn": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "source": {
+                            "enum": ["recurrence"],
+                            "type": "string"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "timeZone": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "description",
+                          "id",
+                          "kind",
+                          "mandatory",
+                          "ruleId",
+                          "ruleVersion",
+                          "scheduledOn",
+                          "source",
+                          "subcategoryId",
+                          "timeZone"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "to": {
+                      "description": "Exclusive civil date.",
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "totals": {
+                      "description": "Projected income and expense per currency; currencies are never summed together.",
+                      "items": {
+                        "properties": {
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "expense": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          },
+                          "income": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "expense",
+                          "income"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "from",
+                    "horizonEnd",
+                    "occurrences",
+                    "to",
+                    "totals"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed date or unknown parameter"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "422": {
+            "description": "UNPROCESSABLE_REQUEST: impossible date, from before today, from not before to, or to after the horizon end. FORECAST_WINDOW_TOO_LARGE: more than 5000 occurrences; narrow the window. FORECAST_TOO_MANY_RULES: too many rules overlap the window."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Projected occurrences in [from, to) within 12 months; computed on read, never in any balance",
+        "tags": ["forecast"]
       }
     },
     "/api/v1/manual-exchange-quotes": {

@@ -5,6 +5,8 @@ import {
   InvalidRecurrenceReferenceError,
   ListRecurrenceRulesUseCase,
   PauseRecurrenceRuleUseCase,
+  PreviewRecurrenceOccurrencesUseCase,
+  RECURRENCE_PREVIEW_LIMIT,
   RecurrenceRuleNotFoundError,
   RecurrenceRuleVersionConflictError,
   ResumeRecurrenceRuleUseCase,
@@ -268,6 +270,11 @@ export type RecurrenceRuleVersionResponse = Readonly<{
   missingDayPolicy: string;
 }>;
 
+export type RecurrenceOccurrencesPreviewResponse = Readonly<{
+  occurrences: readonly string[];
+  horizonEnd: string;
+}>;
+
 export type RecurrenceRuleResponse = Readonly<{
   id: string;
   startOn: string;
@@ -304,6 +311,8 @@ export class RecurrenceRuleController {
     private readonly resumeRule: ResumeRecurrenceRuleUseCase,
     @Inject(ChangeRecurrenceRuleLifecycleUseCase)
     private readonly changeLifecycle: ChangeRecurrenceRuleLifecycleUseCase,
+    @Inject(PreviewRecurrenceOccurrencesUseCase)
+    private readonly previewRule: PreviewRecurrenceOccurrencesUseCase,
     @Inject(AuthenticatedActorContext)
     private readonly actors: AuthenticatedActorContext,
   ) {}
@@ -314,21 +323,7 @@ export class RecurrenceRuleController {
       'Register a recurrence rule; it never creates a transaction nor changes a balance',
   })
   @ApiHeader(idempotencyKeyHeader)
-  @ApiBody({
-    schema: {
-      additionalProperties: false,
-      properties: {
-        ...termsDoc,
-        startOn: {
-          description: 'Anchor and first occurrence; fixed after creation.',
-          format: 'date',
-          type: 'string',
-        },
-      },
-      required: [...requiredTerms, 'startOn'],
-      type: 'object',
-    },
-  })
+  @ApiBody({ schema: createBodyDoc() })
   @ApiCreatedResponse({ schema: ruleSchema })
   @ApiBadRequestResponse({ description: 'Malformed request or key' })
   @ApiConflictResponse({ description: 'Idempotency key reused' })
@@ -349,6 +344,52 @@ export class RecurrenceRuleController {
           idempotencyKey: key,
         }),
       );
+    } catch (error) {
+      throw mapError(error);
+    }
+  }
+
+  @Post('preview')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Preview the next dates of an unsaved rule within the 12-month horizon; writes nothing',
+  })
+  @ApiBody({ schema: createBodyDoc() })
+  @ApiOkResponse({
+    schema: {
+      properties: {
+        horizonEnd: {
+          description: 'Exclusive end of the horizon (today + 12 months).',
+          format: 'date',
+          type: 'string',
+        },
+        occurrences: {
+          description: `Up to ${String(RECURRENCE_PREVIEW_LIMIT)} next projected dates from today.`,
+          items: { format: 'date', type: 'string' },
+          maxItems: RECURRENCE_PREVIEW_LIMIT,
+          type: 'array',
+        },
+      },
+      required: ['occurrences', 'horizonEnd'],
+      type: 'object',
+    },
+  })
+  @ApiBadRequestResponse({ description: 'Malformed request' })
+  @ApiUnprocessableEntityResponse({ description: 'Impossible combination' })
+  public async preview(
+    @Req() request: FastifyRequest,
+    @Body(new ZodValidationPipe(createSchema)) body: CreateRequest,
+  ): Promise<RecurrenceOccurrencesPreviewResponse> {
+    try {
+      const result = await this.previewRule.execute({
+        ...body,
+        actorId: this.actorId(request),
+      });
+      return {
+        horizonEnd: result.horizon.toExclusive.toString(),
+        occurrences: result.occurrences.map((date) => date.toString()),
+      };
     } catch (error) {
       throw mapError(error);
     }
@@ -562,6 +603,22 @@ export class RecurrenceRuleController {
     if (actor === undefined) throw new UnauthorizedException();
     return actor.id;
   }
+}
+
+function createBodyDoc(): SchemaObject {
+  return {
+    additionalProperties: false,
+    properties: {
+      ...termsDoc,
+      startOn: {
+        description: 'Anchor and first occurrence; fixed after creation.',
+        format: 'date',
+        type: 'string',
+      },
+    },
+    required: [...requiredTerms, 'startOn'],
+    type: 'object',
+  };
 }
 
 function fromDoc(): SchemaObject {

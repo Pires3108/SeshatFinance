@@ -635,4 +635,21 @@ export {
   type RecurrenceTermsChanges,
   type RecurrenceTermsInput,
   type ReviseRecurrenceRuleCommand,
+  toRecurrenceTerms,
 } from './forecasts/manage-recurrence-rule.js';
+export {
+  ForecastSourceLimitError,
+  ListForecastOccurrencesUseCase,
+  MAX_PROJECTION_RULES,
+  RecurrenceForecastSource,
+  type ForecastOccurrencesView,
+  type ForecastSource,
+  type ListForecastOccurrencesQuery,
+  type RecurrenceProjectionReader,
+} from './forecasts/list-forecast-occurrences.js';
+export {
+  PreviewRecurrenceOccurrencesUseCase,
+  RECURRENCE_PREVIEW_LIMIT,
+  type PreviewRecurrenceOccurrencesCommand,
+  type RecurrenceOccurrencesPreview,
+} from './forecasts/preview-recurrence-occurrences.js';

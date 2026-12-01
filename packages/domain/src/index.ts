@@ -417,3 +417,32 @@ export {
   type RecurrenceOccurrence,
   type RecurrenceWindow,
 } from './forecasts/recurrence-schedule.js';
+export {
+  assertWithinHorizon,
+  FORECAST_HORIZON_MONTHS,
+  forecastHorizon,
+  InvalidForecastWindowError,
+  type ForecastWindow,
+  type ForecastWindowProblem,
+} from './forecasts/forecast-horizon.js';
+export {
+  decodeOccurrenceId,
+  encodeEventOccurrenceId,
+  encodeRecurrenceOccurrenceId,
+  InvalidOccurrenceIdError,
+  MAX_OCCURRENCE_ID_LENGTH,
+  type OccurrenceIdParts,
+} from './forecasts/occurrence-id.js';
+export {
+  forecastTotals,
+  ForecastWindowTooLargeError,
+  MAX_PROJECTED_OCCURRENCES,
+  orderProjectedOccurrences,
+  projectOccurrences,
+  resolveOccurrence,
+  type ForecastTotal,
+  type ProjectedOccurrence,
+  type ProjectionSourceKind,
+  type ProjectionSources,
+  type ResolvedOccurrenceIds,
+} from './forecasts/projection.js';

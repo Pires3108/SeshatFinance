@@ -1,7 +1,10 @@
 import {
+  ForecastSourceLimitError,
   InvalidRecurrenceReferenceError,
+  MAX_PROJECTION_RULES,
   RecurrenceRuleVersionConflictError,
   type IdempotencyRequest,
+  type RecurrenceProjectionReader,
   type RecurrenceRuleRepository,
   type RecurrenceRuleWrite,
 } from '@seshat/application';
@@ -9,6 +12,7 @@ import {
   Currency,
   Money,
   RecurrenceRule,
+  type ForecastWindow,
   type RecurrenceCustomUnit,
   type RecurrenceFrequency,
   type RecurrenceKind,
@@ -41,7 +45,9 @@ type PersistedVersion = PersistedRule['versions'][number];
 const MAX_RULES = 500;
 
 /** Rules and their append-only versions (US-059, ADR-045). */
-export class PrismaRecurrenceRuleRepository implements RecurrenceRuleRepository {
+export class PrismaRecurrenceRuleRepository
+  implements RecurrenceRuleRepository, RecurrenceProjectionReader
+{
   private readonly transactions: PrismaTransactionRunner;
 
   public constructor(
@@ -82,6 +88,37 @@ export class PrismaRecurrenceRuleRepository implements RecurrenceRuleRepository 
         ownerId,
       },
     });
+    return rows.map(restore);
+  }
+
+  /**
+   * Rules that can project into the window (ADR-045): owner-scoped, started
+   * before its end, and active or ended on or after its start. Never
+   * truncated: more than MAX_PROJECTION_RULES throws.
+   */
+  public async listForProjection(
+    ownerId: string,
+    window: ForecastWindow,
+  ): Promise<readonly RecurrenceRule[]> {
+    const rows = await this.client.recurrenceRule.findMany({
+      include: ruleInclude,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take: MAX_PROJECTION_RULES + 1,
+      where: {
+        OR: [
+          { lifecycle: 'active' },
+          {
+            endedOn: { gte: civilDate(window.from.toString()) },
+            lifecycle: 'ended',
+          },
+        ],
+        ownerId,
+        startOn: { lt: civilDate(window.toExclusive.toString()) },
+      },
+    });
+    if (rows.length > MAX_PROJECTION_RULES) {
+      throw new ForecastSourceLimitError(MAX_PROJECTION_RULES);
+    }
     return rows.map(restore);
   }
 
