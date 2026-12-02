@@ -1,10 +1,12 @@
 import {
   AnonymizeDueCounterpartiesUseCase,
+  ArchiveExpiredOptionalEventsUseCase,
   EliminateExpiredTrashUseCase,
   TrashEliminator,
 } from '@seshat/application';
 import {
   PrismaCounterpartyRepository,
+  PrismaForecastEventRepository,
   PrismaTransactionRepository,
   PrismaTransferRepository,
   PrismaTrashEliminationRepository,
@@ -50,6 +52,12 @@ export async function bootstrap(): Promise<void> {
     ),
     clock,
   );
+  // US-063: persist the archive of optional future events 14 days past due.
+  const forecastArchive = new ArchiveExpiredOptionalEventsUseCase(
+    new PrismaForecastEventRepository(prisma),
+    clock,
+    { generate: (): string => randomUUID() },
+  );
   let running = false;
   const checkRetention = async (): Promise<void> => {
     if (running) return;
@@ -63,6 +71,11 @@ export async function bootstrap(): Promise<void> {
       await trashRetention.execute();
     } catch {
       process.stderr.write('Trash retention check failed.\n');
+    }
+    try {
+      await forecastArchive.execute();
+    } catch {
+      process.stderr.write('Forecast archive check failed.\n');
     } finally {
       running = false;
     }
