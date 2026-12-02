@@ -400,6 +400,9 @@ export class UndoForecastOccurrenceRealizationUseCase {
       },
     );
     if (undone === null) throw new ForecastOccurrenceNotRealizedError();
+    // The date may no longer occur (paused or ended since the confirmation):
+    // the answer then carries the copy kept by the resolution. It is not in
+    // the projection; listing the projection is the source of truth.
     const current = await this.locator.locateCurrent(parts, command.actorId);
     return {
       occurrence: current ?? undone.projectedOccurrence(),
