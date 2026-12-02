@@ -1,8 +1,13 @@
 import type {
+  ForecastDecisionWrite,
+  ForecastOccurrenceDecision,
+  ForecastOccurrenceDecisionRepository,
   ForecastOccurrenceResolutionRepository,
   ForecastRealizationWrite,
+  ForecastReopenWrite,
   ForecastUndoWrite,
   IdempotencyRequest,
+  RescheduledOccurrenceRef,
 } from '@seshat/application';
 import type {
   ForecastOccurrenceResolution,
@@ -16,7 +21,11 @@ import { Injectable } from '@nestjs/common';
 import { LazyPrismaClient } from '../platform/lazy-prisma-client.js';
 
 @Injectable()
-export class LazyForecastOccurrenceResolutionRepository implements ForecastOccurrenceResolutionRepository {
+export class LazyForecastOccurrenceResolutionRepository
+  implements
+    ForecastOccurrenceResolutionRepository,
+    ForecastOccurrenceDecisionRepository
+{
   private repository: PrismaForecastOccurrenceResolutionRepository | undefined;
 
   public constructor(private readonly prisma: LazyPrismaClient) {}
@@ -62,11 +71,47 @@ export class LazyForecastOccurrenceResolutionRepository implements ForecastOccur
     build: (
       resolution: ForecastOccurrenceResolution,
       transaction: Transaction,
+      replaced?: ForecastOccurrenceResolution | null,
     ) => ForecastUndoWrite,
   ): Promise<ForecastOccurrenceResolution | null> {
     return this.getRepository().undoAtomically(
       occurrenceId,
       ownerId,
+      expectedVersion,
+      build,
+    );
+  }
+
+  public listActiveReschedules(
+    ownerId: string,
+    window: ForecastWindow,
+    limit: number,
+  ): Promise<readonly RescheduledOccurrenceRef[]> {
+    return this.getRepository().listActiveReschedules(ownerId, window, limit);
+  }
+
+  public decideAtomically(
+    request: IdempotencyRequest,
+    write: ForecastDecisionWrite,
+    response: string,
+  ): Promise<string> {
+    return this.getRepository().decideAtomically(request, write, response);
+  }
+
+  public reopenAtomically(
+    occurrenceId: string,
+    ownerId: string,
+    state: ForecastOccurrenceDecision,
+    expectedVersion: number,
+    build: (
+      resolution: ForecastOccurrenceResolution,
+      replaced: ForecastOccurrenceResolution | null,
+    ) => ForecastReopenWrite,
+  ): Promise<ForecastOccurrenceResolution | null> {
+    return this.getRepository().reopenAtomically(
+      occurrenceId,
+      ownerId,
+      state,
       expectedVersion,
       build,
     );

@@ -20099,6 +20099,12 @@
                             "nullable": true,
                             "type": "integer"
                           },
+                          "rescheduledFrom": {
+                            "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "scheduledOn": {
                             "description": "Civil date: the recurrence date or the event due date.",
                             "format": "date",
@@ -20134,6 +20140,7 @@
                           "mandatory",
                           "ruleId",
                           "ruleVersion",
+                          "rescheduledFrom",
                           "scheduledOn",
                           "source",
                           "subcategoryId",
@@ -20209,6 +20216,412 @@
           }
         ],
         "summary": "Projected occurrences in [from, to) within 12 months; computed on read, never in any balance",
+        "tags": ["forecast"]
+      }
+    },
+    "/api/v1/forecast/occurrences/pending": {
+      "get": {
+        "description": "Obligations stay here until the holder records that they happened, reschedules or discards them (INV-024). Optional ones stay until 48 h after due. Ordered by date, then id. Computed on read; nothing is paid, transferred or received.",
+        "operationId": "ForecastOccurrenceController_pending",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Page size, 1 to 100 (default 50).",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "nextCursor of the previous page; absent for the first page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "dueAt": {
+                            "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "eventId": {
+                            "description": "Future event of an event occurrence; null for recurrences.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe.",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "ruleId": {
+                            "description": "Rule of a recurrence occurrence; null for events.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "ruleVersion": {
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "rescheduledFrom": {
+                            "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scheduledOn": {
+                            "description": "Civil date: the recurrence date or the event due date.",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "source": {
+                            "enum": ["recurrence", "event"],
+                            "type": "string"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "timeZone": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "overdue: past due and still pending (\"Vencida\"; obligations stay here until the holder resolves them, INV-024). expired: optional and 48 h or more past due, listed among the archived.",
+                            "enum": [
+                              "upcoming",
+                              "overdue",
+                              "expired",
+                              "undated"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "description",
+                          "dueAt",
+                          "eventId",
+                          "id",
+                          "kind",
+                          "mandatory",
+                          "ruleId",
+                          "ruleVersion",
+                          "rescheduledFrom",
+                          "scheduledOn",
+                          "source",
+                          "subcategoryId",
+                          "timeZone",
+                          "status"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "nextCursor": {
+                      "description": "Opaque cursor of the next page; null on the last page. A page with fewer items than the limit and a non-null cursor means the scan stopped at its per-request budget: request the next page to continue.",
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["items", "nextCursor"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed cursor, limit or unknown parameter"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "422": {
+            "description": "FORECAST_TOO_MANY_RULES or FORECAST_WINDOW_TOO_LARGE: too many sources to list."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Overdue occurrences still pending, since the start of each rule or event; paginated, outside the 12-month horizon",
+        "tags": ["forecast"]
+      }
+    },
+    "/api/v1/forecast/occurrences/archived": {
+      "get": {
+        "description": "They can be rescheduled, discarded or recorded through /forecast-occurrences/{occurrenceId}. Archived future events are listed by GET /forecast-events?lifecycle=archived.",
+        "operationId": "ForecastOccurrenceController_archived",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Page size, 1 to 100 (default 50).",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "nextCursor of the previous page; absent for the first page.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "dueAt": {
+                            "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "eventId": {
+                            "description": "Future event of an event occurrence; null for recurrences.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe.",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "ruleId": {
+                            "description": "Rule of a recurrence occurrence; null for events.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "ruleVersion": {
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "rescheduledFrom": {
+                            "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scheduledOn": {
+                            "description": "Civil date: the recurrence date or the event due date.",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "source": {
+                            "enum": ["recurrence", "event"],
+                            "type": "string"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "timeZone": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "description": "overdue: past due and still pending (\"Vencida\"; obligations stay here until the holder resolves them, INV-024). expired: optional and 48 h or more past due, listed among the archived.",
+                            "enum": [
+                              "upcoming",
+                              "overdue",
+                              "expired",
+                              "undated"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "description",
+                          "dueAt",
+                          "eventId",
+                          "id",
+                          "kind",
+                          "mandatory",
+                          "ruleId",
+                          "ruleVersion",
+                          "rescheduledFrom",
+                          "scheduledOn",
+                          "source",
+                          "subcategoryId",
+                          "timeZone",
+                          "status"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "nextCursor": {
+                      "description": "Opaque cursor of the next page; null on the last page. A page with fewer items than the limit and a non-null cursor means the scan stopped at its per-request budget: request the next page to continue.",
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["items", "nextCursor"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed cursor, limit or unknown parameter"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "422": {
+            "description": "FORECAST_TOO_MANY_RULES or FORECAST_WINDOW_TOO_LARGE: too many sources to list."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Optional recurrence occurrences 48 h or more past due, archived at read time; paginated",
         "tags": ["forecast"]
       }
     },
@@ -21790,6 +22203,12 @@
                       "nullable": true,
                       "type": "integer"
                     },
+                    "rescheduledFrom": {
+                      "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "scheduledOn": {
                       "description": "Civil date: the recurrence date or the event due date.",
                       "format": "date",
@@ -21806,6 +22225,43 @@
                     },
                     "timeZone": {
                       "type": "string"
+                    },
+                    "decision": {
+                      "description": "The active discard or reschedule (US-063); null otherwise. Neither records a transaction.",
+                      "nullable": true,
+                      "properties": {
+                        "decidedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "rescheduledOn": {
+                          "description": "New civil date of a reschedule; null for a discard.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": ["discarded", "rescheduled"],
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the discard or the reschedule.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "decidedAt",
+                        "rescheduledOn",
+                        "resolutionId",
+                        "state",
+                        "version"
+                      ],
+                      "type": "object"
                     },
                     "realization": {
                       "description": "The declared realization; null while projected.",
@@ -21839,8 +22295,13 @@
                       "type": "object"
                     },
                     "state": {
-                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.",
-                      "enum": ["projected", "confirmed"],
+                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.",
+                      "enum": [
+                        "projected",
+                        "confirmed",
+                        "discarded",
+                        "rescheduled"
+                      ],
                       "type": "string"
                     }
                   },
@@ -21861,10 +22322,12 @@
                     "mandatory",
                     "ruleId",
                     "ruleVersion",
+                    "rescheduledFrom",
                     "scheduledOn",
                     "source",
                     "subcategoryId",
                     "timeZone",
+                    "decision",
                     "realization",
                     "state"
                   ],
@@ -22060,6 +22523,12 @@
                       "nullable": true,
                       "type": "integer"
                     },
+                    "rescheduledFrom": {
+                      "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "scheduledOn": {
                       "description": "Civil date: the recurrence date or the event due date.",
                       "format": "date",
@@ -22076,6 +22545,43 @@
                     },
                     "timeZone": {
                       "type": "string"
+                    },
+                    "decision": {
+                      "description": "The active discard or reschedule (US-063); null otherwise. Neither records a transaction.",
+                      "nullable": true,
+                      "properties": {
+                        "decidedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "rescheduledOn": {
+                          "description": "New civil date of a reschedule; null for a discard.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": ["discarded", "rescheduled"],
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the discard or the reschedule.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "decidedAt",
+                        "rescheduledOn",
+                        "resolutionId",
+                        "state",
+                        "version"
+                      ],
+                      "type": "object"
                     },
                     "realization": {
                       "description": "The declared realization; null while projected.",
@@ -22109,8 +22615,13 @@
                       "type": "object"
                     },
                     "state": {
-                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.",
-                      "enum": ["projected", "confirmed"],
+                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.",
+                      "enum": [
+                        "projected",
+                        "confirmed",
+                        "discarded",
+                        "rescheduled"
+                      ],
                       "type": "string"
                     }
                   },
@@ -22131,10 +22642,12 @@
                     "mandatory",
                     "ruleId",
                     "ruleVersion",
+                    "rescheduledFrom",
                     "scheduledOn",
                     "source",
                     "subcategoryId",
                     "timeZone",
+                    "decision",
                     "realization",
                     "state"
                   ],
@@ -22271,6 +22784,12 @@
                       "nullable": true,
                       "type": "integer"
                     },
+                    "rescheduledFrom": {
+                      "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "scheduledOn": {
                       "description": "Civil date: the recurrence date or the event due date.",
                       "format": "date",
@@ -22287,6 +22806,43 @@
                     },
                     "timeZone": {
                       "type": "string"
+                    },
+                    "decision": {
+                      "description": "The active discard or reschedule (US-063); null otherwise. Neither records a transaction.",
+                      "nullable": true,
+                      "properties": {
+                        "decidedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "rescheduledOn": {
+                          "description": "New civil date of a reschedule; null for a discard.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": ["discarded", "rescheduled"],
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the discard or the reschedule.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "decidedAt",
+                        "rescheduledOn",
+                        "resolutionId",
+                        "state",
+                        "version"
+                      ],
+                      "type": "object"
                     },
                     "realization": {
                       "description": "The declared realization; null while projected.",
@@ -22320,8 +22876,13 @@
                       "type": "object"
                     },
                     "state": {
-                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.",
-                      "enum": ["projected", "confirmed"],
+                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.",
+                      "enum": [
+                        "projected",
+                        "confirmed",
+                        "discarded",
+                        "rescheduled"
+                      ],
                       "type": "string"
                     }
                   },
@@ -22342,10 +22903,12 @@
                     "mandatory",
                     "ruleId",
                     "ruleVersion",
+                    "rescheduledFrom",
                     "scheduledOn",
                     "source",
                     "subcategoryId",
                     "timeZone",
+                    "decision",
                     "realization",
                     "state"
                   ],
@@ -22376,6 +22939,1077 @@
           }
         ],
         "summary": "Undo the record: the linked entry goes to the trash and the occurrence is projected again",
+        "tags": ["forecast"]
+      }
+    },
+    "/api/v1/forecast-occurrences/{occurrenceId}/discard": {
+      "post": {
+        "description": "Records only that the holder no longer expects it. No transaction, no balance change.",
+        "operationId": "ForecastOccurrenceDecisionController_discard",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "occurrenceId",
+            "required": true,
+            "in": "path",
+            "description": "Opaque occurrence id from GET /forecast/occurrences.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Discarded; an identical retry within 24 h returns this same body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "One occurrence and the prefill of the \"registrar que aconteceu\" form. Seshat Finance never pays, transfers or receives anything.",
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "amount": {
+                      "description": "Positive decimal string in the currency (never a number).",
+                      "type": "string"
+                    },
+                    "categoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "costCenterId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyName": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "dueAt": {
+                      "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "eventId": {
+                      "description": "Future event of an event occurrence; null for recurrences.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe.",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["income", "expense"],
+                      "type": "string"
+                    },
+                    "mandatory": {
+                      "type": "boolean"
+                    },
+                    "ruleId": {
+                      "description": "Rule of a recurrence occurrence; null for events.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "ruleVersion": {
+                      "minimum": 1,
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "rescheduledFrom": {
+                      "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "scheduledOn": {
+                      "description": "Civil date: the recurrence date or the event due date.",
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": ["recurrence", "event"],
+                      "type": "string"
+                    },
+                    "subcategoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "decision": {
+                      "description": "The active discard or reschedule (US-063); null otherwise. Neither records a transaction.",
+                      "nullable": true,
+                      "properties": {
+                        "decidedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "rescheduledOn": {
+                          "description": "New civil date of a reschedule; null for a discard.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": ["discarded", "rescheduled"],
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the discard or the reschedule.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "decidedAt",
+                        "rescheduledOn",
+                        "resolutionId",
+                        "state",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "realization": {
+                      "description": "The declared realization; null while projected.",
+                      "nullable": true,
+                      "properties": {
+                        "confirmedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "transactionId": {
+                          "format": "uuid",
+                          "type": "string",
+                          "description": "The ordinary income or expense recorded by the holder."
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the realization.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "confirmedAt",
+                        "resolutionId",
+                        "transactionId",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.",
+                      "enum": [
+                        "projected",
+                        "confirmed",
+                        "discarded",
+                        "rescheduled"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "amount",
+                    "categoryId",
+                    "costCenterId",
+                    "counterpartyId",
+                    "counterpartyName",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "description",
+                    "dueAt",
+                    "eventId",
+                    "id",
+                    "kind",
+                    "mandatory",
+                    "ruleId",
+                    "ruleVersion",
+                    "rescheduledFrom",
+                    "scheduledOn",
+                    "source",
+                    "subcategoryId",
+                    "timeZone",
+                    "decision",
+                    "realization",
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed occurrence id or Idempotency-Key"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "FORECAST_OCCURRENCE_NOT_FOUND: not an owned recurrence occurrence"
+          },
+          "409": {
+            "description": "FORECAST_OCCURRENCE_ALREADY_RESOLVED: already recorded or discarded (a reschedule is replaced instead). Also: Idempotency-Key reused with another payload or still running, or the rule changed meanwhile."
+          },
+          "422": {
+            "description": "FORECAST_OCCURRENCE_NOT_RECURRENCE: a future event occurrence; use /forecast-events."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Discard a recurrence occurrence: it is no longer expected and leaves the projection",
+        "tags": ["forecast"]
+      },
+      "delete": {
+        "operationId": "ForecastOccurrenceDecisionController_undoDiscard",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Current decision version. Missing: 428. Stale: 409.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "occurrenceId",
+            "required": true,
+            "in": "path",
+            "description": "Opaque occurrence id from GET /forecast/occurrences.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "One occurrence and the prefill of the \"registrar que aconteceu\" form. Seshat Finance never pays, transfers or receives anything.",
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "amount": {
+                      "description": "Positive decimal string in the currency (never a number).",
+                      "type": "string"
+                    },
+                    "categoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "costCenterId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyName": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "dueAt": {
+                      "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "eventId": {
+                      "description": "Future event of an event occurrence; null for recurrences.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe.",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["income", "expense"],
+                      "type": "string"
+                    },
+                    "mandatory": {
+                      "type": "boolean"
+                    },
+                    "ruleId": {
+                      "description": "Rule of a recurrence occurrence; null for events.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "ruleVersion": {
+                      "minimum": 1,
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "rescheduledFrom": {
+                      "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "scheduledOn": {
+                      "description": "Civil date: the recurrence date or the event due date.",
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": ["recurrence", "event"],
+                      "type": "string"
+                    },
+                    "subcategoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "decision": {
+                      "description": "The active discard or reschedule (US-063); null otherwise. Neither records a transaction.",
+                      "nullable": true,
+                      "properties": {
+                        "decidedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "rescheduledOn": {
+                          "description": "New civil date of a reschedule; null for a discard.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": ["discarded", "rescheduled"],
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the discard or the reschedule.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "decidedAt",
+                        "rescheduledOn",
+                        "resolutionId",
+                        "state",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "realization": {
+                      "description": "The declared realization; null while projected.",
+                      "nullable": true,
+                      "properties": {
+                        "confirmedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "transactionId": {
+                          "format": "uuid",
+                          "type": "string",
+                          "description": "The ordinary income or expense recorded by the holder."
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the realization.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "confirmedAt",
+                        "resolutionId",
+                        "transactionId",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.",
+                      "enum": [
+                        "projected",
+                        "confirmed",
+                        "discarded",
+                        "rescheduled"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "amount",
+                    "categoryId",
+                    "costCenterId",
+                    "counterpartyId",
+                    "counterpartyName",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "description",
+                    "dueAt",
+                    "eventId",
+                    "id",
+                    "kind",
+                    "mandatory",
+                    "ruleId",
+                    "ruleVersion",
+                    "rescheduledFrom",
+                    "scheduledOn",
+                    "source",
+                    "subcategoryId",
+                    "timeZone",
+                    "decision",
+                    "realization",
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed occurrence id or If-Match"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "FORECAST_OCCURRENCE_NOT_DISCARDED: the owned occurrence is not discarded"
+          },
+          "409": {
+            "description": "Stale If-Match version"
+          },
+          "428": {
+            "description": "If-Match missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Undo the discard: the occurrence is expected again",
+        "tags": ["forecast"]
+      }
+    },
+    "/api/v1/forecast-occurrences/{occurrenceId}/reschedule": {
+      "post": {
+        "description": "The occurrence is projected on the new date and can be recorded there, at most once. The rule is not changed. No transaction, no balance change.",
+        "operationId": "ForecastOccurrenceDecisionController_reschedule",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "occurrenceId",
+            "required": true,
+            "in": "path",
+            "description": "Opaque occurrence id from GET /forecast/occurrences.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "on": {
+                    "description": "New civil date in the occurrence zone, from today until before today + 12 months.",
+                    "format": "date",
+                    "type": "string"
+                  }
+                },
+                "required": ["on"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rescheduled; an identical retry within 24 h returns this same body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "One occurrence and the prefill of the \"registrar que aconteceu\" form. Seshat Finance never pays, transfers or receives anything.",
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "amount": {
+                      "description": "Positive decimal string in the currency (never a number).",
+                      "type": "string"
+                    },
+                    "categoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "costCenterId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyName": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "dueAt": {
+                      "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "eventId": {
+                      "description": "Future event of an event occurrence; null for recurrences.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe.",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["income", "expense"],
+                      "type": "string"
+                    },
+                    "mandatory": {
+                      "type": "boolean"
+                    },
+                    "ruleId": {
+                      "description": "Rule of a recurrence occurrence; null for events.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "ruleVersion": {
+                      "minimum": 1,
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "rescheduledFrom": {
+                      "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "scheduledOn": {
+                      "description": "Civil date: the recurrence date or the event due date.",
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": ["recurrence", "event"],
+                      "type": "string"
+                    },
+                    "subcategoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "decision": {
+                      "description": "The active discard or reschedule (US-063); null otherwise. Neither records a transaction.",
+                      "nullable": true,
+                      "properties": {
+                        "decidedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "rescheduledOn": {
+                          "description": "New civil date of a reschedule; null for a discard.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": ["discarded", "rescheduled"],
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the discard or the reschedule.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "decidedAt",
+                        "rescheduledOn",
+                        "resolutionId",
+                        "state",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "realization": {
+                      "description": "The declared realization; null while projected.",
+                      "nullable": true,
+                      "properties": {
+                        "confirmedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "transactionId": {
+                          "format": "uuid",
+                          "type": "string",
+                          "description": "The ordinary income or expense recorded by the holder."
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the realization.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "confirmedAt",
+                        "resolutionId",
+                        "transactionId",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.",
+                      "enum": [
+                        "projected",
+                        "confirmed",
+                        "discarded",
+                        "rescheduled"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "amount",
+                    "categoryId",
+                    "costCenterId",
+                    "counterpartyId",
+                    "counterpartyName",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "description",
+                    "dueAt",
+                    "eventId",
+                    "id",
+                    "kind",
+                    "mandatory",
+                    "ruleId",
+                    "ruleVersion",
+                    "rescheduledFrom",
+                    "scheduledOn",
+                    "source",
+                    "subcategoryId",
+                    "timeZone",
+                    "decision",
+                    "realization",
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body, occurrence id or Idempotency-Key"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "FORECAST_OCCURRENCE_NOT_FOUND: not an owned recurrence occurrence"
+          },
+          "409": {
+            "description": "FORECAST_OCCURRENCE_ALREADY_RESOLVED: already recorded or discarded (a reschedule is replaced instead). Also: Idempotency-Key reused with another payload or still running, or the rule changed meanwhile."
+          },
+          "422": {
+            "description": "FORECAST_RESCHEDULE_DATE_OUT_OF_RANGE: before today or at/after today + 12 months. FORECAST_OCCURRENCE_NOT_RECURRENCE: a future event occurrence. UNPROCESSABLE_REQUEST: impossible date."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reschedule a recurrence occurrence to a new date; same id, still expected",
+        "tags": ["forecast"]
+      },
+      "delete": {
+        "operationId": "ForecastOccurrenceDecisionController_undoReschedule",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Current decision version. Missing: 428. Stale: 409.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "occurrenceId",
+            "required": true,
+            "in": "path",
+            "description": "Opaque occurrence id from GET /forecast/occurrences.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "One occurrence and the prefill of the \"registrar que aconteceu\" form. Seshat Finance never pays, transfers or receives anything.",
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "amount": {
+                      "description": "Positive decimal string in the currency (never a number).",
+                      "type": "string"
+                    },
+                    "categoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "costCenterId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyName": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "dueAt": {
+                      "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "eventId": {
+                      "description": "Future event of an event occurrence; null for recurrences.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe.",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["income", "expense"],
+                      "type": "string"
+                    },
+                    "mandatory": {
+                      "type": "boolean"
+                    },
+                    "ruleId": {
+                      "description": "Rule of a recurrence occurrence; null for events.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "ruleVersion": {
+                      "minimum": 1,
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "rescheduledFrom": {
+                      "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                      "format": "date",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "scheduledOn": {
+                      "description": "Civil date: the recurrence date or the event due date.",
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": ["recurrence", "event"],
+                      "type": "string"
+                    },
+                    "subcategoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "decision": {
+                      "description": "The active discard or reschedule (US-063); null otherwise. Neither records a transaction.",
+                      "nullable": true,
+                      "properties": {
+                        "decidedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "rescheduledOn": {
+                          "description": "New civil date of a reschedule; null for a discard.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": ["discarded", "rescheduled"],
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the discard or the reschedule.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "decidedAt",
+                        "rescheduledOn",
+                        "resolutionId",
+                        "state",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "realization": {
+                      "description": "The declared realization; null while projected.",
+                      "nullable": true,
+                      "properties": {
+                        "confirmedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "transactionId": {
+                          "format": "uuid",
+                          "type": "string",
+                          "description": "The ordinary income or expense recorded by the holder."
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the realization.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "confirmedAt",
+                        "resolutionId",
+                        "transactionId",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.",
+                      "enum": [
+                        "projected",
+                        "confirmed",
+                        "discarded",
+                        "rescheduled"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "amount",
+                    "categoryId",
+                    "costCenterId",
+                    "counterpartyId",
+                    "counterpartyName",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "description",
+                    "dueAt",
+                    "eventId",
+                    "id",
+                    "kind",
+                    "mandatory",
+                    "ruleId",
+                    "ruleVersion",
+                    "rescheduledFrom",
+                    "scheduledOn",
+                    "source",
+                    "subcategoryId",
+                    "timeZone",
+                    "decision",
+                    "realization",
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed occurrence id or If-Match"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "FORECAST_OCCURRENCE_NOT_RESCHEDULED: the owned occurrence is not rescheduled"
+          },
+          "409": {
+            "description": "Stale If-Match version"
+          },
+          "428": {
+            "description": "If-Match missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Undo the reschedule: the occurrence is back on its original date",
         "tags": ["forecast"]
       }
     },

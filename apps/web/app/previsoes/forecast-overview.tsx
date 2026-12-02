@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import {
-  Fragment,
   useCallback,
   useEffect,
   useRef,
@@ -16,20 +15,23 @@ import {
   formatTotals,
   groupByMonth,
   isForecastView,
-  mandatoryText,
   monthLabel,
   monthWindow,
   nextMonthStart,
-  occurrenceDateText,
-  sourceText,
   windowMonths,
   type ForecastView,
   type MonthGroup,
 } from './forecast-presentation';
-import { RealizationForm, type Recorded } from './realization-form';
-import { realizationPrefix } from './realization-presentation';
+import { projectedStatusLabel } from './decision-presentation';
+import { ChangeNotice, type Changed } from './occurrence-decision';
+import { OccurrencePageList } from './occurrence-page-list';
 import {
-  formatAmount,
+  OccurrenceRows,
+  OccurrenceTable as RowsTable,
+  type Acting,
+  type Panel,
+} from './occurrence-rows';
+import {
   formatCivilDate,
   localToday,
 } from './recorrencias/recurrence-presentation';
@@ -41,14 +43,6 @@ type Load =
   | Readonly<{ status: 'loading' }>
   | Readonly<{ status: 'ready'; view: ForecastView }>
   | Readonly<{ status: 'error'; text: string; unauthorized: boolean }>;
-type Realizing = Readonly<{
-  /** Occurrence whose "Registrar que aconteceu" form is open. */
-  openId: string | null;
-  open: (occurrenceId: string) => void;
-  close: (occurrenceId: string) => void;
-  recorded: (recorded: Recorded) => void;
-  reload: () => void;
-}>;
 type Fetched =
   | Readonly<{ ok: true; view: ForecastView }>
   | Readonly<{ ok: false; status: number; code: unknown }>;
@@ -97,8 +91,10 @@ export function ForecastOverview(): ReactNode {
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const [selection, setSelection] = useState<Selection>(0);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [notice, setNotice] = useState<Changed | null>(null);
+  // Bumped after every change: the pending list rereads its first page.
+  const [revision, setRevision] = useState(0);
   const request = useRef(0);
   // Id of the element to focus after the next render.
   const pendingFocus = useRef<string | null>(null);
@@ -163,36 +159,35 @@ export function ForecastOverview(): ReactNode {
   function select(next: Selection): void {
     if (bounds === null) return;
     setSelection(next);
-    setOpenId(null);
+    setPanel(null);
     setNotice(null);
     void show(periodOf(next, bounds));
   }
 
   const refresh = useCallback(async (): Promise<void> => {
-    setOpenId(null);
+    setPanel(null);
+    setRevision((value) => value + 1);
     if (bounds === null) await discover();
     else await show(periodOf(selection, bounds));
   }, [bounds, discover, selection, show]);
 
-  const realizing: Realizing = {
-    close: (occurrenceId) => {
-      setOpenId(null);
-      pendingFocus.current = `${realizationPrefix(occurrenceId)}-open`;
-    },
-    open: (occurrenceId) => {
-      setNotice(null);
-      setOpenId(occurrenceId);
-    },
-    openId,
-    recorded: ({ text }) => {
-      // The occurrence leaves the projection: reread it and announce why.
-      setNotice(text);
-      pendingFocus.current = 'forecast-notice';
-      void refresh();
-    },
+  const announce = (changed: Changed): void => {
+    // The occurrence moved or left the projection: reread and say why.
+    setNotice(changed);
+    pendingFocus.current = 'forecast-notice';
+    void refresh();
+  };
+
+  const acting: Acting = {
+    changed: announce,
+    panel,
     reload: () => {
       setNotice(null);
       void refresh();
+    },
+    setPanel: (next) => {
+      if (next !== null) setNotice(null);
+      setPanel(next);
     },
   };
 
@@ -219,6 +214,7 @@ export function ForecastOverview(): ReactNode {
         <Link href="/investimentos">Investimentos</Link>
         <Link href="/previsoes/recorrencias">Recorrências</Link>
         <Link href="/previsoes/eventos">Eventos futuros</Link>
+        <Link href="/previsoes/arquivados">Arquivados</Link>
         <Link href="/preferencias">Preferências</Link>
       </header>
       <main
@@ -243,6 +239,7 @@ export function ForecastOverview(): ReactNode {
           <div className="account-actions">
             <Link href="/previsoes/recorrencias">Gerenciar recorrências</Link>
             <Link href="/previsoes/eventos">Gerenciar eventos futuros</Link>
+            <Link href="/previsoes/arquivados">Ver arquivados</Link>
           </div>
         </div>
         <p className="form-message warning" role="note">
@@ -276,6 +273,29 @@ export function ForecastOverview(): ReactNode {
             12 meses
           </button>
         </div>
+        {notice !== null && (
+          <ChangeNotice
+            id="forecast-notice"
+            notice={notice}
+            onReload={acting.reload}
+            onUndone={announce}
+          />
+        )}
+        <section aria-labelledby="forecast-pending-title">
+          <h2 id="forecast-pending-title">Pendências</h2>
+          <p>
+            Ocorrências vencidas que ainda esperam uma decisão sua: registre que
+            aconteceram (a data pode ser passada), reagende ou descarte.
+            Obrigações ficam aqui até você resolver; opcionais vão para os{' '}
+            <Link href="/previsoes/arquivados">arquivados</Link> 48 horas após o
+            vencimento.
+          </p>
+          <OccurrencePageList
+            acting={acting}
+            list="pending"
+            revision={revision}
+          />
+        </section>
         <section aria-labelledby="forecast-period-title">
           <h2 id="forecast-period-title">{periodTitle}</h2>
           {period !== null && (
@@ -314,16 +334,6 @@ export function ForecastOverview(): ReactNode {
               </button>
             </div>
           )}
-          {notice !== null && (
-            <p
-              className="form-message"
-              id="forecast-notice"
-              role="status"
-              tabIndex={-1}
-            >
-              {notice}
-            </p>
-          )}
           {load.status === 'loading' && (
             <p role="status">Carregando previsão…</p>
           )}
@@ -347,8 +357,9 @@ export function ForecastOverview(): ReactNode {
           )}
           {load.status === 'ready' && (
             <ForecastBody
+              acting={acting}
               byMonth={selection === 'horizon'}
-              realizing={realizing}
+              today={bounds?.today ?? load.view.from}
               view={load.view}
             />
           )}
@@ -359,92 +370,21 @@ export function ForecastOverview(): ReactNode {
 }
 
 function OccurrenceTable({
+  acting,
   group,
-  realizing,
-}: Readonly<{ group: MonthGroup; realizing: Realizing }>): ReactNode {
+  today,
+}: Readonly<{ acting: Acting; group: MonthGroup; today: string }>): ReactNode {
   return (
-    <div
-      aria-label={`Tabela de ocorrências de ${group.label}`}
-      className="table-scroll"
-      role="region"
-      tabIndex={0}
+    <RowsTable
+      caption={`Ocorrências previstas em ${group.label}`}
+      region={`Tabela de ocorrências de ${group.label}`}
     >
-      <table className="stack-table">
-        <caption>Ocorrências previstas em {group.label}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Data</th>
-            <th scope="col">Origem</th>
-            <th scope="col">Tipo</th>
-            <th scope="col">Valor</th>
-            <th scope="col">Situação</th>
-            <th scope="col">Ação</th>
-          </tr>
-        </thead>
-        <tbody>
-          {group.occurrences.map((item) => {
-            const prefix = realizationPrefix(item.id);
-            const open = realizing.openId === item.id;
-            return (
-              <Fragment key={item.id}>
-                <tr>
-                  <td data-label="Data">{occurrenceDateText(item)}</td>
-                  <td data-label="Origem">
-                    {sourceText(item)}
-                    {item.counterpartyName === null
-                      ? ''
-                      : ` · ${item.counterpartyName}`}
-                  </td>
-                  <td data-label="Tipo">
-                    {item.kind === 'income'
-                      ? 'Entrada prevista'
-                      : 'Saída prevista'}
-                  </td>
-                  <td data-label="Valor">
-                    {formatAmount(item.amount, item.currencyCode)}
-                  </td>
-                  <td data-label="Situação">
-                    Previsto · {mandatoryText(item)}
-                  </td>
-                  <td data-label="Ação">
-                    <button
-                      aria-controls={open ? `${prefix}-panel` : undefined}
-                      aria-expanded={open}
-                      aria-label={`Registrar que aconteceu: ${sourceText(item)} em ${occurrenceDateText(item)}`}
-                      className="table-action"
-                      disabled={realizing.openId !== null && !open}
-                      id={`${prefix}-open`}
-                      onClick={() => {
-                        if (open) realizing.close(item.id);
-                        else realizing.open(item.id);
-                      }}
-                      type="button"
-                    >
-                      Registrar que aconteceu
-                    </button>
-                  </td>
-                </tr>
-                {open && (
-                  <tr className="realization-row">
-                    <td colSpan={6} id={`${prefix}-panel`}>
-                      <RealizationForm
-                        label={sourceText(item)}
-                        occurrenceId={item.id}
-                        onCancel={() => {
-                          realizing.close(item.id);
-                        }}
-                        onRecorded={realizing.recorded}
-                        onReload={realizing.reload}
-                      />
-                    </td>
-                  </tr>
-                )}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+      <OccurrenceRows
+        acting={acting}
+        items={group.occurrences}
+        statusOf={(item) => projectedStatusLabel(item, today)}
+      />
+    </RowsTable>
   );
 }
 
@@ -453,12 +393,14 @@ function OccurrenceTable({
  * the period heading already names the month, so it is not repeated.
  */
 function ForecastBody({
+  acting,
   byMonth,
-  realizing,
+  today,
   view,
 }: Readonly<{
+  acting: Acting;
   byMonth: boolean;
-  realizing: Realizing;
+  today: string;
   view: ForecastView;
 }>): ReactNode {
   if (view.occurrences.length === 0)
@@ -507,13 +449,14 @@ function ForecastBody({
             key={group.month}
           >
             <h3 id={`forecast-${group.month}`}>{group.label}</h3>
-            <OccurrenceTable group={group} realizing={realizing} />
+            <OccurrenceTable acting={acting} group={group} today={today} />
           </section>
         ) : (
           <OccurrenceTable
+            acting={acting}
             group={group}
             key={group.month}
-            realizing={realizing}
+            today={today}
           />
         ),
       )}

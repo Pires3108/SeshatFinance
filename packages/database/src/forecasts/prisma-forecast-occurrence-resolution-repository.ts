@@ -1,12 +1,18 @@
 import {
   ForecastOccurrenceAlreadyResolvedError,
   ForecastOccurrenceNotFoundError,
+  ForecastOccurrenceNotRecurrenceError,
   ForecastRealizationVersionConflictError,
   InvalidForecastRealizationReferenceError,
+  type ForecastDecisionWrite,
+  type ForecastOccurrenceDecision,
+  type ForecastOccurrenceDecisionRepository,
   type ForecastOccurrenceResolutionRepository,
   type ForecastRealizationWrite,
+  type ForecastReopenWrite,
   type ForecastUndoWrite,
   type IdempotencyRequest,
+  type RescheduledOccurrenceRef,
 } from '@seshat/application';
 import {
   decodeOccurrenceId,
@@ -17,10 +23,12 @@ import {
   recurrenceResolutionKey,
   InvalidOccurrenceResolutionError,
   CivilDate,
+  rescheduledProjected,
   resolveEventOccurrence,
   resolveOccurrence,
   snapshotOfProjected,
   Transaction,
+  type FinancialAuditEvent,
   type ForecastWindow,
   type OccurrenceIdParts,
   type OccurrenceResolutionState,
@@ -50,12 +58,18 @@ type PersistedResolution =
 type PersistedTransaction = Prisma.TransactionGetPayload<object>;
 
 /**
- * Resolutions of projected occurrences (US-062, ADR-045). A confirmation
- * writes the declared transaction, the resolution and the audit in one
- * transaction, serialized by a lock on the rule or the event; partial
- * unique indexes keep at most one active resolution per occurrence.
+ * Resolutions of projected occurrences (US-062, US-063, ADR-045). A
+ * confirmation writes the declared transaction, the resolution and the
+ * audit in one transaction; a discard or a reschedule writes the resolution
+ * and the audit only (no transaction, INV-020). Every write is serialized
+ * by a lock on the rule or the event, and partial unique indexes keep at
+ * most one active resolution per occurrence.
  */
-export class PrismaForecastOccurrenceResolutionRepository implements ForecastOccurrenceResolutionRepository {
+export class PrismaForecastOccurrenceResolutionRepository
+  implements
+    ForecastOccurrenceResolutionRepository,
+    ForecastOccurrenceDecisionRepository
+{
   private readonly transactions: PrismaTransactionRunner;
 
   public constructor(
@@ -151,10 +165,135 @@ export class PrismaForecastOccurrenceResolutionRepository implements ForecastOcc
     return realized;
   }
 
-  public async confirmAtomically(
+  /** Active reschedules by new date (US-063), at most `limit + 1`. */
+  public async listActiveReschedules(
+    ownerId: string,
+    window: ForecastWindow,
+    limit: number,
+  ): Promise<readonly RescheduledOccurrenceRef[]> {
+    const rows = await this.client.forecastOccurrenceResolution.findMany({
+      orderBy: [{ rescheduledOn: 'asc' }, { id: 'asc' }],
+      select: { rescheduledOn: true, ruleId: true, scheduledOn: true },
+      take: limit + 1,
+      where: {
+        ownerId,
+        rescheduledOn: {
+          gte: civilDate(window.from.toString()),
+          lt: civilDate(window.toExclusive.toString()),
+        },
+        source: 'recurrence',
+        state: 'rescheduled',
+        undoneAt: null,
+      },
+    });
+    const refs: RescheduledOccurrenceRef[] = [];
+    for (const row of rows) {
+      if (
+        row.ruleId === null ||
+        row.scheduledOn === null ||
+        row.rescheduledOn === null
+      ) {
+        continue;
+      }
+      refs.push({
+        rescheduledOn: CivilDate.parse(isoDate(row.rescheduledOn)),
+        ruleId: row.ruleId,
+        scheduledOn: CivilDate.parse(isoDate(row.scheduledOn)),
+      });
+    }
+    return refs;
+  }
+
+  public confirmAtomically(
     request: IdempotencyRequest,
     write: ForecastRealizationWrite,
     response: string,
+  ): Promise<string> {
+    return this.resolveAtomically(
+      request,
+      write.resolution,
+      write.supersedes ?? null,
+      write.auditEvents,
+      response,
+      async (client) => {
+        await lockUsableAccount(client, write.transaction, request.ownerId);
+        await insertEntry(client, write.transaction, write.timeZone);
+      },
+    );
+  }
+
+  /** A discard or a reschedule of a recurrence occurrence (US-063). */
+  public decideAtomically(
+    request: IdempotencyRequest,
+    write: ForecastDecisionWrite,
+    response: string,
+  ): Promise<string> {
+    const parts = decodeOccurrenceId(write.resolution.occurrenceId);
+    if (parts.source !== 'recurrence') {
+      return Promise.reject(new ForecastOccurrenceNotRecurrenceError());
+    }
+    return this.resolveAtomically(
+      request,
+      write.resolution,
+      write.supersedes,
+      write.auditEvents,
+      response,
+      () => Promise.resolve(),
+    );
+  }
+
+  /** Undoes a discard or a reschedule (US-063); no transaction involved. */
+  public reopenAtomically(
+    occurrenceId: string,
+    ownerId: string,
+    state: ForecastOccurrenceDecision,
+    expectedVersion: number,
+    build: (
+      resolution: ForecastOccurrenceResolution,
+      replaced: ForecastOccurrenceResolution | null,
+    ) => ForecastReopenWrite,
+  ): Promise<ForecastOccurrenceResolution | null> {
+    const parts = decodeOccurrenceId(occurrenceId);
+    return this.transactions.run(async () => {
+      const client = this.transactions.transactionClient;
+      const row = await lockActiveResolution(client, parts, ownerId, state);
+      if (row === null) return null;
+      if (row.version !== expectedVersion) {
+        throw new ForecastRealizationVersionConflictError();
+      }
+      const replacedRow = await findReplaced(client, row.id, ownerId);
+      const write = build(
+        restore(row),
+        replacedRow === null ? null : restore(replacedRow),
+      );
+      const resolution = write.resolution.toSnapshot();
+      const updated = await client.forecastOccurrenceResolution.updateMany({
+        data: { undoneAt: resolution.undoneAt, version: resolution.version },
+        where: { id: row.id, ownerId, undoneAt: null, version: row.version },
+      });
+      if (updated.count !== 1) {
+        throw new ForecastRealizationVersionConflictError();
+      }
+      await reactivate(client, replacedRow, write.reactivated, ownerId);
+      for (const event of write.auditEvents) {
+        await insertFinancialAuditEvent(client, event);
+      }
+      return write.resolution;
+    });
+  }
+
+  /**
+   * Claims the key, locks the source, checks the occurrence and its active
+   * resolution (none, or exactly the reschedule being replaced), then
+   * writes everything in one transaction.
+   */
+  private async resolveAtomically(
+    request: IdempotencyRequest,
+    created: ForecastOccurrenceResolution,
+    supersedes: ForecastOccurrenceResolution | null,
+    auditEvents: readonly FinancialAuditEvent[],
+    response: string,
+    beforeInsert: (client: TransactionClient) => Promise<void>,
   ): Promise<string> {
     try {
       return await forecastWriteGuard(
@@ -162,14 +301,44 @@ export class PrismaForecastOccurrenceResolutionRepository implements ForecastOcc
           const client = this.transactions.transactionClient;
           const replayed = await claimIdempotencyKey(client, request);
           if (replayed !== null) return replayed;
-          const resolution = write.resolution.toSnapshot();
+          const resolution = created.toSnapshot();
           const parts = decodeOccurrenceId(resolution.occurrenceId);
-          const occurrence = await lockAndResolve(
-            client,
-            parts,
-            request.ownerId,
-          );
-          if (occurrence === null) throw new ForecastOccurrenceNotFoundError();
+          const located = await lockAndResolve(client, parts, request.ownerId);
+          if (located === null) throw new ForecastOccurrenceNotFoundError();
+          const active = await client.forecastOccurrenceResolution.findFirst({
+            select: {
+              id: true,
+              rescheduledOn: true,
+              state: true,
+              version: true,
+            },
+            where: activeWhere(parts, request.ownerId),
+          });
+          const replaced = supersedes?.toSnapshot() ?? null;
+          if (replaced === null) {
+            if (active !== null) {
+              throw new ForecastOccurrenceAlreadyResolvedError();
+            }
+          } else {
+            if (active === null) {
+              throw new ForecastRealizationVersionConflictError();
+            }
+            if (active.id !== replaced.id || active.state !== 'rescheduled') {
+              throw new ForecastOccurrenceAlreadyResolvedError();
+            }
+            // The caller undid `supersedes`: it is one version ahead.
+            if (active.version !== replaced.version - 1) {
+              throw new ForecastRealizationVersionConflictError();
+            }
+          }
+          const movedTo = active?.rescheduledOn ?? null;
+          const occurrence =
+            movedTo === null
+              ? located
+              : rescheduledProjected(
+                  located,
+                  CivilDate.parse(isoDate(movedTo)),
+                );
           // The rule or the event changed after the form was read.
           if (
             JSON.stringify(snapshotOfProjected(occurrence)) !==
@@ -177,15 +346,26 @@ export class PrismaForecastOccurrenceResolutionRepository implements ForecastOcc
           ) {
             throw new ForecastRealizationVersionConflictError();
           }
-          const active = await client.forecastOccurrenceResolution.findFirst({
-            select: { id: true },
-            where: activeWhere(parts, request.ownerId),
-          });
-          if (active !== null) {
-            throw new ForecastOccurrenceAlreadyResolvedError();
+          if (replaced !== null) {
+            const undone = await client.forecastOccurrenceResolution.updateMany(
+              {
+                data: {
+                  undoneAt: replaced.undoneAt,
+                  version: replaced.version,
+                },
+                where: {
+                  id: replaced.id,
+                  ownerId: request.ownerId,
+                  undoneAt: null,
+                  version: replaced.version - 1,
+                },
+              },
+            );
+            if (undone.count !== 1) {
+              throw new ForecastRealizationVersionConflictError();
+            }
           }
-          await lockUsableAccount(client, write.transaction, request.ownerId);
-          await insertEntry(client, write.transaction, write.timeZone);
+          await beforeInsert(client);
           await client.forecastOccurrenceResolution.create({
             data: {
               createdAt: resolution.createdAt,
@@ -210,7 +390,14 @@ export class PrismaForecastOccurrenceResolutionRepository implements ForecastOcc
               version: resolution.version,
             },
           });
-          for (const event of write.auditEvents) {
+          if (replaced !== null) {
+            // Linked after the insert: the key references the new row.
+            await client.forecastOccurrenceResolution.update({
+              data: { replacedById: resolution.id },
+              where: { id: replaced.id },
+            });
+          }
+          for (const event of auditEvents) {
             await insertFinancialAuditEvent(client, event);
           }
           await storeIdempotentResponse(client, request, response);
@@ -237,31 +424,19 @@ export class PrismaForecastOccurrenceResolutionRepository implements ForecastOcc
     build: (
       resolution: ForecastOccurrenceResolution,
       transaction: Transaction,
+      replaced?: ForecastOccurrenceResolution | null,
     ) => ForecastUndoWrite,
   ): Promise<ForecastOccurrenceResolution | null> {
     const parts = decodeOccurrenceId(occurrenceId);
     return this.transactions.run(async () => {
       const client = this.transactions.transactionClient;
-      // Same lock order as the confirmation: the source first.
-      if (parts.source === 'recurrence') {
-        await lockRecurrenceRule(client, parts.ruleId, ownerId);
-      } else {
-        await lockForecastEvent(client, parts.eventId, ownerId);
-      }
-      const found = await client.forecastOccurrenceResolution.findFirst({
-        select: { id: true },
-        where: activeWhere(parts, ownerId),
-      });
-      if (found === null) return null;
-      await client.$queryRaw`
-        SELECT "id" FROM "forecast_occurrence_resolutions"
-        WHERE "id" = ${found.id}::uuid AND "owner_id" = ${ownerId}::uuid
-        FOR UPDATE
-      `;
-      const row = await client.forecastOccurrenceResolution.findUniqueOrThrow({
-        where: { id: found.id },
-      });
-      if (row.undoneAt !== null) return null;
+      const row = await lockActiveResolution(
+        client,
+        parts,
+        ownerId,
+        'confirmed',
+      );
+      if (row === null) return null;
       if (row.version !== expectedVersion) {
         throw new ForecastRealizationVersionConflictError();
       }
@@ -273,7 +448,12 @@ export class PrismaForecastOccurrenceResolutionRepository implements ForecastOcc
       const entryRow = await client.transaction.findFirstOrThrow({
         where: { id: row.transactionId, ownerId },
       });
-      const write = build(restore(row), restoreEntry(entryRow));
+      const replacedRow = await findReplaced(client, row.id, ownerId);
+      const write = build(
+        restore(row),
+        restoreEntry(entryRow),
+        replacedRow === null ? null : restore(replacedRow),
+      );
       const resolution = write.resolution.toSnapshot();
       const updated = await client.forecastOccurrenceResolution.updateMany({
         data: { undoneAt: resolution.undoneAt, version: resolution.version },
@@ -282,6 +462,8 @@ export class PrismaForecastOccurrenceResolutionRepository implements ForecastOcc
       if (updated.count !== 1) {
         throw new ForecastRealizationVersionConflictError();
       }
+      // After the undo above, so the one-active-per-date index holds.
+      await reactivate(client, replacedRow, write.reactivated ?? null, ownerId);
       const entry = write.transaction.toSnapshot();
       const saved = await client.transaction.updateMany({
         data: {
@@ -301,6 +483,80 @@ export class PrismaForecastOccurrenceResolutionRepository implements ForecastOcc
       return write.resolution;
     });
   }
+}
+
+/**
+ * The reschedule `id` replaced (US-063). The source is already locked, so
+ * no other write can touch it.
+ */
+function findReplaced(
+  client: TransactionClient,
+  id: string,
+  ownerId: string,
+): Promise<PersistedResolution | null> {
+  return client.forecastOccurrenceResolution.findFirst({
+    where: { ownerId, replacedById: id, state: 'rescheduled' },
+  });
+}
+
+/** Brings the replaced reschedule back and drops its link. */
+async function reactivate(
+  client: TransactionClient,
+  row: PersistedResolution | null,
+  reactivated: ForecastOccurrenceResolution | null,
+  ownerId: string,
+): Promise<void> {
+  if (row === null || reactivated === null) return;
+  const snapshot = reactivated.toSnapshot();
+  if (snapshot.id !== row.id || snapshot.undoneAt !== null) {
+    throw new InvalidOccurrenceResolutionError(
+      'Only the replaced reschedule can be reactivated.',
+    );
+  }
+  const updated = await client.forecastOccurrenceResolution.updateMany({
+    data: { replacedById: null, undoneAt: null, version: snapshot.version },
+    where: {
+      id: row.id,
+      ownerId,
+      replacedById: { not: null },
+      version: row.version,
+    },
+  });
+  if (updated.count !== 1) {
+    throw new ForecastRealizationVersionConflictError();
+  }
+}
+
+/**
+ * Locks the source first (the order of every resolution write), then the
+ * active resolution of the occurrence in `state` FOR UPDATE; null when the
+ * occurrence has none in that state.
+ */
+async function lockActiveResolution(
+  client: TransactionClient,
+  parts: OccurrenceIdParts,
+  ownerId: string,
+  state: OccurrenceResolutionState,
+): Promise<PersistedResolution | null> {
+  if (parts.source === 'recurrence') {
+    await lockRecurrenceRule(client, parts.ruleId, ownerId);
+  } else {
+    await lockForecastEvent(client, parts.eventId, ownerId);
+  }
+  const found = await client.forecastOccurrenceResolution.findFirst({
+    select: { id: true },
+    where: { ...activeWhere(parts, ownerId), state },
+  });
+  if (found === null) return null;
+  await client.$queryRaw`
+    SELECT "id" FROM "forecast_occurrence_resolutions"
+    WHERE "id" = ${found.id}::uuid AND "owner_id" = ${ownerId}::uuid
+    FOR UPDATE
+  `;
+  const row = await client.forecastOccurrenceResolution.findUniqueOrThrow({
+    where: { id: found.id },
+  });
+  return row.undoneAt === null && row.state === state ? row : null;
 }
 
 /** Locks the rule or the event FOR UPDATE and resolves the occurrence. */

@@ -3,8 +3,10 @@ import type {
   ForecastEventRepository,
   ForecastEventWrite,
   IdempotencyRequest,
+  OverdueEventReader,
 } from '@seshat/application';
 import type {
+  CivilDate,
   ForecastEvent,
   ForecastEventLifecycle,
   ForecastWindow,
@@ -16,7 +18,10 @@ import { LazyPrismaClient } from '../platform/lazy-prisma-client.js';
 
 @Injectable()
 export class LazyForecastEventRepository
-  implements ForecastEventRepository, ForecastEventProjectionReader
+  implements
+    ForecastEventRepository,
+    ForecastEventProjectionReader,
+    OverdueEventReader
 {
   private repository: PrismaForecastEventRepository | undefined;
 
@@ -48,6 +53,20 @@ export class LazyForecastEventRepository
     limit: number,
   ): Promise<readonly ForecastEvent[]> {
     return this.getRepository().listForProjection(ownerId, window, limit);
+  }
+
+  public listOverdueCandidates(
+    ownerId: string,
+    window: ForecastWindow,
+    optionalFrom: CivilDate,
+    limit: number,
+  ): Promise<readonly ForecastEvent[]> {
+    return this.getRepository().listOverdueCandidates(
+      ownerId,
+      window,
+      optionalFrom,
+      limit,
+    );
   }
 
   public insertAtomically(

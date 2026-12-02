@@ -14,8 +14,11 @@ import {
   forecastTotals,
   ForecastWindowTooLargeError,
   MAX_PROJECTED_OCCURRENCES,
+  occurrenceDueInstant,
   orderProjectedOccurrences,
+  originalScheduledOn,
   projectOccurrences,
+  rescheduledProjected,
   resolutionKeyOf,
   resolveCurrentOccurrence,
   resolveOccurrence,
@@ -491,5 +494,43 @@ describe('resolveOccurrence (ADR-045, for US-062)', () => {
         decodeOccurrenceId(`r.${ruleId}.1.2020-02-29`),
       )?.scheduledOn.toString(),
     ).toBe('2020-02-29');
+  });
+});
+
+describe('rescheduled occurrences and due instants (US-063)', () => {
+  const ruleId = '7d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
+
+  it('keeps the original identity and key on the new date', () => {
+    const [first] = projectOccurrences(
+      { recurrences: [rule(ruleId, '2026-12-10')] },
+      horizon,
+    );
+    if (first === undefined) throw new Error('missing occurrence');
+    const moved = rescheduledProjected(first, d('2027-01-20'));
+    expect(moved.id).toBe(first.id);
+    expect(moved.scheduledOn.toString()).toBe('2027-01-20');
+    expect(originalScheduledOn(moved).toString()).toBe('2026-12-10');
+    expect(resolutionKeyOf(moved)).toBe(resolutionKeyOf(first));
+  });
+
+  it('falls due at the start of the next local day, DST included', () => {
+    const [saoPaulo] = projectOccurrences(
+      { recurrences: [rule(ruleId, '2026-12-10')] },
+      horizon,
+    );
+    if (saoPaulo === undefined) throw new Error('missing occurrence');
+    expect(occurrenceDueInstant(saoPaulo).toISOString()).toBe(
+      '2026-12-11T03:00:00.000Z',
+    );
+    const [newYork] = projectOccurrences(
+      {
+        recurrences: [rule(ruleId, '2027-03-13', {}, 'America/New_York')],
+      },
+      { from: d('2027-03-13'), toExclusive: d('2027-03-14') },
+    );
+    if (newYork === undefined) throw new Error('missing occurrence');
+    expect(occurrenceDueInstant(newYork).toISOString()).toBe(
+      '2027-03-14T05:00:00.000Z',
+    );
   });
 });

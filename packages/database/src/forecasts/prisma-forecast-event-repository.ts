@@ -2,13 +2,17 @@ import {
   ForecastEventVersionConflictError,
   ForecastOccurrenceAlreadyResolvedError,
   InvalidForecastEventReferenceError,
+  type ArchiveCandidateCursor,
+  type ExpiredOptionalEventReader,
   type ForecastEventProjectionReader,
   type ForecastEventRepository,
   type ForecastEventWrite,
   type IdempotencyRequest,
+  type OverdueEventReader,
 } from '@seshat/application';
 import {
   Currency,
+  type CivilDate,
   InvalidForecastEventError,
   ForecastEvent,
   Money,
@@ -31,10 +35,22 @@ type PersistedEvent = Prisma.ForecastEventGetPayload<object>;
 
 /** Most events one list returns; the paginated pending list is US-063. */
 const MAX_LISTED_EVENTS = 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * A due instant is never before 10:00 UTC of the day before its due date
+ * (zones reach UTC+14), so an event 14 days past due has a due date on or
+ * before the UTC date of `now - 13 days`. The job checks each candidate
+ * exactly with isArchiveDue.
+ */
+const ARCHIVE_CANDIDATE_MARGIN_DAYS = 13;
 
 /** Future events (US-061, ADR-045). They never touch a balance (INV-020). */
 export class PrismaForecastEventRepository
-  implements ForecastEventRepository, ForecastEventProjectionReader
+  implements
+    ForecastEventRepository,
+    ForecastEventProjectionReader,
+    ExpiredOptionalEventReader,
+    OverdueEventReader
 {
   private readonly transactions: PrismaTransactionRunner;
 
@@ -97,6 +113,71 @@ export class PrismaForecastEventRepository
         },
         lifecycle: 'active',
         ownerId,
+      },
+    });
+    return rows.map(restore);
+  }
+
+  /**
+   * Archive job candidates (US-063), across holders: stored active,
+   * optional, dated, without an active realization, oldest due date first.
+   */
+  public async listArchiveCandidates(
+    now: Date,
+    limit: number,
+    after: ArchiveCandidateCursor | null,
+  ): Promise<readonly ForecastEvent[]> {
+    const latest = new Date(
+      now.getTime() - ARCHIVE_CANDIDATE_MARGIN_DAYS * DAY_MS,
+    );
+    const afterDue = after === null ? null : civilDate(after.dueOn);
+    const rows = await this.client.forecastEvent.findMany({
+      orderBy: [{ dueOn: 'asc' }, { id: 'asc' }],
+      take: limit,
+      where: {
+        dueOn: { lte: civilDate(isoDate(latest)) },
+        lifecycle: 'active',
+        mandatory: false,
+        resolutions: { none: { undoneAt: null } },
+        ...(after === null || afterDue === null
+          ? {}
+          : {
+              OR: [
+                { dueOn: { gt: afterDue } },
+                { dueOn: afterDue, id: { gt: after.id } },
+              ],
+            }),
+      },
+    });
+    return rows.map(restore);
+  }
+
+  /**
+   * Overdue candidates for the pending list (US-063, INV-024): stored
+   * active, dated, not realized, due inside the window; optional ones only
+   * from `optionalFrom`. By due date then id, at most `limit + 1`.
+   */
+  public async listOverdueCandidates(
+    ownerId: string,
+    window: ForecastWindow,
+    optionalFrom: CivilDate,
+    limit: number,
+  ): Promise<readonly ForecastEvent[]> {
+    const rows = await this.client.forecastEvent.findMany({
+      orderBy: [{ dueOn: 'asc' }, { id: 'asc' }],
+      take: limit + 1,
+      where: {
+        dueOn: {
+          gte: civilDate(window.from.toString()),
+          lt: civilDate(window.toExclusive.toString()),
+        },
+        lifecycle: 'active',
+        OR: [
+          { mandatory: true },
+          { dueOn: { gte: civilDate(optionalFrom.toString()) } },
+        ],
+        ownerId,
+        resolutions: { none: { undoneAt: null } },
       },
     });
     return rows.map(restore);

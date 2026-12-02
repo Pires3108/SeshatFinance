@@ -182,8 +182,13 @@ import {
   ChangeForecastEventLifecycleUseCase,
   ChangeRecurrenceRuleLifecycleUseCase,
   ConfirmForecastOccurrenceUseCase,
+  DiscardForecastOccurrenceUseCase,
   ForecastOccurrenceLocator,
   GetForecastOccurrenceUseCase,
+  ListOverdueForecastOccurrencesUseCase,
+  ReopenForecastOccurrenceUseCase,
+  RescheduledOccurrenceSource,
+  RescheduleForecastOccurrenceUseCase,
   UndoForecastOccurrenceRealizationUseCase,
   CreateForecastEventUseCase,
   CreateRecurrenceRuleUseCase,
@@ -282,6 +287,7 @@ import { LazyInvestmentRepository } from './investments/lazy-investment-reposito
 import { ForecastEventController } from './forecasts/forecast-event.controller.js';
 import { ForecastOccurrenceController } from './forecasts/forecast-occurrence.controller.js';
 import { LazyForecastEventRepository } from './forecasts/lazy-forecast-event-repository.js';
+import { ForecastOccurrenceDecisionController } from './forecasts/forecast-occurrence-decision.controller.js';
 import { ForecastRealizationController } from './forecasts/forecast-realization.controller.js';
 import { LazyForecastOccurrenceResolutionRepository } from './forecasts/lazy-forecast-occurrence-resolution-repository.js';
 import { RecurrenceRuleController } from './forecasts/recurrence-rule.controller.js';
@@ -347,6 +353,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     ForecastOccurrenceController,
     ForecastEventController,
     ForecastRealizationController,
+    ForecastOccurrenceDecisionController,
     ManualExchangeQuoteController,
     PasswordRecoveryController,
     SessionController,
@@ -512,6 +519,26 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
           ],
           new ForecastCalendar(profiles, new SystemClock()),
           resolutions,
+          new RescheduledOccurrenceSource(resolutions, rules),
+        ),
+    },
+    {
+      inject: [
+        LazyRecurrenceRuleRepository,
+        LazyForecastOccurrenceResolutionRepository,
+        LazyForecastEventRepository,
+      ],
+      provide: ListOverdueForecastOccurrencesUseCase,
+      useFactory: (
+        rules: LazyRecurrenceRuleRepository,
+        resolutions: LazyForecastOccurrenceResolutionRepository,
+        events: LazyForecastEventRepository,
+      ): ListOverdueForecastOccurrencesUseCase =>
+        new ListOverdueForecastOccurrencesUseCase(
+          rules,
+          resolutions,
+          events,
+          new SystemClock(),
         ),
     },
     LazyForecastEventRepository,
@@ -665,6 +692,60 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
         locator: ForecastOccurrenceLocator,
       ): UndoForecastOccurrenceRealizationUseCase =>
         new UndoForecastOccurrenceRealizationUseCase(
+          resolutions,
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+          locator,
+        ),
+    },
+    {
+      inject: [
+        ForecastOccurrenceLocator,
+        LazyForecastOccurrenceResolutionRepository,
+      ],
+      provide: DiscardForecastOccurrenceUseCase,
+      useFactory: (
+        locator: ForecastOccurrenceLocator,
+        resolutions: LazyForecastOccurrenceResolutionRepository,
+      ): DiscardForecastOccurrenceUseCase =>
+        new DiscardForecastOccurrenceUseCase(
+          locator,
+          resolutions,
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [
+        ForecastOccurrenceLocator,
+        LazyForecastOccurrenceResolutionRepository,
+        LazyUserProfileRepository,
+      ],
+      provide: RescheduleForecastOccurrenceUseCase,
+      useFactory: (
+        locator: ForecastOccurrenceLocator,
+        resolutions: LazyForecastOccurrenceResolutionRepository,
+        profiles: UserProfileRepository,
+      ): RescheduleForecastOccurrenceUseCase =>
+        new RescheduleForecastOccurrenceUseCase(
+          locator,
+          resolutions,
+          new ForecastCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [
+        LazyForecastOccurrenceResolutionRepository,
+        ForecastOccurrenceLocator,
+      ],
+      provide: ReopenForecastOccurrenceUseCase,
+      useFactory: (
+        resolutions: LazyForecastOccurrenceResolutionRepository,
+        locator: ForecastOccurrenceLocator,
+      ): ReopenForecastOccurrenceUseCase =>
+        new ReopenForecastOccurrenceUseCase(
           resolutions,
           new SystemClock(),
           new SystemIdentifierGenerator(),

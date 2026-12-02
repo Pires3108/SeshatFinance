@@ -546,6 +546,23 @@ button:focus-visible {
   text-align: left;
   vertical-align: top;
 }
+/*
+ * Wide tables scroll inside .table-scroll instead of breaking words and
+ * amounts mid-token ("Val|or", "10,0|0 BRL"); only the stacked phone layout
+ * keeps the page's anywhere-wrapping (GuardianGate B-01, US-063).
+ */
+@media (min-width: 601px) {
+  .forecast-page th,
+  .forecast-page td {
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .forecast-page thead th,
+  .forecast-page td[data-label='Data'],
+  .forecast-page td[data-label='Valor'] {
+    white-space: nowrap;
+  }
+}
 @media (max-width: 600px) {
   .stack-table thead {
     position: absolute;
@@ -591,7 +608,8 @@ button:focus-visible {
 }
 
 /* Registrar que aconteceu (US-062): the action and its inline form. */
-.forecast-page td button {
+.forecast-page td button,
+.forecast-page .table-action {
   min-height: 2.75rem;
   border: 1px solid #176a61;
   padding: 0.5rem 0.9rem;
@@ -601,7 +619,8 @@ button:focus-visible {
   cursor: pointer;
   white-space: normal;
 }
-.forecast-page td button:disabled {
+.forecast-page td button:disabled,
+.forecast-page .table-action:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -621,4 +640,33 @@ button:focus-visible {
 .temporal-days li .forecast-entry {
   flex-basis: 100%;
   min-width: 0;
+}
+
+/* Vencimento e arquivo (US-063): overdue in words and red, row actions. */
+.forecast-page tr.occurrence-overdue > td:first-child {
+  border-left: 6px solid #a52d2d;
+  padding-left: 0.5rem;
+}
+.occurrence-moved {
+  display: block;
+  color: #38595a;
+  font-size: 0.875rem;
+}
+.occurrence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+.decision-undo {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.change-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
 }

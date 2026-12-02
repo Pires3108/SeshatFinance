@@ -40,9 +40,11 @@ function detail(overrides: Partial<OccurrenceDetail> = {}): OccurrenceDetail {
     id: 'e.1b2c3d4e-5f60-4718-8a9b-0c1d2e3f4a5b',
     kind: 'income',
     mandatory: true,
+    decision: null,
     realization: null,
     ruleId: null,
     ruleVersion: null,
+    rescheduledFrom: null,
     scheduledOn: '2026-12-10',
     source: 'event',
     state: 'projected',
@@ -86,6 +88,55 @@ describe('realization (Registrar que aconteceu)', () => {
       isOccurrenceDetail({ ...detail(), amount: 50 as unknown as string }),
     ).toBe(false);
     expect(isOccurrenceDetail({ ...detail(), id: '../contas' })).toBe(false);
+  });
+
+  it('accepts a discarded or rescheduled occurrence with its decision (US-063)', () => {
+    const decision = {
+      decidedAt: '2026-12-02T15:00:00.000Z',
+      rescheduledOn: null,
+      resolutionId: '0b6f4b1c-8a52-4c43-9d8e-2f3a1c5e7b90',
+      state: 'discarded' as const,
+      version: 1,
+    };
+    expect(isOccurrenceDetail(detail({ decision, state: 'discarded' }))).toBe(
+      true,
+    );
+    expect(
+      isOccurrenceDetail(
+        detail({
+          decision: {
+            ...decision,
+            rescheduledOn: '2026-12-20',
+            state: 'rescheduled',
+          },
+          rescheduledFrom: '2026-12-10',
+          scheduledOn: '2026-12-20',
+          state: 'rescheduled',
+        }),
+      ),
+    ).toBe(true);
+    // The state needs its decision, and they must agree.
+    expect(isOccurrenceDetail(detail({ state: 'discarded' }))).toBe(false);
+    expect(isOccurrenceDetail(detail({ decision, state: 'rescheduled' }))).toBe(
+      false,
+    );
+    // A reschedule names its new date; a discard has none.
+    expect(
+      isOccurrenceDetail(
+        detail({
+          decision: { ...decision, state: 'rescheduled' },
+          state: 'rescheduled',
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isOccurrenceDetail(
+        detail({
+          decision: { ...decision, version: 0 },
+          state: 'discarded',
+        }),
+      ),
+    ).toBe(false);
   });
 
   it('prefills the form, never with a date after today', () => {
