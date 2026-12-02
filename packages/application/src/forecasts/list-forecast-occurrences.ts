@@ -14,6 +14,7 @@ import {
   type ResolvedOccurrenceIds,
 } from '@seshat/domain';
 
+import type { RescheduledOccurrenceSource } from './decide-forecast-occurrence.js';
 import type { ForecastCalendar } from './forecast-calendar.js';
 import type { ResolvedOccurrenceReader } from './realize-forecast-occurrence.js';
 
@@ -144,13 +145,19 @@ export type ForecastOccurrencesView = Readonly<{
  * never written anywhere. A window with more than MAX_PROJECTED_OCCURRENCES
  * throws ForecastWindowTooLargeError instead of a truncated list.
  * Occurrences with an active resolution (confirmed, US-062) are not
- * projected: their declared transaction already counts.
+ * projected: their declared transaction already counts. Discarded ones
+ * (US-063) are not projected either; rescheduled ones are projected on
+ * their new date with their original id.
  */
 export class ListForecastOccurrencesUseCase {
   public constructor(
     private readonly sources: readonly ForecastSource[],
     private readonly calendar: Pick<ForecastCalendar, 'horizon'>,
     private readonly resolutions?: ResolvedOccurrenceReader,
+    private readonly rescheduled?: Pick<
+      RescheduledOccurrenceSource,
+      'occurrencesFor'
+    >,
   ) {}
 
   public async execute(
@@ -181,11 +188,22 @@ export class ListForecastOccurrencesUseCase {
         ),
       ),
     );
+    const moved =
+      (await this.rescheduled?.occurrencesFor(
+        query.actorId,
+        window,
+        MAX_PROJECTED_OCCURRENCES,
+      )) ?? [];
     const merged = projected.flat();
-    if (merged.length > MAX_PROJECTED_OCCURRENCES) {
+    if (merged.length + moved.length > MAX_PROJECTED_OCCURRENCES) {
       throw new ForecastWindowTooLargeError(MAX_PROJECTED_OCCURRENCES);
     }
-    const occurrences = orderProjectedOccurrences(merged, resolved);
+    // The original date of a reschedule is resolved; its new date is not
+    // filtered by the resolved keys, since it keeps the same identity.
+    const occurrences = orderProjectedOccurrences([
+      ...orderProjectedOccurrences(merged, resolved),
+      ...moved,
+    ]);
     return {
       horizon,
       occurrences,

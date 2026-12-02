@@ -654,6 +654,44 @@ export {
   type RecurrenceProjectionReader,
 } from './forecasts/list-forecast-occurrences.js';
 export {
+  DEFAULT_OVERDUE_PAGE_SIZE,
+  InvalidForecastCursorError,
+  ListOverdueForecastOccurrencesUseCase,
+  MAX_OVERDUE_PAGE_SIZE,
+  overdueOccurrenceLists,
+  type ListOverdueForecastOccurrencesQuery,
+  type OverdueOccurrenceItem,
+  type OverdueOccurrenceList,
+  type OverdueOccurrencePage,
+} from './forecasts/list-overdue-forecast-occurrences.js';
+export {
+  DISCARD_FORECAST_OCCURRENCE_OPERATION,
+  DiscardForecastOccurrenceUseCase,
+  ForecastOccurrenceNotDecidedError,
+  ForecastOccurrenceNotRecurrenceError,
+  parseForecastDecisionResponse,
+  placeReschedules,
+  ReopenForecastOccurrenceUseCase,
+  RESCHEDULE_FORECAST_OCCURRENCE_OPERATION,
+  RescheduledOccurrenceSource,
+  RescheduleForecastOccurrenceUseCase,
+  type DiscardForecastOccurrenceCommand,
+  type ForecastDecisionWrite,
+  type ForecastOccurrenceDecision,
+  type ForecastOccurrenceDecisionRepository,
+  type ForecastReopenWrite,
+  type ReopenForecastOccurrenceCommand,
+  type RescheduledOccurrenceReader,
+  type RescheduledOccurrenceRef,
+  type RescheduleForecastOccurrenceCommand,
+} from './forecasts/decide-forecast-occurrence.js';
+export {
+  ArchiveExpiredOptionalEventsUseCase,
+  type ArchiveExpiredOptionalEventsRepository,
+  type ArchiveExpiredOptionalEventsResult,
+  type ExpiredOptionalEventReader,
+} from './forecasts/archive-expired-optional-events.js';
+export {
   PreviewRecurrenceOccurrencesUseCase,
   RECURRENCE_PREVIEW_LIMIT,
   type PreviewRecurrenceOccurrencesCommand,
