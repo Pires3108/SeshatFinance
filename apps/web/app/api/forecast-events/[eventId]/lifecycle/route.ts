@@ -6,6 +6,9 @@ import {
   isUuid,
 } from '../../../../../lib/forward-to-api';
 
+/** A realized event changes only through its occurrence (US-062). */
+const realizedCodes = ['FORECAST_OCCURRENCE_ALREADY_RESOLVED'] as const;
+
 type Context = Readonly<{ params: Promise<{ eventId: string }> }>;
 
 export async function POST(
@@ -18,6 +21,6 @@ export async function POST(
     request,
     `/api/v1/forecast-events/${eventId}/lifecycle`,
     'POST',
-    { ifMatch: true },
+    { ifMatch: true, publicCodes: realizedCodes },
   );
 }
