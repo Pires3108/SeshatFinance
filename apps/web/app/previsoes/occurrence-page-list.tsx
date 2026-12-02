@@ -61,6 +61,9 @@ async function readPage(
   }
 }
 
+/** Empty continuation pages followed on the first load before showing them. */
+const maxEmptyPages = 5;
+
 const texts: Readonly<
   Record<
     OccurrenceList,
@@ -104,7 +107,20 @@ export function OccurrencePageList({
     const current = request.current;
     setLoad({ status: 'loading' });
     setMore('idle');
-    const result = await readPage(list, null);
+    // A short or empty page with a cursor means "keep going" (the API caps
+    // the work per request), so an empty first page is not "no items".
+    let result = await readPage(list, null);
+    for (
+      let attempt = 1;
+      attempt < maxEmptyPages &&
+      result.ok &&
+      result.items.length === 0 &&
+      result.nextCursor !== null;
+      attempt += 1
+    ) {
+      if (current !== request.current) return;
+      result = await readPage(list, result.nextCursor);
+    }
     if (current !== request.current) return;
     setLoad(
       result.ok
@@ -161,7 +177,8 @@ export function OccurrencePageList({
         )}
       </p>
     );
-  if (load.items.length === 0) return <p>{copy.empty}</p>;
+  if (load.items.length === 0 && load.nextCursor === null)
+    return <p>{copy.empty}</p>;
 
   const statuses = new Map<string, OccurrenceStatus>(
     load.items.map((item) => [item.id, item.status]),
