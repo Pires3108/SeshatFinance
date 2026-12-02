@@ -1,5 +1,6 @@
 import { CivilDate } from '../calendar/civil-date.js';
 import { Money, type MoneySnapshot } from '../money/money.js';
+import { forecastHorizon } from './forecast-horizon.js';
 import {
   decodeOccurrenceId,
   encodeEventOccurrenceId,
@@ -13,8 +14,14 @@ import type {
 import type { RecurrenceKind } from './recurrence-rule.js';
 
 /**
- * How an occurrence was resolved (ADR-045). US-062 writes only `confirmed`;
- * `discarded` and `rescheduled` are reserved for US-063.
+ * How an occurrence was resolved (ADR-045):
+ * - `confirmed` (US-062): the holder recorded that it happened; it links the
+ *   declared transaction.
+ * - `discarded` (US-063): the holder no longer expects it; no transaction,
+ *   no balance effect (INV-020).
+ * - `rescheduled` (US-063): the holder moved it to another civil date. It is
+ *   still pending, projected on the new date with the same identity, and
+ *   any later resolution (confirm, discard, reschedule again) replaces it.
  */
 export const occurrenceResolutionStates = [
   'confirmed',
@@ -94,6 +101,26 @@ export class FutureRealizationDateError extends Error {
   }
 }
 
+/**
+ * A reschedule date outside `[today, today + 12 months)` in the occurrence
+ * zone (ADR-045: "reagendar aceita datas de hoje em diante, dentro do
+ * horizonte").
+ */
+export class InvalidRescheduleDateError extends Error {
+  public constructor() {
+    super('The new date must be from today until the 12-month horizon.');
+    this.name = 'InvalidRescheduleDateError';
+  }
+}
+
+/** Refuses a reschedule date outside the horizon of `today`. */
+export function assertRescheduleDate(on: CivilDate, today: CivilDate): void {
+  const horizon = forecastHorizon(today);
+  if (on.compare(horizon.from) < 0 || on.compare(horizon.toExclusive) >= 0) {
+    throw new InvalidRescheduleDateError();
+  }
+}
+
 /** Refuses a declared date after `today` (both in the occurrence zone). */
 export function assertRealizationDate(
   occurredOn: CivilDate,
@@ -137,6 +164,73 @@ export class ForecastOccurrenceResolution {
     });
   }
 
+  /** The holder no longer expects the occurrence (US-063). */
+  public static discard(
+    properties: Readonly<{
+      id: string;
+      ownerId: string;
+      occurrence: ProjectedOccurrence;
+      createdAt: Date;
+    }>,
+  ): ForecastOccurrenceResolution {
+    return ForecastOccurrenceResolution.withoutTransaction(
+      properties,
+      'discarded',
+      null,
+    );
+  }
+
+  /**
+   * Moves a recurrence occurrence to another civil date (US-063). The
+   * caller checks the date window (assertRescheduleDate).
+   */
+  public static reschedule(
+    properties: Readonly<{
+      id: string;
+      ownerId: string;
+      occurrence: ProjectedOccurrence;
+      on: CivilDate;
+      createdAt: Date;
+    }>,
+  ): ForecastOccurrenceResolution {
+    if (properties.occurrence.source !== 'recurrence') {
+      throw new InvalidOccurrenceResolutionError(
+        'Only a recurrence occurrence is rescheduled here.',
+      );
+    }
+    return ForecastOccurrenceResolution.withoutTransaction(
+      properties,
+      'rescheduled',
+      properties.on.toString(),
+    );
+  }
+
+  private static withoutTransaction(
+    properties: Readonly<{
+      id: string;
+      ownerId: string;
+      occurrence: ProjectedOccurrence;
+      createdAt: Date;
+    }>,
+    state: 'discarded' | 'rescheduled',
+    rescheduledOn: string | null,
+  ): ForecastOccurrenceResolution {
+    const parts = decodeOccurrenceId(properties.occurrence.id);
+    return ForecastOccurrenceResolution.restore({
+      ...sourceColumns(parts),
+      createdAt: properties.createdAt,
+      id: properties.id,
+      occurrenceId: properties.occurrence.id,
+      ownerId: properties.ownerId,
+      projected: snapshotOfProjected(properties.occurrence),
+      rescheduledOn,
+      state,
+      transactionId: null,
+      undoneAt: null,
+      version: 1,
+    });
+  }
+
   public static restore(
     snapshot: ForecastOccurrenceResolutionSnapshot,
   ): ForecastOccurrenceResolution {
@@ -150,6 +244,17 @@ export class ForecastOccurrenceResolution {
       throw new InvalidOccurrenceResolutionError(
         'Only a confirmation links a transaction, and it always does.',
       );
+    }
+    if (
+      (snapshot.state === 'rescheduled') !==
+      (snapshot.rescheduledOn !== null)
+    ) {
+      throw new InvalidOccurrenceResolutionError(
+        'Only a reschedule has a new date, and it always does.',
+      );
+    }
+    if (snapshot.rescheduledOn !== null) {
+      CivilDate.parse(snapshot.rescheduledOn);
     }
     if (!Number.isSafeInteger(snapshot.version) || snapshot.version < 1) {
       throw new InvalidOccurrenceResolutionError('Invalid version.');
@@ -191,6 +296,21 @@ export class ForecastOccurrenceResolution {
     return this.state.version;
   }
 
+  public get resolutionState(): OccurrenceResolutionState {
+    return this.state.state;
+  }
+
+  /** The new civil date of a reschedule; null otherwise. */
+  public get rescheduledOn(): CivilDate | null {
+    return this.state.rescheduledOn === null
+      ? null
+      : CivilDate.parse(this.state.rescheduledOn);
+  }
+
+  public get createdAt(): Date {
+    return new Date(this.state.createdAt.getTime());
+  }
+
   /** Not undone: the occurrence is resolved and leaves the projection. */
   public get isActive(): boolean {
     return this.state.undoneAt === null;
@@ -212,9 +332,17 @@ export class ForecastOccurrenceResolution {
     };
   }
 
-  /** The projected occurrence as it was when it was resolved. */
+  /**
+   * The projected occurrence as it was when it was resolved. A reschedule
+   * keeps the identity and carries the new date (rescheduledProjected).
+   */
   public projectedOccurrence(): ProjectedOccurrence {
-    return restoreProjected(this.state.occurrenceId, this.state.projected);
+    const occurrence = restoreProjected(
+      this.state.occurrenceId,
+      this.state.projected,
+    );
+    const on = this.rescheduledOn;
+    return on === null ? occurrence : { ...occurrence, scheduledOn: on };
   }
 
   public toSnapshot(): ForecastOccurrenceResolutionSnapshot {

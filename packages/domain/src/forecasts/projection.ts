@@ -1,9 +1,11 @@
 import { CivilDate } from '../calendar/civil-date.js';
+import { startOfCivilDay } from '../calendar/zoned-time.js';
 import type { Currency } from '../money/currency.js';
 import { Money } from '../money/money.js';
 import type { ForecastEvent } from './forecast-event.js';
 import type { ForecastWindow } from './forecast-horizon.js';
 import {
+  decodeOccurrenceId,
   encodeEventOccurrenceId,
   encodeRecurrenceOccurrenceId,
   eventResolutionKey,
@@ -79,11 +81,55 @@ export type ProjectionSources = Readonly<{
  */
 export type ResolvedOccurrenceIds = ReadonlySet<string>;
 
-/** The resolution key of a projected occurrence (rule + date, or event). */
+/**
+ * The resolution key of a projected occurrence (rule + date, or event). The
+ * date is the one in the id: a rescheduled occurrence (US-063) is shown on
+ * its new date but keeps the identity of its original date.
+ */
 export function resolutionKeyOf(occurrence: ProjectedOccurrence): string {
   return occurrence.source === 'event'
     ? eventResolutionKey(occurrence.eventId ?? '')
-    : recurrenceResolutionKey(occurrence.ruleId ?? '', occurrence.scheduledOn);
+    : recurrenceResolutionKey(
+        occurrence.ruleId ?? '',
+        originalScheduledOn(occurrence),
+      );
+}
+
+/**
+ * The civil date the occurrence was generated for: the date in its id. It
+ * differs from `scheduledOn` only for a rescheduled recurrence occurrence.
+ */
+export function originalScheduledOn(
+  occurrence: ProjectedOccurrence,
+): CivilDate {
+  if (occurrence.source !== 'recurrence') return occurrence.scheduledOn;
+  const parts = decodeOccurrenceId(occurrence.id);
+  return parts.source === 'recurrence'
+    ? parts.scheduledOn
+    : occurrence.scheduledOn;
+}
+
+/**
+ * The occurrence moved to another civil date by the holder (US-063): same
+ * id, so it is still resolved (and confirmed) at most once (INV-021).
+ */
+export function rescheduledProjected(
+  occurrence: ProjectedOccurrence,
+  on: CivilDate,
+): ProjectedOccurrence {
+  return { ...occurrence, scheduledOn: on };
+}
+
+/**
+ * The instant an occurrence falls due (ADR-045): the exact due instant of an
+ * event that has one, else the start of the civil day after `scheduledOn`
+ * in the occurrence zone (DST-safe).
+ */
+export function occurrenceDueInstant(occurrence: ProjectedOccurrence): Date {
+  return (
+    occurrence.dueAt ??
+    startOfCivilDay(occurrence.scheduledOn.addDays(1), occurrence.timeZone)
+  );
 }
 
 /** Projected income and expense of one currency; never cross-currency. */
