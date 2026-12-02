@@ -571,3 +571,176 @@ test('a future income is recorded as happened once, with an edited amount, and t
     page.getByRole('heading', { name: 'Bônus esperado' }),
   ).toBeVisible();
 });
+
+test('an overdue obligation reads "Vencida" and is rescheduled and discarded without touching the balance (US-063)', async ({
+  page,
+  context,
+  request,
+}) => {
+  const headers = { Cookie: cookie };
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  const today = profileToday();
+  const [year = 0, month = 0, day = 0] = today.split('-').map(Number);
+  const lastAllowed = shift(monthly(year + 1, month, day), -1);
+  const original = shift(today, -10);
+  const created = await request.post(`${apiUrl}/api/v1/accounts`, {
+    headers,
+    data: {
+      color: null,
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      description: null,
+      icon: null,
+      initialBalance: '1000.00',
+      institution: null,
+      name: 'Conta do vencimento',
+      typeKey: 'checking-account',
+    },
+  });
+  expect(created.status()).toBe(201);
+  const account = (await created.json()) as { id: string };
+  const balance = async (): Promise<unknown> =>
+    (
+      await request.get(`${apiUrl}/api/v1/accounts/${account.id}/balance`, {
+        headers,
+      })
+    ).json();
+  const entries = async (): Promise<unknown[]> =>
+    (await (
+      await request.get(
+        `${apiUrl}/api/v1/accounts/${account.id}/transactions`,
+        { headers },
+      )
+    ).json()) as unknown[];
+  const rule = await request.post(`${apiUrl}/api/v1/recurrences`, {
+    headers: { ...headers, 'Idempotency-Key': randomUUID() },
+    data: {
+      accountId: account.id,
+      amount: '320.00',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      description: 'Condomínio vencido',
+      frequency: 'monthly',
+      kind: 'expense',
+      mandatory: true,
+      occurrenceCount: 1,
+      startOn: original,
+    },
+  });
+  expect(rule.status()).toBe(201);
+  const unchanged = async (): Promise<void> => {
+    expect(await balance()).toMatchObject({
+      amount: '1000.00',
+      currencyCode: 'BRL',
+    });
+    expect(await entries()).toHaveLength(0);
+  };
+  const settled = async (): Promise<void> => {
+    await expect(page.getByText('Carregando pendências…')).toHaveCount(0);
+    await expect(page.getByText('Carregando previsão…')).toHaveCount(0);
+  };
+
+  // Cenário (R-01, INV-024): a obrigação vencida aparece como "Vencida", em
+  // texto, nas pendências da previsão.
+  await page.goto('/previsoes');
+  await expect(page.getByRole('heading', { name: 'Pendências' })).toBeVisible();
+  await settled();
+  const pendingRow = page
+    .getByRole('region', {
+      name: 'Tabela: Ocorrências vencidas que esperam uma decisão sua',
+    })
+    .getByRole('row')
+    .filter({ hasText: 'Recorrência: Condomínio vencido' });
+  await expect(pendingRow).toContainText(br(original));
+  await expect(pendingRow.getByText('Vencida')).toBeVisible();
+  await expect(pendingRow).toContainText(
+    'obrigatória, continua pendente até você resolver',
+  );
+
+  // Cenário: reagendar para ontem é recusado pela API (422) com a mensagem
+  // embaixo do campo de data.
+  await pendingRow.getByRole('button', { name: /^Reagendar:/u }).click();
+  const move = page.getByRole('form', {
+    name: /^Reagendar: Recorrência: Condomínio vencido/u,
+  });
+  const newDate = move.getByLabel('Nova data');
+  await expect(newDate).toBeFocused();
+  await expect(newDate).toHaveAttribute('min', today);
+  await expect(newDate).toHaveAttribute('max', lastAllowed);
+  await newDate.fill(shift(today, -1));
+  await move.getByRole('button', { name: 'Confirmar reagendamento' }).click();
+  await expect(move.getByRole('alert')).toHaveText(
+    `Escolha uma data entre ${br(today)} e ${br(lastAllowed)}: de hoje até 12 meses à frente.`,
+  );
+  await expect(newDate).toHaveAttribute('aria-invalid', 'true');
+
+  // Cenário: reagendar dentro do horizonte não lança nada nem muda o saldo.
+  const later = shift(today, 5);
+  await newDate.fill(later);
+  await move.getByRole('button', { name: 'Confirmar reagendamento' }).click();
+  await expect(page.locator('#forecast-notice')).toHaveText(
+    `Ocorrência reagendada: Condomínio vencido agora está prevista para ${br(later)}. Nada foi lançado e o saldo não mudou.`,
+  );
+  await settled();
+  await expect(pendingRow).toHaveCount(0);
+  await unchanged();
+
+  // A ocorrência reagendada aparece na previsão com a data original.
+  await page
+    .getByRole('group', { name: 'Período da previsão' })
+    .getByRole('button', { name: '12 meses' })
+    .click();
+  await settled();
+  const movedRow = page
+    .getByRole('row')
+    .filter({ hasText: 'Recorrência: Condomínio vencido' });
+  await expect(movedRow).toContainText(br(later));
+  await expect(movedRow).toContainText(`Reagendada de ${br(original)}`);
+  await expect(movedRow).toContainText('Previsto · Obrigatória');
+
+  // Cenário: desfazer o reagendamento devolve a ocorrência às pendências.
+  await movedRow
+    .getByRole('button', { name: /^Desfazer reagendamento:/u })
+    .click();
+  await expect(page.locator('#forecast-notice')).toHaveText(
+    'Reagendamento desfeito: Condomínio vencido voltou para a data original.',
+  );
+  await settled();
+  await expect(pendingRow.getByText('Vencida')).toBeVisible();
+  await unchanged();
+
+  // Cenário: descartar pede confirmação, não lança nada e pode ser desfeito.
+  await pendingRow.getByRole('button', { name: /^Descartar:/u }).click();
+  const discard = page.getByRole('form', {
+    name: /^Descartar: Recorrência: Condomínio vencido/u,
+  });
+  await expect(discard).toContainText(
+    'Nenhum lançamento é criado e o saldo das contas não muda.',
+  );
+  await discard.getByRole('button', { name: 'Confirmar descarte' }).click();
+  await expect(page.locator('#forecast-notice')).toHaveText(
+    'Ocorrência descartada: Condomínio vencido. Nada foi lançado e o saldo não mudou.',
+  );
+  await settled();
+  await expect(pendingRow).toHaveCount(0);
+  await unchanged();
+  await page
+    .getByRole('button', { name: 'Desfazer descarte: Condomínio vencido' })
+    .click();
+  await expect(page.locator('#forecast-notice')).toHaveText(
+    'Descarte desfeito: Condomínio vencido voltou para a previsão na data original.',
+  );
+  await settled();
+  await expect(pendingRow.getByText('Vencida')).toBeVisible();
+  await unchanged();
+});

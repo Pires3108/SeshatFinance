@@ -150,10 +150,12 @@ async function readJson(url: string): Promise<unknown> {
  * event is only a projection: it never creates a transaction, never pays or
  * receives anything and never changes a balance.
  */
-export function EventManager(): ReactNode {
+export function EventManager({
+  initialView = 'active',
+}: Readonly<{ initialView?: EventView }> = {}): ReactNode {
   const [state, setState] = useState<LoadState>('loading');
   const [events, setEvents] = useState<readonly ForecastEvent[]>([]);
-  const [view, setView] = useState<EventView>('active');
+  const [view, setView] = useState<EventView>(initialView);
   const [accounts, setAccounts] = useState<readonly Account[]>([]);
   const [categories, setCategories] = useState<readonly CategoryOption[]>([]);
   const [costCenters, setCostCenters] = useState<readonly Option[]>([]);

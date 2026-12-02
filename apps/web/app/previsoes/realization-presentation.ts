@@ -77,6 +77,32 @@ function isRealization(value: unknown): boolean {
   );
 }
 
+const DECISION_STATES = new Set<unknown>(['discarded', 'rescheduled']);
+
+function isDecision(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+  const item = value as Record<string, unknown>;
+  return (
+    DECISION_STATES.has(item.state) &&
+    typeof item.decidedAt === 'string' &&
+    typeof item.resolutionId === 'string' &&
+    (item.state === 'rescheduled'
+      ? typeof item.rescheduledOn === 'string' && DATE.test(item.rescheduledOn)
+      : item.rescheduledOn === null) &&
+    typeof item.version === 'number' &&
+    Number.isSafeInteger(item.version) &&
+    item.version >= 1
+  );
+}
+
+const STATES = new Set<unknown>([
+  'projected',
+  'confirmed',
+  'discarded',
+  'rescheduled',
+]);
+
 export function isOccurrenceDetail(value: unknown): value is OccurrenceDetail {
   if (typeof value !== 'object' || value === null) return false;
   const item = value as Record<string, unknown>;
@@ -101,9 +127,16 @@ export function isOccurrenceDetail(value: unknown): value is OccurrenceDetail {
     isNullableString(item.costCenterId) &&
     isNullableString(item.counterpartyId) &&
     isNullableString(item.counterpartyName) &&
-    (item.state === 'projected' || item.state === 'confirmed') &&
+    STATES.has(item.state) &&
     isRealization(item.realization) &&
-    (item.state === 'confirmed') === (item.realization !== null)
+    (item.state === 'confirmed') === (item.realization !== null) &&
+    // Older API builds may omit `decision`; it is null unless decided.
+    (item.decision === undefined || isDecision(item.decision)) &&
+    (item.state !== 'discarded' && item.state !== 'rescheduled'
+      ? true
+      : typeof item.decision === 'object' &&
+        item.decision !== null &&
+        (item.decision as Record<string, unknown>).state === item.state)
   );
 }
 
@@ -409,7 +442,7 @@ export function realizationErrorOf(
     return code === 'FORECAST_OCCURRENCE_ALREADY_RESOLVED'
       ? {
           reload: true,
-          text: 'Já foi registrado que esta previsão aconteceu. Recarregue a previsão para ver a situação atual.',
+          text: 'Esta ocorrência já foi registrada ou descartada. Recarregue a previsão para ver a situação atual.',
         }
       : { reload: true, text: STALE_FORECAST };
   if (status === 422) {

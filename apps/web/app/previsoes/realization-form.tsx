@@ -157,7 +157,10 @@ export function RealizationForm({
       pendingFocus.current = `${prefix}-load-error`;
       return;
     }
-    if (detail.data.state === 'confirmed') {
+    if (
+      detail.data.state === 'confirmed' ||
+      detail.data.state === 'discarded'
+    ) {
       setLoad({
         failure: realizationErrorOf(
           409,

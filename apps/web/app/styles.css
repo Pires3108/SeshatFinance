@@ -622,3 +622,32 @@ button:focus-visible {
   flex-basis: 100%;
   min-width: 0;
 }
+
+/* Vencimento e arquivo (US-063): overdue in words and red, row actions. */
+.forecast-page tr.occurrence-overdue > td:first-child {
+  border-left: 6px solid #a52d2d;
+  padding-left: 0.5rem;
+}
+.occurrence-moved {
+  display: block;
+  color: #38595a;
+  font-size: 0.875rem;
+}
+.occurrence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+.decision-undo {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.change-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}

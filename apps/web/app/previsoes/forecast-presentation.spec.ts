@@ -36,6 +36,7 @@ function occurrence(
     mandatory: true,
     ruleId: 'c722103a-e28a-482c-b6e9-e3320d8a44e3',
     ruleVersion: 1,
+    rescheduledFrom: null,
     scheduledOn,
     source: 'recurrence',
     subcategoryId: null,

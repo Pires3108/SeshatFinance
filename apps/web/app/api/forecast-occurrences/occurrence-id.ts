@@ -17,3 +17,13 @@ export const realizationPublicCodes = [
   'FORECAST_REALIZATION_REFERENCE_UNAVAILABLE',
   'UNPROCESSABLE_REQUEST',
 ] as const;
+
+/** Upstream codes the discard and reschedule screens tell apart (US-063). */
+export const decisionPublicCodes = [
+  'FORECAST_OCCURRENCE_NOT_FOUND',
+  'FORECAST_OCCURRENCE_ALREADY_RESOLVED',
+  'FORECAST_OCCURRENCE_NOT_RECURRENCE',
+  'FORECAST_RESCHEDULE_DATE_OUT_OF_RANGE',
+  'FORECAST_OCCURRENCE_NOT_DISCARDED',
+  'FORECAST_OCCURRENCE_NOT_RESCHEDULED',
+] as const;
