@@ -228,13 +228,29 @@ export function rescheduledText(description: string, on: string): string {
   return `Ocorrência reagendada: ${description} agora está prevista para ${formatCivilDate(on)}. Nada foi lançado e o saldo não mudou.`;
 }
 
+/**
+ * After an undo the occurrence may land on its original date or, when the
+ * undone decision had replaced a reschedule, back on the rescheduled date
+ * (ADR-045, US-063 addendum), so the text names the date the API returned.
+ */
 export function decisionUndoneText(
   kind: DecisionKind,
   description: string,
+  on: string | null,
 ): string {
+  const date = on === null ? '' : ` em ${formatCivilDate(on)}`;
   return kind === 'discard'
-    ? `Descarte desfeito: ${description} voltou para a previsão na data original.`
-    : `Reagendamento desfeito: ${description} voltou para a data original.`;
+    ? `Descarte desfeito: ${description} voltou para a previsão${date}.`
+    : `Reagendamento desfeito: ${description} voltou para a previsão${date}.`;
+}
+
+/** The date of the occurrence an undo returned, when the body carries it. */
+export function scheduledOnOf(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null) return null;
+  const value = (body as Readonly<{ scheduledOn?: unknown }>).scheduledOn;
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? value
+    : null;
 }
 
 export function undoDecisionLabel(kind: DecisionKind): string {

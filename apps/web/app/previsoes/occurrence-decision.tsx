@@ -15,6 +15,7 @@ import {
   buildRescheduleOccurrenceBody,
   decisionErrorOf,
   decisionUndoneText,
+  scheduledOnOf,
   defaultRescheduleOn,
   discardedText,
   rescheduleBounds,
@@ -380,8 +381,13 @@ export function DecisionUndo({
         method: 'DELETE',
       });
       if (response.ok) {
+        const body: unknown = await response.json().catch(() => null);
         onUndone({
-          text: decisionUndoneText(target.kind, target.description),
+          text: decisionUndoneText(
+            target.kind,
+            target.description,
+            scheduledOnOf(body),
+          ),
           undo: null,
         });
         return;

@@ -546,6 +546,23 @@ button:focus-visible {
   text-align: left;
   vertical-align: top;
 }
+/*
+ * Wide tables scroll inside .table-scroll instead of breaking words and
+ * amounts mid-token ("Val|or", "10,0|0 BRL"); only the stacked phone layout
+ * keeps the page's anywhere-wrapping (GuardianGate B-01, US-063).
+ */
+@media (min-width: 601px) {
+  .forecast-page th,
+  .forecast-page td {
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .forecast-page thead th,
+  .forecast-page td[data-label='Data'],
+  .forecast-page td[data-label='Valor'] {
+    white-space: nowrap;
+  }
+}
 @media (max-width: 600px) {
   .stack-table thead {
     position: absolute;
@@ -591,7 +608,8 @@ button:focus-visible {
 }
 
 /* Registrar que aconteceu (US-062): the action and its inline form. */
-.forecast-page td button {
+.forecast-page td button,
+.forecast-page .table-action {
   min-height: 2.75rem;
   border: 1px solid #176a61;
   padding: 0.5rem 0.9rem;
@@ -601,7 +619,8 @@ button:focus-visible {
   cursor: pointer;
   white-space: normal;
 }
-.forecast-page td button:disabled {
+.forecast-page td button:disabled,
+.forecast-page .table-action:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }

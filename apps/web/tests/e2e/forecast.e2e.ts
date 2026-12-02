@@ -713,7 +713,7 @@ test('an overdue obligation reads "Vencida" and is rescheduled and discarded wit
     .getByRole('button', { name: /^Desfazer reagendamento:/u })
     .click();
   await expect(page.locator('#forecast-notice')).toHaveText(
-    'Reagendamento desfeito: Condomínio vencido voltou para a data original.',
+    `Reagendamento desfeito: Condomínio vencido voltou para a previsão em ${br(original)}.`,
   );
   await settled();
   await expect(pendingRow.getByText('Vencida')).toBeVisible();
@@ -738,7 +738,7 @@ test('an overdue obligation reads "Vencida" and is rescheduled and discarded wit
     .getByRole('button', { name: 'Desfazer descarte: Condomínio vencido' })
     .click();
   await expect(page.locator('#forecast-notice')).toHaveText(
-    'Descarte desfeito: Condomínio vencido voltou para a previsão na data original.',
+    `Descarte desfeito: Condomínio vencido voltou para a previsão em ${br(original)}.`,
   );
   await settled();
   await expect(pendingRow.getByText('Vencida')).toBeVisible();

@@ -101,6 +101,14 @@ export function OccurrencePageList({
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
   const request = useRef(0);
+  const summary = useRef<HTMLParagraphElement>(null);
+  const focusSummary = useRef(false);
+
+  useEffect(() => {
+    if (!focusSummary.current) return;
+    focusSummary.current = false;
+    summary.current?.focus();
+  });
 
   const first = useCallback(async (): Promise<void> => {
     request.current += 1;
@@ -151,6 +159,9 @@ export function OccurrencePageList({
       return;
     }
     setMore('idle');
+    // The button disappears after the last page: keep the keyboard on the
+    // list instead of dropping focus to the top of the page.
+    if (result.nextCursor === null) focusSummary.current = true;
     setLoad((previous) =>
       previous.status === 'ready'
         ? {
@@ -199,7 +210,7 @@ export function OccurrencePageList({
           statusOf={statusOf}
         />
       </OccurrenceTable>
-      <p aria-live="polite">
+      <p aria-live="polite" ref={summary} tabIndex={-1}>
         {load.items.length === 1
           ? 'Mostrando 1 ocorrência.'
           : `Mostrando ${String(load.items.length)} ocorrências.`}

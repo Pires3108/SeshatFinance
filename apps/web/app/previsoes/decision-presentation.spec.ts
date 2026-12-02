@@ -294,16 +294,16 @@ describe('decision messages', () => {
     const texts = [
       discardedText('Aluguel'),
       rescheduledText('Aluguel', '2026-12-15'),
-      decisionUndoneText('discard', 'Aluguel'),
-      decisionUndoneText('reschedule', 'Aluguel'),
+      decisionUndoneText('discard', 'Aluguel', '2026-12-20'),
+      decisionUndoneText('reschedule', 'Aluguel', null),
       undoDecisionLabel('discard'),
       undoDecisionLabel('reschedule'),
     ];
     expect(texts).toEqual([
       'Ocorrência descartada: Aluguel. Nada foi lançado e o saldo não mudou.',
       'Ocorrência reagendada: Aluguel agora está prevista para 15/12/2026. Nada foi lançado e o saldo não mudou.',
-      'Descarte desfeito: Aluguel voltou para a previsão na data original.',
-      'Reagendamento desfeito: Aluguel voltou para a data original.',
+      'Descarte desfeito: Aluguel voltou para a previsão em 20/12/2026.',
+      'Reagendamento desfeito: Aluguel voltou para a previsão.',
       'Desfazer descarte',
       'Desfazer reagendamento',
     ]);
