@@ -1099,6 +1099,8 @@ model ForecastOccurrenceResolution {
   forecastEventId   String?         @map("forecast_event_id") @db.Uuid
   state             String          @db.VarChar(16)
   rescheduledOn     DateTime?       @map("rescheduled_on") @db.Date
+  /// US-063: the resolution that replaced this reschedule (see migration).
+  replacedById      String?         @unique @map("replaced_by_id") @db.Uuid
   transactionId     String?         @unique @map("transaction_id") @db.Uuid
   projectedSnapshot Json            @map("projected_snapshot")
   undoneAt          DateTime?       @map("undone_at") @db.Timestamptz(6)
@@ -1107,9 +1109,12 @@ model ForecastOccurrenceResolution {
   rule              RecurrenceRule? @relation(fields: [ruleId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_rule_fkey")
   forecastEvent     ForecastEvent?  @relation(fields: [forecastEventId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_event_fkey")
   transaction       Transaction?    @relation(fields: [transactionId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_transaction_fkey")
+  replacedBy        ForecastOccurrenceResolution?  @relation("forecast_resolution_replacements", fields: [replacedById, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_replaced_by_fkey")
+  replaced          ForecastOccurrenceResolution?  @relation("forecast_resolution_replacements")
 
   @@unique([id, ownerId])
   @@unique([transactionId, ownerId])
+  @@unique([replacedById, ownerId])
   @@index([ownerId, scheduledOn])
   @@index([ownerId, forecastEventId], map: "forecast_occurrence_resolutions_owner_id_event_idx")
   @@map("forecast_occurrence_resolutions")

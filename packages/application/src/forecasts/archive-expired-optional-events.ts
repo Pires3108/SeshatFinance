@@ -1,4 +1,5 @@
 import {
+  ForecastEventLifecycleError,
   dueInstant,
   FinancialAuditEvent,
   isArchiveDue,
@@ -8,18 +9,27 @@ import {
 
 import type { Clock } from '../ports/clock.js';
 import type { IdentifierGenerator } from '../ports/identifier-generator.js';
-import type { ForecastEventRepository } from './manage-forecast-event.js';
+import {
+  ForecastEventVersionConflictError,
+  type ForecastEventRepository,
+} from './manage-forecast-event.js';
+import { ForecastOccurrenceAlreadyResolvedError } from './realize-forecast-occurrence.js';
+
+/** Keyset position inside one run: after this due date and id. */
+export type ArchiveCandidateCursor = Readonly<{ dueOn: string; id: string }>;
 
 /**
  * Cross-owner read for the archive job (US-063): stored-active, optional,
  * dated future events without an active realization whose due date may be
- * 14 elapsed days old at `now`, oldest first, at most `limit`. It may return
- * a few that are not due yet (the job checks each with isArchiveDue).
+ * 14 elapsed days old at `now`, ordered by due date then id, after `after`,
+ * at most `limit`. It may return a few that are not due yet (the job checks
+ * each with isArchiveDue).
  */
 export interface ExpiredOptionalEventReader {
   listArchiveCandidates(
     now: Date,
     limit: number,
+    after: ArchiveCandidateCursor | null,
   ): Promise<readonly ForecastEvent[]>;
 }
 
@@ -28,7 +38,10 @@ export type ArchiveExpiredOptionalEventsRepository =
 
 export type ArchiveExpiredOptionalEventsResult = Readonly<{
   archived: number;
+  /** Changed concurrently (lost race); the next run re-reads them. */
   skipped: number;
+  /** Unexpected write failures; reported by the caller without ids. */
+  failed: number;
 }>;
 
 /** The event changed since it was read; the job leaves it alone. */
@@ -57,52 +70,83 @@ export class ArchiveExpiredOptionalEventsUseCase {
     private readonly clock: Clock,
     private readonly identifiers: IdentifierGenerator,
     private readonly batchSize = 100,
+    private readonly maxBatches = 10,
   ) {}
 
+  /**
+   * Pages through the candidates by due date then id, so a candidate that
+   * keeps failing never blocks the ones after it.
+   */
   public async execute(): Promise<ArchiveExpiredOptionalEventsResult> {
     const now = this.clock.now();
-    const candidates = await this.events.listArchiveCandidates(
-      now,
-      this.batchSize,
-    );
     let archived = 0;
     let skipped = 0;
-    for (const candidate of candidates) {
-      if (!archiveDue(candidate, now)) continue;
-      try {
-        const saved = await this.events.saveAtomically(
-          candidate.id,
-          candidate.ownerId,
-          candidate.version,
-          (event) => {
-            if (!archiveDue(event, now)) throw new NoLongerArchiveDueError();
-            event.archive(now);
-            return {
-              auditEvents: [
-                FinancialAuditEvent.create({
-                  action: 'archived',
-                  actorId: SYSTEM_AUDIT_ACTOR_ID,
-                  id: this.identifiers.generate(),
-                  occurredAt: now,
-                  ownerId: event.ownerId,
-                  resourceId: event.id,
-                  resourceType: 'forecast-event',
-                }),
-              ],
-              event,
-            };
-          },
-        );
-        if (saved === null) skipped += 1;
-        else archived += 1;
-      } catch {
-        // Changed concurrently (archived by another run, rescheduled,
-        // restored, realized or trashed); the next run re-reads it.
-        skipped += 1;
+    let failed = 0;
+    let after: ArchiveCandidateCursor | null = null;
+    for (let batch = 0; batch < this.maxBatches; batch += 1) {
+      const candidates = await this.events.listArchiveCandidates(
+        now,
+        this.batchSize,
+        after,
+      );
+      for (const candidate of candidates) {
+        const outcome = await this.archive(candidate, now);
+        if (outcome === 'archived') archived += 1;
+        else if (outcome === 'skipped') skipped += 1;
+        else if (outcome === 'failed') failed += 1;
       }
+      const last = candidates.at(-1);
+      if (candidates.length < this.batchSize || last === undefined) break;
+      after = { dueOn: last.due?.on.toString() ?? '', id: last.id };
     }
-    return { archived, skipped };
+    return { archived, failed, skipped };
   }
+
+  private async archive(
+    candidate: ForecastEvent,
+    now: Date,
+  ): Promise<'archived' | 'skipped' | 'failed' | 'not-due'> {
+    if (!archiveDue(candidate, now)) return 'not-due';
+    try {
+      const saved = await this.events.saveAtomically(
+        candidate.id,
+        candidate.ownerId,
+        candidate.version,
+        (event) => {
+          if (!archiveDue(event, now)) throw new NoLongerArchiveDueError();
+          event.archive(now);
+          return {
+            auditEvents: [
+              FinancialAuditEvent.create({
+                action: 'archived',
+                actorId: SYSTEM_AUDIT_ACTOR_ID,
+                id: this.identifiers.generate(),
+                occurredAt: now,
+                ownerId: event.ownerId,
+                resourceId: event.id,
+                resourceType: 'forecast-event',
+              }),
+            ],
+            event,
+          };
+        },
+      );
+      return saved === null ? 'skipped' : 'archived';
+    } catch (error) {
+      // Changed concurrently (archived by another run, rescheduled,
+      // restored, realized or trashed): the next run re-reads it.
+      return isLostRace(error) ? 'skipped' : 'failed';
+    }
+  }
+}
+
+function isLostRace(error: unknown): boolean {
+  return (
+    error instanceof ForecastEventVersionConflictError ||
+    error instanceof ForecastOccurrenceAlreadyResolvedError ||
+    error instanceof ForecastEventLifecycleError ||
+    error instanceof NoLongerArchiveDueError
+  );
 }
 
 function archiveDue(event: ForecastEvent, now: Date): boolean {

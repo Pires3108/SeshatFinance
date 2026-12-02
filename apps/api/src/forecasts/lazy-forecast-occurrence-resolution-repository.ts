@@ -71,6 +71,7 @@ export class LazyForecastOccurrenceResolutionRepository
     build: (
       resolution: ForecastOccurrenceResolution,
       transaction: Transaction,
+      replaced?: ForecastOccurrenceResolution | null,
     ) => ForecastUndoWrite,
   ): Promise<ForecastOccurrenceResolution | null> {
     return this.getRepository().undoAtomically(
@@ -102,7 +103,10 @@ export class LazyForecastOccurrenceResolutionRepository
     ownerId: string,
     state: ForecastOccurrenceDecision,
     expectedVersion: number,
-    build: (resolution: ForecastOccurrenceResolution) => ForecastReopenWrite,
+    build: (
+      resolution: ForecastOccurrenceResolution,
+      replaced: ForecastOccurrenceResolution | null,
+    ) => ForecastReopenWrite,
   ): Promise<ForecastOccurrenceResolution | null> {
     return this.getRepository().reopenAtomically(
       occurrenceId,

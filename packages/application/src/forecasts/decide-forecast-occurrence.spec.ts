@@ -402,4 +402,79 @@ describe('RescheduleForecastOccurrenceUseCase (US-063)', () => {
     expect(listed).toContain(`2026-12-10 ${upcomingId}`);
     expect(listed).not.toContain(`2027-01-05 ${upcomingId}`);
   });
+
+  it('undoing a replacement brings the replaced reschedule back (US-063)', async () => {
+    const { discard, get, list, reopen, reschedule, store } = setup();
+    await reschedule.execute({
+      actorId: ownerId,
+      idempotencyKey: keys[0],
+      occurrenceId: upcomingId,
+      on: '2026-12-20',
+    });
+    const again = await reschedule.execute({
+      actorId: ownerId,
+      idempotencyKey: keys[1],
+      occurrenceId: upcomingId,
+      on: '2027-01-05',
+    });
+    const back = await reopen.execute({
+      actorId: ownerId,
+      expectedVersion: again.resolution?.version ?? 0,
+      occurrenceId: upcomingId,
+      state: 'rescheduled',
+    });
+    expect(back.state).toBe('rescheduled');
+    expect(back.occurrence.scheduledOn.toString()).toBe('2026-12-20');
+    const discarded = await discard.execute({
+      actorId: ownerId,
+      idempotencyKey: keys[2],
+      occurrenceId: upcomingId,
+    });
+    const undone = await reopen.execute({
+      actorId: ownerId,
+      expectedVersion: discarded.resolution?.version ?? 0,
+      occurrenceId: upcomingId,
+      state: 'discarded',
+    });
+    expect(undone.state).toBe('rescheduled');
+    expect(undone.occurrence.scheduledOn.toString()).toBe('2026-12-20');
+    expect(
+      (await get.execute({ actorId: ownerId, occurrenceId: upcomingId })).state,
+    ).toBe('rescheduled');
+    const listed = await datesOf(list);
+    expect(listed.filter((item) => item.endsWith(upcomingId))).toEqual([
+      `2026-12-20 ${upcomingId}`,
+    ]);
+    expect(store.reopened.at(-1)?.auditEvents).toHaveLength(2);
+  });
+
+  it('answers with the kept copy when the date no longer occurs', async () => {
+    const { reschedule, store } = setup();
+    await reschedule.execute({
+      actorId: ownerId,
+      idempotencyKey: keys[0],
+      occurrenceId: upcomingId,
+      on: '2026-12-20',
+    });
+    const again = await reschedule.execute({
+      actorId: ownerId,
+      idempotencyKey: keys[1],
+      occurrenceId: upcomingId,
+      on: '2027-01-05',
+    });
+    const reopen = new ReopenForecastOccurrenceUseCase(
+      store,
+      { now: (): Date => now },
+      { generate: (): string => '00000000-0000-4000-8000-0000000000f9' },
+      { locateCurrent: () => Promise.resolve(null) },
+    );
+    const back = await reopen.execute({
+      actorId: ownerId,
+      expectedVersion: again.resolution?.version ?? 0,
+      occurrenceId: upcomingId,
+      state: 'rescheduled',
+    });
+    expect(back.state).toBe('rescheduled');
+    expect(back.occurrence.scheduledOn.toString()).toBe('2026-12-20');
+  });
 });

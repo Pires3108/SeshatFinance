@@ -16,6 +16,8 @@ import {
   ReopenForecastOccurrenceUseCase,
   RescheduledOccurrenceSource,
   RescheduleForecastOccurrenceUseCase,
+  ForecastRealizationVersionConflictError,
+  UndoForecastOccurrenceRealizationUseCase,
   type ForecastReferenceSources,
 } from '@seshat/application';
 import {
@@ -255,6 +257,7 @@ describe('forecast due, archive and pending list in PostgreSQL (US-063)', () => 
     // A later run changes nothing, and no transaction was ever written.
     expect(await archiveJob('2027-06-01T00:00:00.000Z').execute()).toEqual({
       archived: 0,
+      failed: 0,
       skipped: 0,
     });
     expect(await lifecycleOf(obligation)).toBe('active');
@@ -423,6 +426,182 @@ describe('forecast due, archive and pending list in PostgreSQL (US-063)', () => 
     expect(reopened.state).toBe('projected');
     expect(await pendingIds(50)).toContain(
       `2026-02-10 ${occurrence('2026-02-10')}`,
+    );
+  });
+
+  /** INV-020, read straight from the tables: initial + non-trashed entries. */
+  async function sqlBalance(): Promise<string> {
+    const result = await db().query<{ minor: string }>(
+      `SELECT (a.initial_balance_minor_units + COALESCE(SUM(
+          CASE t.kind WHEN 'income' THEN t.amount_minor_units
+                      ELSE -t.amount_minor_units END), 0))::text AS minor
+         FROM accounts a
+         LEFT JOIN transactions t
+           ON t.account_id = a.id AND t.lifecycle <> 'trashed'
+        WHERE a.id = $1
+        GROUP BY a.initial_balance_minor_units`,
+      [accountId],
+    );
+    return result.rows[0]?.minor ?? 'missing';
+  }
+
+  function confirmUseCase(): ConfirmForecastOccurrenceUseCase {
+    return new ConfirmForecastOccurrenceUseCase(
+      locator(),
+      resolutions(),
+      references(),
+      calendar,
+      clock,
+      uuids,
+    );
+  }
+
+  function rescheduleUseCase(): RescheduleForecastOccurrenceUseCase {
+    return new RescheduleForecastOccurrenceUseCase(
+      locator(),
+      resolutions(),
+      calendar,
+      clock,
+      uuids,
+    );
+  }
+
+  it('undoing a confirmation that replaced a reschedule brings the reschedule back; balances move only on the confirmation', async () => {
+    const before = await sqlBalance();
+    const transactionsBefore = await count('transactions');
+    await new DiscardForecastOccurrenceUseCase(
+      locator(),
+      resolutions(),
+      clock,
+      uuids,
+    ).execute({
+      actorId: ownerId,
+      idempotencyKey: randomUUID(),
+      occurrenceId: occurrence('2026-04-10'),
+    });
+    await rescheduleUseCase().execute({
+      actorId: ownerId,
+      idempotencyKey: randomUUID(),
+      occurrenceId: occurrence('2026-05-10'),
+      on: '2026-12-22',
+    });
+    // INV-020: discard and reschedule never touch a balance.
+    expect(await sqlBalance()).toBe(before);
+    expect(await count('transactions')).toBe(transactionsBefore);
+
+    const confirmed = await confirmUseCase().execute({
+      accountId,
+      actorId: ownerId,
+      amount: '90.00',
+      idempotencyKey: randomUUID(),
+      occurredOn: '2026-12-01',
+      occurrenceId: occurrence('2026-05-10'),
+    });
+    expect(BigInt(await sqlBalance())).toBe(BigInt(before) - 9000n);
+
+    const undone = await new UndoForecastOccurrenceRealizationUseCase(
+      resolutions(),
+      clock,
+      uuids,
+      locator(),
+    ).execute({
+      actorId: ownerId,
+      expectedVersion: confirmed.resolution?.version ?? 0,
+      occurrenceId: occurrence('2026-05-10'),
+    });
+    expect(undone.state).toBe('rescheduled');
+    expect(undone.occurrence.scheduledOn.toString()).toBe('2026-12-22');
+    expect(await sqlBalance()).toBe(before);
+    const date = `rule_id = '${ruleId}' AND scheduled_on = '2026-05-10'`;
+    expect(
+      await count(
+        'forecast_occurrence_resolutions r JOIN transactions t ON t.id = r.transaction_id',
+        `r.${date} AND r.undone_at IS NULL AND t.lifecycle = 'active'`,
+      ),
+    ).toBe(0);
+    expect(
+      await count(
+        'forecast_occurrence_resolutions',
+        `${date} AND undone_at IS NULL AND state = 'rescheduled' AND rescheduled_on = '2026-12-22' AND replaced_by_id IS NULL`,
+      ),
+    ).toBe(1);
+    const projected = (
+      await new ListForecastOccurrencesUseCase(
+        [new RecurrenceForecastSource(rules())],
+        calendar,
+        resolutions(),
+        new RescheduledOccurrenceSource(resolutions(), rules()),
+      ).execute({ actorId: ownerId })
+    ).occurrences.map((item) => `${item.scheduledOn.toString()} ${item.id}`);
+    expect(projected).toContain(`2026-12-22 ${occurrence('2026-05-10')}`);
+  });
+
+  it('a confirmation and a second reschedule racing to replace one reschedule: one wins, one active resolution', async () => {
+    await rescheduleUseCase().execute({
+      actorId: ownerId,
+      idempotencyKey: randomUUID(),
+      occurrenceId: occurrence('2026-06-10'),
+      on: '2026-12-23',
+    });
+    const transactionsBefore = await count('transactions');
+    const raced = await Promise.allSettled([
+      confirmUseCase().execute({
+        accountId,
+        actorId: ownerId,
+        amount: '90.00',
+        idempotencyKey: randomUUID(),
+        occurredOn: '2026-12-01',
+        occurrenceId: occurrence('2026-06-10'),
+      }),
+      rescheduleUseCase().execute({
+        actorId: ownerId,
+        idempotencyKey: randomUUID(),
+        occurrenceId: occurrence('2026-06-10'),
+        on: '2026-12-24',
+      }),
+    ]);
+    const won = raced.filter((item) => item.status === 'fulfilled');
+    expect(won).toHaveLength(1);
+    const lost = raced.find((item) => item.status === 'rejected');
+    const reason: unknown = lost?.status === 'rejected' ? lost.reason : null;
+    expect(
+      reason instanceof ForecastOccurrenceAlreadyResolvedError ||
+        reason instanceof ForecastRealizationVersionConflictError,
+    ).toBe(true);
+    const date = `rule_id = '${ruleId}' AND scheduled_on = '2026-06-10'`;
+    expect(
+      await count(
+        'forecast_occurrence_resolutions',
+        `${date} AND undone_at IS NULL`,
+      ),
+    ).toBe(1);
+    const confirmedWon = raced[0].status === 'fulfilled';
+    expect(await count('transactions')).toBe(
+      transactionsBefore + (confirmedWon ? 1 : 0),
+    );
+    expect(
+      await count(
+        'forecast_occurrence_resolutions',
+        `${date} AND replaced_by_id IS NOT NULL`,
+      ),
+    ).toBe(1);
+  });
+
+  it('lists an overdue mandatory future event (INV-024)', async () => {
+    const overdue = await createEvent('2026-12-05', true);
+    const later = new ListOverdueForecastOccurrencesUseCase(
+      rules(),
+      resolutions(),
+      events(),
+      { now: (): Date => new Date('2026-12-20T15:00:00.000Z') },
+    );
+    const page = await later.execute({
+      actorId: ownerId,
+      limit: 100,
+      list: 'pending',
+    });
+    expect(page.items.some((item) => item.occurrence.eventId === overdue)).toBe(
+      true,
     );
   });
 });

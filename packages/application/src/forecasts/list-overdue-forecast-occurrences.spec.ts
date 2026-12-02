@@ -8,7 +8,9 @@ import {
   RecurrenceRule,
   resolveOccurrence,
   decodeOccurrenceId,
-  type ForecastEventLifecycle,
+  projectOccurrences,
+  resolutionKeyOf,
+  type ForecastWindow,
   type RecurrenceTerms,
 } from '@seshat/domain';
 import { describe, expect, it } from 'vitest';
@@ -118,9 +120,20 @@ function setup(nowIso = '2026-11-30T15:00:00.000Z'): {
     },
     store,
     {
-      listForOwner: (owner: string, lifecycle: ForecastEventLifecycle) =>
+      listOverdueCandidates: (owner, window, optionalFrom, limit) =>
         Promise.resolve(
-          owner === ownerId && lifecycle === 'active' ? [event] : [],
+          [event]
+            .filter((item) => {
+              const on = item.due?.on;
+              return (
+                owner === ownerId &&
+                on !== undefined &&
+                on.compare(window.from) >= 0 &&
+                on.compare(window.toExclusive) < 0 &&
+                (item.mandatory || on.compare(optionalFrom) >= 0)
+              );
+            })
+            .slice(0, limit + 1),
         ),
     },
     { now: (): Date => new Date(nowIso) },
@@ -259,5 +272,111 @@ describe('ListOverdueForecastOccurrencesUseCase: archived (US-063, RF-063)', () 
     expect(page.items.every((item) => item.status === 'expired')).toBe(true);
     // Obligations are never archived by time.
     expect(page.items.every((item) => !item.occurrence.mandatory)).toBe(true);
+  });
+});
+
+describe('ListOverdueForecastOccurrencesUseCase: bounded scans (US-063)', () => {
+  const daily = (
+    id: string,
+    startOn: string,
+    mandatory: boolean,
+  ): RecurrenceRule => rule(id, startOn, { frequency: 'daily', mandatory });
+  const noEvents = { listOverdueCandidates: () => Promise.resolve([]) };
+  const clock = { now: (): Date => new Date('2026-11-30T15:00:00.000Z') };
+
+  function useCase(
+    rules: readonly RecurrenceRule[],
+    resolutions: ConstructorParameters<
+      typeof ListOverdueForecastOccurrencesUseCase
+    >[1] = new MemoryOccurrenceStore(),
+  ): ListOverdueForecastOccurrencesUseCase {
+    return new ListOverdueForecastOccurrencesUseCase(
+      { listForProjection: () => Promise.resolve(rules) },
+      resolutions,
+      noEvents,
+      clock,
+    );
+  }
+
+  it('never generates obligations on the archived list, even from year 1', async () => {
+    const page = await useCase([
+      daily(obligationId, '0001-01-01', true),
+    ]).execute({ actorId: ownerId, list: 'archived' });
+    expect(page).toEqual({ items: [], nextCursor: null });
+  });
+
+  it('generates optional rules from 48 h before now only on the pending list', async () => {
+    const page = await useCase([
+      daily(optionalId, '0001-01-01', false),
+    ]).execute({ actorId: ownerId, list: 'pending' });
+    expect(
+      page.items.map((item) => item.occurrence.scheduledOn.toString()),
+    ).toEqual(['2026-11-28', '2026-11-29']);
+    expect(page.nextCursor).toBeNull();
+  });
+
+  it('stops at the request budget with a continuation cursor on a short page', async () => {
+    const obligationRule = daily(obligationId, '1900-01-01', true);
+    // Every date of the obligation is already resolved.
+    const resolved = {
+      listActiveOccurrenceIds: (_owner: string, window: ForecastWindow) =>
+        Promise.resolve(
+          new Set(
+            projectOccurrences({ recurrences: [obligationRule] }, window).map(
+              resolutionKeyOf,
+            ),
+          ),
+        ),
+      listActiveReschedules: () => Promise.resolve([]),
+    };
+    const first = await useCase([obligationRule], resolved).execute({
+      actorId: ownerId,
+      list: 'pending',
+    });
+    expect(first.items).toEqual([]);
+    expect(first.nextCursor).toMatch(/^19\d{2}-\d{2}-\d{2}~$/u);
+    const second = await useCase([obligationRule], resolved).execute({
+      actorId: ownerId,
+      cursor: first.nextCursor ?? undefined,
+      list: 'pending',
+    });
+    expect(second.items).toEqual([]);
+    expect((second.nextCursor ?? '') > (first.nextCursor ?? '')).toBe(true);
+  });
+
+  it('breaks ties on the same date by id across a page boundary', async () => {
+    const first = '00000000-0000-4000-8000-0000000000a1';
+    const second = '00000000-0000-4000-8000-0000000000a2';
+    const target = useCase([
+      rule(second, '2026-11-10'),
+      rule(first, '2026-11-10'),
+    ]);
+    const pageOne = await target.execute({
+      actorId: ownerId,
+      limit: 1,
+      list: 'pending',
+    });
+    expect(pageOne.items[0]?.occurrence.ruleId).toBe(first);
+    const pageTwo = await target.execute({
+      actorId: ownerId,
+      cursor: pageOne.nextCursor ?? undefined,
+      limit: 1,
+      list: 'pending',
+    });
+    expect(pageTwo.items[0]?.occurrence.ruleId).toBe(second);
+    expect(pageTwo.items[0]?.occurrence.scheduledOn.toString()).toBe(
+      '2026-11-10',
+    );
+    expect(pageTwo.nextCursor).toBeNull();
+  });
+
+  it('refuses a cursor after every overdue date', async () => {
+    await expect(
+      useCase([]).execute({
+        actorId: ownerId,
+        cursor: '2030-01-01~',
+        list: 'pending',
+      }),
+    ).rejects.toThrow(InvalidForecastCursorError);
   });
 });

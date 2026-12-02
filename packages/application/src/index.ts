@@ -660,6 +660,7 @@ export {
   MAX_OVERDUE_PAGE_SIZE,
   overdueOccurrenceLists,
   type ListOverdueForecastOccurrencesQuery,
+  type OverdueEventReader,
   type OverdueOccurrenceItem,
   type OverdueOccurrenceList,
   type OverdueOccurrencePage,
@@ -687,6 +688,7 @@ export {
 } from './forecasts/decide-forecast-occurrence.js';
 export {
   ArchiveExpiredOptionalEventsUseCase,
+  type ArchiveCandidateCursor,
   type ArchiveExpiredOptionalEventsRepository,
   type ArchiveExpiredOptionalEventsResult,
   type ExpiredOptionalEventReader,

@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ArchiveExpiredOptionalEventsUseCase,
+  type ArchiveCandidateCursor,
   type ArchiveExpiredOptionalEventsRepository,
 } from './archive-expired-optional-events.js';
 import {
@@ -36,15 +37,25 @@ class MemoryEvents implements ArchiveExpiredOptionalEventsRepository {
     return ForecastEvent.restore(event.toSnapshot());
   }
 
-  public listArchiveCandidates(): Promise<readonly ForecastEvent[]> {
+  public listArchiveCandidates(
+    _now?: Date,
+    limit = Number.MAX_SAFE_INTEGER,
+    after: ArchiveCandidateCursor | null = null,
+  ): Promise<readonly ForecastEvent[]> {
+    const key = (event: ForecastEvent): string =>
+      `${event.due?.on.toString() ?? ''}|${event.id}`;
+    const from = after === null ? '' : `${after.dueOn}|${after.id}`;
     return Promise.resolve(
       [...this.stored.values()]
         .filter(
           (event) =>
             event.lifecycle === 'active' &&
             !event.mandatory &&
-            event.due !== null,
+            event.due !== null &&
+            key(event) > from,
         )
+        .sort((left, right) => (key(left) < key(right) ? -1 : 1))
+        .slice(0, limit)
         .map((event) => ForecastEvent.restore(event.toSnapshot())),
     );
   }
@@ -137,7 +148,7 @@ describe('ArchiveExpiredOptionalEventsUseCase (US-063)', () => {
 
     const result = await job(events, '2027-06-01T12:00:00.000Z').execute();
 
-    expect(result).toEqual({ archived: 1, skipped: 0 });
+    expect(result).toEqual({ archived: 1, failed: 0, skipped: 0 });
     expect(events.get(ids.dateOnly).lifecycle).toBe('archived');
     expect(events.get(ids.obligation).lifecycle).toBe('active');
     expect(events.get(ids.undated).lifecycle).toBe('active');
@@ -159,11 +170,13 @@ describe('ArchiveExpiredOptionalEventsUseCase (US-063)', () => {
 
     expect(await job(events, now).execute()).toEqual({
       archived: 1,
+      failed: 0,
       skipped: 0,
     });
     const version = events.get(ids.dateOnly).version;
     expect(await job(events, now).execute()).toEqual({
       archived: 0,
+      failed: 0,
       skipped: 0,
     });
     expect(events.get(ids.dateOnly).version).toBe(version);
@@ -225,12 +238,14 @@ describe('ArchiveExpiredOptionalEventsUseCase (US-063)', () => {
 
       expect(await job(events, before).execute()).toEqual({
         archived: 0,
+        failed: 0,
         skipped: 0,
       });
       expect(events.get(ids.instant).lifecycle).toBe('active');
 
       expect(await job(events, exact).execute()).toEqual({
         archived: 1,
+        failed: 0,
         skipped: 0,
       });
       const archived = events.get(ids.instant);
@@ -268,11 +283,43 @@ describe('ArchiveExpiredOptionalEventsUseCase (US-063)', () => {
       { generate: (): string => '00000000-0000-4000-8000-0000000000c1' },
     );
 
-    expect(await racing.execute()).toEqual({ archived: 0, skipped: 1 });
+    expect(await racing.execute()).toEqual({
+      archived: 0,
+      failed: 0,
+      skipped: 1,
+    });
     expect(await job(events, now.toISOString()).execute()).toEqual({
       archived: 0,
+      failed: 0,
       skipped: 0,
     });
     expect(events.get(ids.dateOnly).lifecycle).toBe('active');
+  });
+
+  it('reports a failing candidate and pages past it to archive the next ones', async () => {
+    const events = new MemoryEvents();
+    events.add(event(ids.dateOnly, onDate('2026-12-10')));
+    events.add(event(ids.instant, onDate('2026-12-11')));
+    const failing = '00000000-0000-4000-8000-0000000000b1';
+    const useCase = new ArchiveExpiredOptionalEventsUseCase(
+      {
+        listArchiveCandidates: (now, limit, after) =>
+          events.listArchiveCandidates(now, limit, after),
+        saveAtomically: (id, ...rest) =>
+          id === failing
+            ? Promise.reject(new Error('connection reset'))
+            : events.saveAtomically(id, ...rest),
+      },
+      { now: (): Date => new Date('2027-01-31T00:00:00.000Z') },
+      { generate: (): string => '00000000-0000-4000-8000-0000000000c2' },
+      1,
+    );
+    expect(await useCase.execute()).toEqual({
+      archived: 1,
+      failed: 1,
+      skipped: 0,
+    });
+    expect(events.get(ids.dateOnly).lifecycle).toBe('active');
+    expect(events.get(ids.instant).lifecycle).toBe('archived');
   });
 });

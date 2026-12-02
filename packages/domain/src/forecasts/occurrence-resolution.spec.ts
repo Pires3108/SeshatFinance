@@ -268,3 +268,32 @@ describe('assertRescheduleDate', () => {
     }).toThrow(InvalidRescheduleDateError);
   });
 });
+
+describe('reactivate (US-063)', () => {
+  it('brings back only an undone reschedule, with a new version', () => {
+    const resolution = ForecastOccurrenceResolution.reschedule({
+      createdAt: at,
+      id: '00000000-0000-4000-8000-000000000021',
+      occurrence: occurrence(),
+      on: CivilDate.parse('2027-01-10'),
+      ownerId,
+    });
+    expect(() => {
+      resolution.reactivate();
+    }).toThrow(InvalidOccurrenceResolutionError);
+    resolution.undo(at);
+    resolution.reactivate();
+    expect(resolution.isActive).toBe(true);
+    expect(resolution.version).toBe(3);
+    const discarded = ForecastOccurrenceResolution.discard({
+      createdAt: at,
+      id: '00000000-0000-4000-8000-000000000022',
+      occurrence: occurrence(),
+      ownerId,
+    });
+    discarded.undo(at);
+    expect(() => {
+      discarded.reactivate();
+    }).toThrow(InvalidOccurrenceResolutionError);
+  });
+});

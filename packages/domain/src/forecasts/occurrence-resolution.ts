@@ -333,6 +333,24 @@ export class ForecastOccurrenceResolution {
   }
 
   /**
+   * Brings back a reschedule that a later resolution replaced, when that
+   * resolution is undone (US-063): the occurrence is pending again on its
+   * rescheduled date. Only an undone reschedule can be reactivated.
+   */
+  public reactivate(): void {
+    if (this.state.state !== 'rescheduled' || this.state.undoneAt === null) {
+      throw new InvalidOccurrenceResolutionError(
+        'Only a replaced reschedule can be reactivated.',
+      );
+    }
+    this.state = {
+      ...this.state,
+      undoneAt: null,
+      version: this.state.version + 1,
+    };
+  }
+
+  /**
    * The projected occurrence as it was when it was resolved. A reschedule
    * keeps the identity and carries the new date (rescheduledProjected).
    */

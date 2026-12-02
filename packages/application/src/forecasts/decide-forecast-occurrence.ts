@@ -26,6 +26,7 @@ import {
   audit,
   ForecastOccurrenceAlreadyResolvedError,
   ForecastOccurrenceNotFoundError,
+  rescheduledView,
   serializeForecastRealizationResponse,
   type ForecastOccurrenceLocator,
   type ForecastOccurrenceView,
@@ -50,6 +51,8 @@ export type ForecastDecisionWrite = Readonly<{
 /** The undo of a discard or a reschedule. */
 export type ForecastReopenWrite = Readonly<{
   resolution: ForecastOccurrenceResolution;
+  /** The reschedule the undone decision had replaced, reactivated. */
+  reactivated: ForecastOccurrenceResolution | null;
   auditEvents: readonly FinancialAuditEvent[];
 }>;
 
@@ -91,15 +94,20 @@ export interface ForecastOccurrenceDecisionRepository extends RescheduledOccurre
   ): Promise<string>;
   /**
    * Locks the rule and the active resolution in `state`, checks its
-   * version and applies the undo with the audit. Null when the occurrence
-   * has no active resolution in that state.
+   * version and applies the undo with the audit. `replaced` is the
+   * reschedule that decision had replaced; the write reactivates it after
+   * the undo. Null when the occurrence has no active resolution in that
+   * state.
    */
   reopenAtomically(
     occurrenceId: string,
     ownerId: string,
     state: ForecastOccurrenceDecision,
     expectedVersion: number,
-    build: (resolution: ForecastOccurrenceResolution) => ForecastReopenWrite,
+    build: (
+      resolution: ForecastOccurrenceResolution,
+      replaced: ForecastOccurrenceResolution | null,
+    ) => ForecastReopenWrite,
   ): Promise<ForecastOccurrenceResolution | null>;
 }
 
@@ -292,7 +300,8 @@ export class RescheduleForecastOccurrenceUseCase extends DecideForecastOccurrenc
 /**
  * Undoes a discard or a reschedule (If-Match): the occurrence is pending
  * again on its original date, with the id of the version that owns the
- * date today.
+ * date today. When the undone decision had replaced a reschedule, that
+ * reschedule is reactivated and the occurrence is back on its date.
  */
 export class ReopenForecastOccurrenceUseCase {
   public constructor(
@@ -313,20 +322,29 @@ export class ReopenForecastOccurrenceUseCase {
       throw new ForecastOccurrenceNotRecurrenceError();
     }
     const at = this.clock.now();
+    const reactivation: { value: ForecastOccurrenceResolution | null } = {
+      value: null,
+    };
     const reopened = await this.decisions.reopenAtomically(
       command.occurrenceId,
       command.actorId,
       command.state,
       command.expectedVersion,
-      (resolution) => {
+      (resolution, replaced) => {
         resolution.undo(at);
+        replaced?.reactivate();
+        reactivation.value = replaced;
         return {
           auditEvents: [
-            audit(this.identifiers, command.actorId, at, resolution.id, {
+            resolution,
+            ...(replaced === null ? [] : [replaced]),
+          ].map((item) =>
+            audit(this.identifiers, command.actorId, at, item.id, {
               action: 'updated',
               resourceType: 'forecast-occurrence',
             }),
-          ],
+          ),
+          reactivated: reactivation.value,
           resolution,
         };
       },
@@ -335,6 +353,10 @@ export class ReopenForecastOccurrenceUseCase {
       throw new ForecastOccurrenceNotDecidedError(command.state);
     }
     const current = await this.locator.locateCurrent(parts, command.actorId);
+    const back = reactivation.value;
+    if (back !== null) {
+      return rescheduledView(current ?? back.projectedOccurrence(), back);
+    }
     const kept = reopened.projectedOccurrence();
     return {
       occurrence:

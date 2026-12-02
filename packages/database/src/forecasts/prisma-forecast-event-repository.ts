@@ -2,14 +2,17 @@ import {
   ForecastEventVersionConflictError,
   ForecastOccurrenceAlreadyResolvedError,
   InvalidForecastEventReferenceError,
+  type ArchiveCandidateCursor,
   type ExpiredOptionalEventReader,
   type ForecastEventProjectionReader,
   type ForecastEventRepository,
   type ForecastEventWrite,
   type IdempotencyRequest,
+  type OverdueEventReader,
 } from '@seshat/application';
 import {
   Currency,
+  type CivilDate,
   InvalidForecastEventError,
   ForecastEvent,
   Money,
@@ -46,7 +49,8 @@ export class PrismaForecastEventRepository
   implements
     ForecastEventRepository,
     ForecastEventProjectionReader,
-    ExpiredOptionalEventReader
+    ExpiredOptionalEventReader,
+    OverdueEventReader
 {
   private readonly transactions: PrismaTransactionRunner;
 
@@ -121,10 +125,12 @@ export class PrismaForecastEventRepository
   public async listArchiveCandidates(
     now: Date,
     limit: number,
+    after: ArchiveCandidateCursor | null,
   ): Promise<readonly ForecastEvent[]> {
     const latest = new Date(
       now.getTime() - ARCHIVE_CANDIDATE_MARGIN_DAYS * DAY_MS,
     );
+    const afterDue = after === null ? null : civilDate(after.dueOn);
     const rows = await this.client.forecastEvent.findMany({
       orderBy: [{ dueOn: 'asc' }, { id: 'asc' }],
       take: limit,
@@ -132,6 +138,45 @@ export class PrismaForecastEventRepository
         dueOn: { lte: civilDate(isoDate(latest)) },
         lifecycle: 'active',
         mandatory: false,
+        resolutions: { none: { undoneAt: null } },
+        ...(after === null || afterDue === null
+          ? {}
+          : {
+              OR: [
+                { dueOn: { gt: afterDue } },
+                { dueOn: afterDue, id: { gt: after.id } },
+              ],
+            }),
+      },
+    });
+    return rows.map(restore);
+  }
+
+  /**
+   * Overdue candidates for the pending list (US-063, INV-024): stored
+   * active, dated, not realized, due inside the window; optional ones only
+   * from `optionalFrom`. By due date then id, at most `limit + 1`.
+   */
+  public async listOverdueCandidates(
+    ownerId: string,
+    window: ForecastWindow,
+    optionalFrom: CivilDate,
+    limit: number,
+  ): Promise<readonly ForecastEvent[]> {
+    const rows = await this.client.forecastEvent.findMany({
+      orderBy: [{ dueOn: 'asc' }, { id: 'asc' }],
+      take: limit + 1,
+      where: {
+        dueOn: {
+          gte: civilDate(window.from.toString()),
+          lt: civilDate(window.toExclusive.toString()),
+        },
+        lifecycle: 'active',
+        OR: [
+          { mandatory: true },
+          { dueOn: { gte: civilDate(optionalFrom.toString()) } },
+        ],
+        ownerId,
         resolutions: { none: { undoneAt: null } },
       },
     });

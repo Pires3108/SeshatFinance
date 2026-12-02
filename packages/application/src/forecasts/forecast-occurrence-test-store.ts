@@ -43,6 +43,8 @@ export class MemoryOccurrenceStore
     { payload: string; response: string }
   >();
   private readonly active = new Map<string, ForecastOccurrenceResolution>();
+  /** Replacement id → the reschedule it replaced. */
+  private readonly replaced = new Map<string, ForecastOccurrenceResolution>();
 
   public findIdempotentResponse(
     request: IdempotencyRequest,
@@ -146,6 +148,7 @@ export class MemoryOccurrenceStore
     build: (
       resolution: ForecastOccurrenceResolution,
       transaction: Transaction,
+      replaced?: ForecastOccurrenceResolution | null,
     ) => ForecastUndoWrite,
   ): Promise<ForecastOccurrenceResolution | null> {
     const key = resolutionKeyOfOccurrenceId(id);
@@ -163,8 +166,8 @@ export class MemoryOccurrenceStore
       (item) => item.id === resolution.transactionId,
     );
     if (entry === undefined) return Promise.resolve(null);
-    const write = build(resolution, entry);
-    this.active.delete(key);
+    const write = build(resolution, entry, this.replaced.get(resolution.id));
+    this.restoreReplaced(key, write.reactivated ?? null);
     return Promise.resolve(write.resolution);
   }
 
@@ -173,7 +176,10 @@ export class MemoryOccurrenceStore
     owner: string,
     state: ForecastOccurrenceDecision,
     expectedVersion: number,
-    build: (resolution: ForecastOccurrenceResolution) => ForecastReopenWrite,
+    build: (
+      resolution: ForecastOccurrenceResolution,
+      replaced: ForecastOccurrenceResolution | null,
+    ) => ForecastReopenWrite,
   ): Promise<ForecastOccurrenceResolution | null> {
     const key = resolutionKeyOfOccurrenceId(id);
     const resolution = this.active.get(key);
@@ -186,10 +192,18 @@ export class MemoryOccurrenceStore
     if (resolution.version !== expectedVersion) {
       return Promise.reject(new ForecastRealizationVersionConflictError());
     }
-    const write = build(resolution);
-    this.active.delete(key);
+    const write = build(resolution, this.replaced.get(resolution.id) ?? null);
+    this.restoreReplaced(key, write.reactivated);
     this.reopened.push(write);
     return Promise.resolve(write.resolution);
+  }
+
+  private restoreReplaced(
+    key: string,
+    reactivated: ForecastOccurrenceResolution | null,
+  ): void {
+    if (reactivated === null) this.active.delete(key);
+    else this.active.set(key, reactivated);
   }
 
   private write(
@@ -210,6 +224,7 @@ export class MemoryOccurrenceStore
     if (current === undefined && supersedes !== null) {
       return Promise.reject(new ForecastRealizationVersionConflictError());
     }
+    if (supersedes !== null) this.replaced.set(resolution.id, supersedes);
     this.active.set(key, resolution);
     apply();
     this.responses.set(idempotency, {

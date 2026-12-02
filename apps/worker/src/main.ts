@@ -73,7 +73,13 @@ export async function bootstrap(): Promise<void> {
       process.stderr.write('Trash retention check failed.\n');
     }
     try {
-      await forecastArchive.execute();
+      const { failed } = await forecastArchive.execute();
+      // Category only: no ids, owners or amounts leave the process.
+      if (failed > 0) {
+        process.stderr.write(
+          `Forecast archive: ${String(failed)} event(s) failed to archive.\n`,
+        );
+      }
     } catch {
       process.stderr.write('Forecast archive check failed.\n');
     } finally {

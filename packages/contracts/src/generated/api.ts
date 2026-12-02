@@ -10804,7 +10804,7 @@ export interface operations {
                              */
                             readonly status: "upcoming" | "overdue" | "expired" | "undated";
                         }[];
-                        /** @description Opaque cursor of the next page; null on the last page. */
+                        /** @description Opaque cursor of the next page; null on the last page. A page with fewer items than the limit and a non-null cursor means the scan stopped at its per-request budget: request the next page to continue. */
                         readonly nextCursor: string | null;
                     };
                 };
@@ -10909,7 +10909,7 @@ export interface operations {
                              */
                             readonly status: "upcoming" | "overdue" | "expired" | "undated";
                         }[];
-                        /** @description Opaque cursor of the next page; null on the last page. */
+                        /** @description Opaque cursor of the next page; null on the last page. A page with fewer items than the limit and a non-null cursor means the scan stopped at its per-request budget: request the next page to continue. */
                         readonly nextCursor: string | null;
                     };
                 };

@@ -206,7 +206,10 @@ class MemoryStore
     owner: string,
     state: ForecastOccurrenceDecision,
     expectedVersion: number,
-    build: (resolution: ForecastOccurrenceResolution) => ForecastReopenWrite,
+    build: (
+      resolution: ForecastOccurrenceResolution,
+      replaced: ForecastOccurrenceResolution | null,
+    ) => ForecastReopenWrite,
   ): Promise<ForecastOccurrenceResolution | null> {
     const key = resolutionKeyOfOccurrenceId(id);
     const resolution = this.active.get(key);
@@ -219,8 +222,9 @@ class MemoryStore
     if (resolution.version !== expectedVersion) {
       return Promise.reject(new ForecastRealizationVersionConflictError());
     }
-    const write = build(resolution);
-    this.active.delete(key);
+    const write = build(resolution, null);
+    if (write.reactivated === null) this.active.delete(key);
+    else this.active.set(key, write.reactivated);
     return Promise.resolve(write.resolution);
   }
 
@@ -396,7 +400,7 @@ describe('Forecast occurrence discard, reschedule and overdue lists HTTP contrac
         new ListOverdueForecastOccurrencesUseCase(
           ruleRepository,
           store,
-          { listForOwner: () => Promise.resolve([]) },
+          { listOverdueCandidates: () => Promise.resolve([]) },
           clock,
         ),
       )
@@ -500,7 +504,17 @@ describe('Forecast occurrence discard, reschedule and overdue lists HTTP contrac
   });
 
   it('refuses a malformed cursor or limit with 400', async () => {
-    for (const query of ['?cursor=nope', '?limit=0', '?limit=101', '?x=1']) {
+    for (const query of [
+      '?cursor=nope',
+      '?limit=0',
+      '?limit=101',
+      '?x=1',
+      // Well-formed but never issued: after every overdue date, an
+      // impossible date, or a tampered occurrence id.
+      '?cursor=2099-01-01~',
+      '?cursor=2026-02-30~',
+      `?cursor=2026-01-10~r.${'0'.repeat(8)}.1.2026-01-10`,
+    ]) {
       const response = await application.inject({
         headers: auth,
         url: `/api/v1/forecast/occurrences/pending${query}`,
@@ -595,6 +609,27 @@ describe('Forecast occurrence discard, reschedule and overdue lists HTTP contrac
     expect((await record()).statusCode).toBe(409);
     expect(store.transactions).toHaveLength(1);
     expect(await projected()).not.toContain(`2026-12-20 ${overdue}`);
+  });
+
+  it('replays the same Idempotency-Key and refuses it with another date (409)', async () => {
+    const key = nextKey();
+    const send = (on: string): ReturnType<NestFastifyApplication['inject']> =>
+      application.inject({
+        headers: { ...auth, 'idempotency-key': key },
+        method: 'POST',
+        payload: { on },
+        url: `/api/v1/forecast-occurrences/${overdue}/reschedule`,
+      });
+    const first = await send('2026-12-20');
+    expect(first.statusCode).toBe(200);
+    const replay = await send('2026-12-20');
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json()).toEqual(first.json());
+    const other = await send('2026-12-21');
+    expect(other.statusCode).toBe(409);
+    expect(other.json<DetailBody>()).not.toMatchObject({
+      scheduledOn: '2026-12-21',
+    });
   });
 
   it('records a past overdue obligation with the existing realization endpoint', async () => {

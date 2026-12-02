@@ -55,6 +55,11 @@ export type ForecastRealizationWrite = Readonly<{
 export type ForecastUndoWrite = Readonly<{
   resolution: ForecastOccurrenceResolution;
   transaction: Transaction;
+  /**
+   * The reschedule the confirmation had replaced, reactivated (US-063);
+   * absent or null when it replaced nothing.
+   */
+  reactivated?: ForecastOccurrenceResolution | null | undefined;
   auditEvents: readonly FinancialAuditEvent[];
 }>;
 
@@ -94,9 +99,11 @@ export interface ForecastOccurrenceResolutionRepository
     response: string,
   ): Promise<string>;
   /**
-   * Locks the source and the active resolution, checks its version, then
+   * Locks the source and the active confirmation, checks its version, then
    * applies the undo to the resolution and its transaction with the audit.
-   * Returns null when the occurrence has no active resolution.
+   * `replaced` is the reschedule the confirmation replaced (US-063); the
+   * write reactivates it after the undo, in the same transaction. Returns
+   * null when the occurrence has no active confirmation.
    */
   undoAtomically(
     occurrenceId: string,
@@ -105,6 +112,7 @@ export interface ForecastOccurrenceResolutionRepository
     build: (
       resolution: ForecastOccurrenceResolution,
       transaction: Transaction,
+      replaced?: ForecastOccurrenceResolution | null,
     ) => ForecastUndoWrite,
   ): Promise<ForecastOccurrenceResolution | null>;
 }
@@ -393,7 +401,9 @@ export class ConfirmForecastOccurrenceUseCase {
  * transaction goes to the trash and the occurrence is projected again.
  * Restoring that transaction from the trash is refused afterwards; it may
  * still be eliminated. The answer carries the occurrence as projected now,
- * with the id of the version that owns the date today.
+ * with the id of the version that owns the date today. When the
+ * confirmation had replaced a reschedule (US-063), the reschedule is
+ * reactivated and the occurrence is back on its rescheduled date.
  */
 export class UndoForecastOccurrenceRealizationUseCase {
   public constructor(
@@ -415,13 +425,18 @@ export class UndoForecastOccurrenceRealizationUseCase {
   ): Promise<ForecastOccurrenceView> {
     const parts = decodeOccurrenceId(command.occurrenceId);
     const at = this.clock.now();
+    const reactivation: { value: ForecastOccurrenceResolution | null } = {
+      value: null,
+    };
     const undone = await this.resolutions.undoAtomically(
       command.occurrenceId,
       command.actorId,
       command.expectedVersion,
-      (resolution, transaction) => {
+      (resolution, transaction, replaced) => {
         resolution.undo(at);
         transaction.moveToTrash(at);
+        replaced?.reactivate();
+        reactivation.value = replaced ?? null;
         return {
           auditEvents: [
             audit(this.identifiers, command.actorId, at, transaction.id, {
@@ -432,7 +447,16 @@ export class UndoForecastOccurrenceRealizationUseCase {
               action: 'updated',
               resourceType: 'forecast-occurrence',
             }),
+            ...(replaced == null
+              ? []
+              : [
+                  audit(this.identifiers, command.actorId, at, replaced.id, {
+                    action: 'updated',
+                    resourceType: 'forecast-occurrence',
+                  }),
+                ]),
           ],
+          reactivated: reactivation.value,
           resolution,
           transaction,
         };
@@ -443,6 +467,10 @@ export class UndoForecastOccurrenceRealizationUseCase {
     // the answer then carries the copy kept by the resolution. It is not in
     // the projection; listing the projection is the source of truth.
     const current = await this.locator.locateCurrent(parts, command.actorId);
+    const back = reactivation.value;
+    if (back !== null) {
+      return rescheduledView(current ?? undone.projectedOccurrence(), back);
+    }
     return {
       occurrence: current ?? undone.projectedOccurrence(),
       resolution: null,
