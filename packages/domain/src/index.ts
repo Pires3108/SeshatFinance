@@ -221,6 +221,9 @@ export {
 } from './refunds/refund-ledger.js';
 export {
   hasFamilyGroupCapability,
+  canInviteToFamilyGroup,
+  canChangeFamilyGroupRole,
+  canRemoveFamilyGroupMember,
   type FamilyGroupCapability,
 } from './family/family-group-policy.js';
 export {

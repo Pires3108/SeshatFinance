@@ -45,6 +45,7 @@ import {
   TemporalBudgetEntrySource,
   type BudgetRepository,
   CreateFamilyGroupUseCase,
+  ChangeFamilyGroupRoleUseCase,
   GetOwnedCreditCardUseCase,
   GetOwnedTransferUseCase,
   ListOwnedTransfersUseCase,
@@ -1603,6 +1604,18 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
       provide: ListOwnFamilyGroupsUseCase,
       useFactory: (groups: FamilyGroupRepository): ListOwnFamilyGroupsUseCase =>
         new ListOwnFamilyGroupsUseCase(groups),
+    },
+    {
+      inject: [LazyFamilyGroupRepository],
+      provide: ChangeFamilyGroupRoleUseCase,
+      useFactory: (
+        groups: FamilyGroupRepository,
+      ): ChangeFamilyGroupRoleUseCase =>
+        new ChangeFamilyGroupRoleUseCase(
+          groups,
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
     },
     {
       inject: [LazyAccountRepository, LazyCreditCardRepository],
