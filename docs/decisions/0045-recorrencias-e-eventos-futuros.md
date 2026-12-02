@@ -155,6 +155,26 @@ As decisões do titular do produto de 30/11/2026 fecham essas lacunas. A Seshat 
 - **Desfazer seguido de eliminação:** desfazer leva o lançamento para a lixeira, e restaurá-lo continua recusado. Eliminá-lo é permitido, pela ação do titular ou pela retenção de 30 dias. A resolução desfeita mantém o vínculo. A retenção pula o que não pode ser eliminado (realização ativa, evento de investimento e pagamento de fatura), para que esses itens não ocupem o lote para sempre.
 - **Evento realizado:** não pode ser editado, reagendado nem arquivado (409). Ele aparece na lista "Realizados" com o lançamento declarado.
 
+### Adendo da US-063 (02/12/2026)
+
+- **Descartar e reagendar ocorrência de recorrência:** `POST /forecast-occurrences/{id}/discard` e `.../reschedule` (`{ "on": "AAAA-MM-DD" }`), com `Idempotency-Key`. Desfazer é feito pelo `DELETE` da mesma rota, com `If-Match`. Os dois usam a mesma chave e o mesmo índice ativo da confirmação e não criam lançamento (INV-020).
+- **Quem pode ser descartada ou reagendada:** valem para ocorrências obrigatórias e opcionais, porque a obrigação fica pendente "até ser confirmada, reagendada ou descartada pelo usuário". Eventos futuros continuam nas rotas próprias e recebem 422 (`FORECAST_OCCURRENCE_NOT_RECURRENCE`).
+- **Data do reagendamento:** precisa estar entre hoje e o fim do horizonte, com o fim excluído. Fora disso, 422 (`FORECAST_RESCHEDULE_DATE_OUT_OF_RANGE`).
+- **Ocorrência reagendada:** continua pendente. Ela aparece na nova data com a mesma identidade, mostra a data original (`rescheduledFrom`) e pode ser confirmada ou descartada uma vez.
+  - Confirmar, descartar ou reagendar de novo substitui o reagendamento na mesma transação, e o vínculo fica em `replaced_by_id`.
+  - Desfazer essa substituição reativa o reagendamento.
+- **Pendências e arquivados fora do horizonte:** `GET /forecast/occurrences/pending` e `/archived` são paginados por cursor.
+  - As obrigações vencidas aparecem desde o início da regra ou do evento (INV-024).
+  - As opcionais aparecem só na janela em que podem estar vencidas ou arquivadas.
+  - Cada requisição tem um limite de trabalho. Uma página curta, ou vazia, com `nextCursor` diferente de nulo significa "continue", e não "fim da lista".
+  - As ocorrências passadas podem ser confirmadas com `occurredOn` até hoje.
+- **Worker de arquivo:** a cada hora, grava `archived` nos eventos opcionais ativos, com data e não realizados, 14 dias decorridos depois do vencimento.
+  - Confere de novo cada evento sob trava, com o ator do sistema na auditoria. Por isso duas execuções gravam uma única transição.
+  - Uma corrida perdida é contada como ignorada; qualquer outra falha é contada e registrada só pela quantidade.
+  - Obrigação e evento sem data nunca são arquivados.
+- **Auditoria:** descartar, reagendar e desfazer são registrados como `created` e `updated` sobre `forecast-occurrence`, porque o enum de auditoria não tem ações específicas. Ações próprias exigiriam migração e ficam para depois.
+- **Notificável:** a parte "notificável" do CA-011 e do RF-086 continua bloqueada pelo RII-023. Nesta sprint o aviso é o estado `overdue` e o rótulo "Vencida".
+
 ## Consequências
 
 - Regras, versões, eventos futuros e resoluções podem ser persistidos. O RII-020 passa a "decidido", exceto pelas notificações, que seguem o RII-023.
