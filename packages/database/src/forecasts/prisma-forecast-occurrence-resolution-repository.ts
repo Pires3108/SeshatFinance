@@ -13,6 +13,8 @@ import {
   encodeEventOccurrenceId,
   encodeRecurrenceOccurrenceId,
   ForecastOccurrenceResolution,
+  eventResolutionKey,
+  recurrenceResolutionKey,
   InvalidOccurrenceResolutionError,
   CivilDate,
   resolveEventOccurrence,
@@ -89,7 +91,7 @@ export class PrismaForecastOccurrenceResolutionRepository implements ForecastOcc
     };
     const [recurrences, events] = await Promise.all([
       this.client.forecastOccurrenceResolution.findMany({
-        select: { ruleId: true, ruleVersion: true, scheduledOn: true },
+        select: { ruleId: true, scheduledOn: true },
         where: {
           ownerId,
           scheduledOn: range,
@@ -107,17 +109,14 @@ export class PrismaForecastOccurrenceResolutionRepository implements ForecastOcc
         },
       }),
     ]);
-    const ids = new Set<string>();
+    // Resolution keys (rule + date, or event): a date resolved under one
+    // version stays resolved when a later version owns it (INV-021).
+    const keys = new Set<string>();
     for (const row of recurrences) {
-      if (
-        row.ruleId !== null &&
-        row.ruleVersion !== null &&
-        row.scheduledOn !== null
-      ) {
-        ids.add(
-          encodeRecurrenceOccurrenceId(
+      if (row.ruleId !== null && row.scheduledOn !== null) {
+        keys.add(
+          recurrenceResolutionKey(
             row.ruleId,
-            row.ruleVersion,
             CivilDate.parse(isoDate(row.scheduledOn)),
           ),
         );
@@ -125,10 +124,10 @@ export class PrismaForecastOccurrenceResolutionRepository implements ForecastOcc
     }
     for (const row of events) {
       if (row.forecastEventId !== null) {
-        ids.add(encodeEventOccurrenceId(row.forecastEventId));
+        keys.add(eventResolutionKey(row.forecastEventId));
       }
     }
-    return ids;
+    return keys;
   }
 
   public async listActiveEventRealizations(
@@ -185,6 +184,7 @@ export class PrismaForecastOccurrenceResolutionRepository implements ForecastOcc
           if (active !== null) {
             throw new ForecastOccurrenceAlreadyResolvedError();
           }
+          await lockUsableAccount(client, write.transaction, request.ownerId);
           await insertEntry(client, write.transaction, write.timeZone);
           await client.forecastOccurrenceResolution.create({
             data: {
@@ -317,6 +317,37 @@ async function lockAndResolve(
   return event === null ? null : resolveEventOccurrence(event, parts);
 }
 
+/**
+ * Checks the account again under a share lock: it must still be the
+ * holder's, active and in the entry currency. An archive or trash that
+ * raced the confirmation waits for it, or is seen here (L1).
+ */
+async function lockUsableAccount(
+  client: TransactionClient,
+  transaction: Transaction,
+  ownerId: string,
+): Promise<void> {
+  const currency = transaction.amount.currency;
+  const rows = await client.$queryRaw<
+    { lifecycle: string; currency_code: string; scale: number }[]
+  >`
+    SELECT "lifecycle"::text AS "lifecycle", "currency_code",
+           "currency_minor_unit_scale"::int AS "scale"
+    FROM "accounts"
+    WHERE "id" = ${transaction.accountId}::uuid
+      AND "owner_id" = ${ownerId}::uuid
+    FOR SHARE
+  `;
+  const [account] = rows;
+  if (
+    account?.lifecycle !== 'active' ||
+    account.currency_code !== currency.code ||
+    account.scale !== currency.minorUnitScale
+  ) {
+    throw new InvalidForecastRealizationReferenceError('account');
+  }
+}
+
 /** A concurrent confirmation that passed the lock check lost the race. */
 function resolvedRace(error: unknown): unknown {
   return isUniqueViolation(error, 'forecast_occurrence_resolutions') ||
@@ -325,6 +356,11 @@ function resolvedRace(error: unknown): unknown {
     : error;
 }
 
+/**
+ * The active resolution of an occurrence. A recurrence date is matched by
+ * rule + date and never by version: the date may have moved to a later
+ * version since it was confirmed (INV-021).
+ */
 function activeWhere(
   parts: OccurrenceIdParts,
   ownerId: string,
@@ -333,7 +369,6 @@ function activeWhere(
     ? {
         ownerId,
         ruleId: parts.ruleId,
-        ruleVersion: parts.ruleVersion,
         scheduledOn: civilDate(parts.scheduledOn.toString()),
         source: 'recurrence',
         undoneAt: null,

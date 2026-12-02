@@ -4,13 +4,20 @@ import { CivilDate } from '../calendar/civil-date.js';
 import { Currency } from '../money/currency.js';
 import { Money } from '../money/money.js';
 import { forecastHorizon } from './forecast-horizon.js';
-import { decodeOccurrenceId } from './occurrence-id.js';
+import {
+  decodeOccurrenceId,
+  eventResolutionKey,
+  recurrenceResolutionKey,
+  resolutionKeyOfOccurrenceId,
+} from './occurrence-id.js';
 import {
   forecastTotals,
   ForecastWindowTooLargeError,
   MAX_PROJECTED_OCCURRENCES,
   orderProjectedOccurrences,
   projectOccurrences,
+  resolutionKeyOf,
+  resolveCurrentOccurrence,
   resolveOccurrence,
   type ProjectedOccurrence,
 } from './projection.js';
@@ -255,10 +262,73 @@ describe('projection of occurrences (US-060, ADR-045)', () => {
     const filtered = projectOccurrences(
       sources,
       horizon,
-      new Set(['r.aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.1.2026-12-05']),
+      new Set([
+        resolutionKeyOfOccurrenceId(
+          'r.aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.1.2026-12-05',
+        ),
+      ]),
     );
     expect(filtered).toHaveLength(all.length - 1);
     expect(orderProjectedOccurrences([...all, ...all])).toEqual(all);
+  });
+
+  it('keeps a date resolved under v1 out after a revise, pause or resume moves it to a later version (INV-021)', () => {
+    const ruleId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const target = rule(ruleId, '2026-11-30');
+    const resolved = new Set([
+      resolutionKeyOfOccurrenceId(`r.${ruleId}.1.2026-11-30`),
+    ]);
+    // Revise from today: 30/11 now belongs to v2.
+    target.revise(
+      today,
+      { ...terms, amount: Money.fromDecimal('55.00', brl) },
+      created,
+    );
+    const moved = projectOccurrences({ recurrences: [target] }, horizon);
+    expect(moved.map((item) => item.id)).toContain(`r.${ruleId}.2.2026-11-30`);
+    const afterRevise = projectOccurrences(
+      { recurrences: [target] },
+      horizon,
+      resolved,
+    );
+    expect(datesOf(afterRevise)).not.toContain('2026-11-30');
+    expect(datesOf(afterRevise)).toContain('2026-12-30');
+    // Pause and resume from today: 30/11 now belongs to v4.
+    target.pause(today, created);
+    target.resume(today, created);
+    expect(
+      projectOccurrences({ recurrences: [target] }, horizon).find(
+        (item) => item.scheduledOn.toString() === '2026-11-30',
+      )?.ruleVersion,
+    ).toBe(4);
+    expect(
+      datesOf(projectOccurrences({ recurrences: [target] }, horizon, resolved)),
+    ).not.toContain('2026-11-30');
+    expect(
+      orderProjectedOccurrences(
+        projectOccurrences({ recurrences: [target] }, horizon),
+        resolved,
+      ).map((item) => item.scheduledOn.toString()),
+    ).not.toContain('2026-11-30');
+  });
+
+  it('keys a resolution by rule + date or by event, never by version', () => {
+    const ruleId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const key = recurrenceResolutionKey(ruleId, d('2026-12-05'));
+    expect(resolutionKeyOfOccurrenceId(`r.${ruleId}.1.2026-12-05`)).toBe(key);
+    expect(resolutionKeyOfOccurrenceId(`r.${ruleId}.7.2026-12-05`)).toBe(key);
+    expect(resolutionKeyOfOccurrenceId(`r.${ruleId}.1.2026-12-06`)).not.toBe(
+      key,
+    );
+    expect(resolutionKeyOfOccurrenceId(`e.${ruleId}`)).toBe(
+      eventResolutionKey(ruleId),
+    );
+    expect(eventResolutionKey(ruleId)).not.toBe(key);
+    const [first] = projectOccurrences(
+      { recurrences: [rule(ruleId, '2026-12-05')] },
+      horizon,
+    );
+    expect(first === undefined ? '' : resolutionKeyOf(first)).toBe(key);
   });
 
   it('totals income and expense per currency, never across currencies', () => {
@@ -318,7 +388,9 @@ describe('projection of occurrences (US-060, ADR-045)', () => {
       projectOccurrences(
         { recurrences: [daily(ids[0] ?? '')] },
         horizon,
-        new Set([`r.${ids[0] ?? ''}.1.2026-11-30`]),
+        new Set([
+          resolutionKeyOfOccurrenceId(`r.${ids[0] ?? ''}.1.2026-11-30`),
+        ]),
         364,
       ),
     ).not.toThrow();
@@ -384,6 +456,29 @@ describe('resolveOccurrence (ADR-045, for US-062)', () => {
       resolveOccurrence(
         trashed,
         decodeOccurrenceId(`r.${ruleId}.1.2026-12-05`),
+      ),
+    ).toBeNull();
+  });
+
+  it('resolves a date under the version that owns it now, whatever the id version', () => {
+    const target = revised();
+    expect(resolveCurrentOccurrence(target, ruleId, d('2027-03-05'))?.id).toBe(
+      `r.${ruleId}.2.2027-03-05`,
+    );
+    expect(resolveCurrentOccurrence(target, ruleId, d('2027-01-05'))?.id).toBe(
+      `r.${ruleId}.1.2027-01-05`,
+    );
+    expect(
+      resolveCurrentOccurrence(target, ruleId, d('2027-04-05')),
+    ).toBeNull();
+    expect(
+      resolveCurrentOccurrence(target, ruleId, d('2027-01-06')),
+    ).toBeNull();
+    expect(
+      resolveCurrentOccurrence(
+        target,
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        d('2027-01-05'),
       ),
     ).toBeNull();
   });

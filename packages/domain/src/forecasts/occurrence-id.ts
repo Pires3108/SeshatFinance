@@ -90,3 +90,37 @@ export function decodeOccurrenceId(value: string): OccurrenceIdParts {
     source: 'recurrence',
   };
 }
+
+/**
+ * Identity of an occurrence for resolutions (ADR-045, US-062): each civil
+ * date of a rule belongs to exactly one version, so a recurrence occurrence
+ * is resolved by rule + date, whatever version owns the date now. A revise,
+ * pause or resume from today moves a date to a new version without making
+ * a resolved date pending again. An event is its own key.
+ *
+ * Keys look like `r.{ruleId}.{yyyy-mm-dd}` and `e.{eventId}`; they are
+ * internal and never sent to clients.
+ */
+export function occurrenceResolutionKey(parts: OccurrenceIdParts): string {
+  return parts.source === 'event'
+    ? eventResolutionKey(parts.eventId)
+    : recurrenceResolutionKey(parts.ruleId, parts.scheduledOn);
+}
+
+/** The resolution key of a rule date, whatever version owns it. */
+export function recurrenceResolutionKey(
+  ruleId: string,
+  scheduledOn: CivilDate,
+): string {
+  return `r.${ruleId}.${scheduledOn.toString()}`;
+}
+
+/** The resolution key of a future event. */
+export function eventResolutionKey(eventId: string): string {
+  return `e.${eventId}`;
+}
+
+/** The resolution key of an encoded occurrence id. */
+export function resolutionKeyOfOccurrenceId(occurrenceId: string): string {
+  return occurrenceResolutionKey(decodeOccurrenceId(occurrenceId));
+}

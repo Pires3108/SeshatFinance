@@ -24,6 +24,7 @@ import {
   encodeEventOccurrenceId,
   ForecastEvent,
   Money,
+  resolutionKeyOfOccurrenceId,
   type ForecastOccurrenceResolution,
   type Transaction,
 } from '@seshat/domain';
@@ -81,7 +82,7 @@ class MemoryResolutions implements ForecastOccurrenceResolutionRepository {
     id: string,
     owner: string,
   ): Promise<ForecastOccurrenceResolution | null> {
-    const found = this.active.get(id);
+    const found = this.active.get(resolutionKeyOfOccurrenceId(id));
     return Promise.resolve(found?.isOwnedBy(owner) === true ? found : null);
   }
 
@@ -101,10 +102,11 @@ class MemoryResolutions implements ForecastOccurrenceResolutionRepository {
     const key = `${request.ownerId}:${request.key}`;
     const replayed = this.responses.get(key);
     if (replayed !== undefined) return Promise.resolve(replayed.response);
-    if (this.active.has(write.resolution.occurrenceId)) {
+    if (this.active.has(resolutionKeyOfOccurrenceId(write.resolution.occurrenceId))) {
       return Promise.reject(new ForecastOccurrenceAlreadyResolvedError());
     }
-    this.active.set(write.resolution.occurrenceId, write.resolution);
+    this.active.set(
+      resolutionKeyOfOccurrenceId(write.resolution.occurrenceId), write.resolution);
     this.entries.set(write.transaction.id, write.transaction);
     this.transactions.push(write.transaction);
     this.responses.set(key, {
@@ -123,7 +125,7 @@ class MemoryResolutions implements ForecastOccurrenceResolutionRepository {
       transaction: Transaction,
     ) => ForecastUndoWrite,
   ): Promise<ForecastOccurrenceResolution | null> {
-    const resolution = this.active.get(id);
+    const resolution = this.active.get(resolutionKeyOfOccurrenceId(id));
     if (resolution?.isOwnedBy(owner) !== true) return Promise.resolve(null);
     if (resolution.version !== expectedVersion) {
       return Promise.reject(new ForecastRealizationVersionConflictError());
@@ -131,7 +133,7 @@ class MemoryResolutions implements ForecastOccurrenceResolutionRepository {
     const entry = this.entries.get(resolution.transactionId ?? '');
     if (entry === undefined) return Promise.resolve(null);
     const write = build(resolution, entry);
-    this.active.delete(id);
+    this.active.delete(resolutionKeyOfOccurrenceId(id));
     return Promise.resolve(write.resolution);
   }
 }
@@ -250,6 +252,7 @@ describe('Forecast occurrence realization HTTP contract (US-062)', () => {
           resolutions,
           clock,
           identifiers,
+          locator,
         ),
       )
       .overrideProvider(ListForecastOccurrencesUseCase)

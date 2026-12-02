@@ -655,15 +655,20 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
         ),
     },
     {
-      inject: [LazyForecastOccurrenceResolutionRepository],
+      inject: [
+        LazyForecastOccurrenceResolutionRepository,
+        ForecastOccurrenceLocator,
+      ],
       provide: UndoForecastOccurrenceRealizationUseCase,
       useFactory: (
         resolutions: LazyForecastOccurrenceResolutionRepository,
+        locator: ForecastOccurrenceLocator,
       ): UndoForecastOccurrenceRealizationUseCase =>
         new UndoForecastOccurrenceRealizationUseCase(
           resolutions,
           new SystemClock(),
           new SystemIdentifierGenerator(),
+          locator,
         ),
     },
     {

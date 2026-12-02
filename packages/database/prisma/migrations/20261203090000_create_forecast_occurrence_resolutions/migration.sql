@@ -4,8 +4,12 @@
 -- in the same transaction. The rule or the event is never rewritten.
 --
 -- At most one active (not undone) resolution per occurrence and at most one
--- resolution per transaction (INV-021). An undone resolution keeps its link
--- so the trashed transaction cannot be restored on its own.
+-- resolution per transaction (INV-021). A recurrence occurrence is resolved
+-- by rule + civil date, whatever version owns the date: a revise, pause or
+-- resume from today moves the date to a new version without making it
+-- pending again. "rule_version" only records the version that was confirmed.
+-- An undone resolution keeps its link so the trashed transaction cannot be
+-- restored on its own; it may still be eliminated.
 
 CREATE TABLE "forecast_occurrence_resolutions" (
   "id" UUID NOT NULL,
@@ -35,8 +39,8 @@ CREATE TABLE "forecast_occurrence_resolutions" (
     FOREIGN KEY ("transaction_id", "owner_id")
     REFERENCES "transactions"("id", "owner_id")
     ON DELETE RESTRICT ON UPDATE CASCADE,
-  -- A recurrence occurrence is rule + version + civil date; an event
-  -- occurrence is the event alone.
+  -- A recurrence occurrence is rule + civil date (the version is kept for
+  -- the audit); an event occurrence is the event alone.
   CONSTRAINT "forecast_occurrence_resolutions_source_check" CHECK (
     ("source" = 'recurrence' AND "rule_id" IS NOT NULL
       AND "rule_version" >= 1 AND "scheduled_on" IS NOT NULL
@@ -60,10 +64,10 @@ CREATE TABLE "forecast_occurrence_resolutions" (
 
 CREATE UNIQUE INDEX "forecast_occurrence_resolutions_id_owner_id_key"
   ON "forecast_occurrence_resolutions"("id", "owner_id");
--- One active resolution per recurrence occurrence.
+-- One active resolution per rule date, across versions (INV-021).
 CREATE UNIQUE INDEX "forecast_occurrence_resolutions_active_rule_key"
   ON "forecast_occurrence_resolutions"
-    ("owner_id", "rule_id", "rule_version", "scheduled_on")
+    ("owner_id", "rule_id", "scheduled_on")
   WHERE "undone_at" IS NULL AND "source" = 'recurrence';
 -- One active resolution per future event.
 CREATE UNIQUE INDEX "forecast_occurrence_resolutions_active_event_key"

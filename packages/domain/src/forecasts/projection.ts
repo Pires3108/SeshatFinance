@@ -6,6 +6,8 @@ import type { ForecastWindow } from './forecast-horizon.js';
 import {
   encodeEventOccurrenceId,
   encodeRecurrenceOccurrenceId,
+  eventResolutionKey,
+  recurrenceResolutionKey,
   type OccurrenceIdParts,
 } from './occurrence-id.js';
 import type {
@@ -70,8 +72,19 @@ export type ProjectionSources = Readonly<{
   events?: readonly ForecastEvent[] | undefined;
 }>;
 
-/** Ids of occurrences already resolved (US-062); they are not projected. */
+/**
+ * Resolution keys of occurrences already resolved (US-062): rule + date for
+ * a recurrence (any version), the event for an event. They are not
+ * projected. See occurrenceResolutionKey.
+ */
 export type ResolvedOccurrenceIds = ReadonlySet<string>;
+
+/** The resolution key of a projected occurrence (rule + date, or event). */
+export function resolutionKeyOf(occurrence: ProjectedOccurrence): string {
+  return occurrence.source === 'event'
+    ? eventResolutionKey(occurrence.eventId ?? '')
+    : recurrenceResolutionKey(occurrence.ruleId ?? '', occurrence.scheduledOn);
+}
 
 /** Projected income and expense of one currency; never cross-currency. */
 export type ForecastTotal = Readonly<{
@@ -96,13 +109,15 @@ export function projectOccurrences(
   const collected: ProjectedOccurrence[] = [];
   for (const rule of sources.recurrences) {
     for (const item of projectRecurrence(rule, window)) {
-      if (!resolutions.has(item.id)) collected.push(item);
+      if (!resolutions.has(resolutionKeyOf(item))) collected.push(item);
     }
     if (collected.length > limit) throw new ForecastWindowTooLargeError(limit);
   }
   for (const event of sources.events ?? []) {
     const item = projectEvent(event, window);
-    if (item !== null && !resolutions.has(item.id)) collected.push(item);
+    if (item !== null && !resolutions.has(resolutionKeyOf(item))) {
+      collected.push(item);
+    }
     if (collected.length > limit) throw new ForecastWindowTooLargeError(limit);
   }
   return orderProjectedOccurrences(collected);
@@ -118,19 +133,33 @@ export function resolveOccurrence(
   rule: RecurrenceRule,
   parts: OccurrenceIdParts,
 ): ProjectedOccurrence | null {
-  if (parts.source !== 'recurrence' || parts.ruleId !== rule.id) return null;
-  const date = parts.scheduledOn;
-  if (date.equals(LAST_DATE)) return null;
+  if (parts.source !== 'recurrence') return null;
+  const occurrence = resolveCurrentOccurrence(
+    rule,
+    parts.ruleId,
+    parts.scheduledOn,
+  );
+  return occurrence?.ruleVersion === parts.ruleVersion ? occurrence : null;
+}
+
+/**
+ * The occurrence of a rule on a civil date under the version that owns the
+ * date now, or null when the rule does not occur that day (paused, skipped,
+ * ended). A revise, pause or resume may have moved the date to a later
+ * version since an id was issued; the date is still the same occurrence for
+ * its resolution (INV-021).
+ */
+export function resolveCurrentOccurrence(
+  rule: RecurrenceRule,
+  ruleId: string,
+  date: CivilDate,
+): ProjectedOccurrence | null {
+  if (ruleId !== rule.id || date.equals(LAST_DATE)) return null;
   const [occurrence] = scheduleOf(rule, {
     from: date,
     toExclusive: date.addDays(1),
   });
-  if (
-    occurrence?.date.equals(date) !== true ||
-    occurrence.ruleVersion !== parts.ruleVersion
-  ) {
-    return null;
-  }
+  if (occurrence?.date.equals(date) !== true) return null;
   const version = rule.versions[occurrence.ruleVersion - 1];
   return version === undefined ? null : fromVersion(rule, version, date);
 }
@@ -181,7 +210,9 @@ export function orderProjectedOccurrences(
 ): readonly ProjectedOccurrence[] {
   const seen = new Set<string>();
   const unique = occurrences.filter((item) => {
-    if (resolutions.has(item.id) || seen.has(item.id)) return false;
+    if (resolutions.has(resolutionKeyOf(item)) || seen.has(item.id)) {
+      return false;
+    }
     seen.add(item.id);
     return true;
   });

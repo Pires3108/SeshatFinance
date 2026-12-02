@@ -5,6 +5,7 @@ import {
   FinancialAuditEvent,
   ForecastOccurrenceResolution,
   Money,
+  resolveCurrentOccurrence,
   resolveEventOccurrence,
   resolveOccurrence,
   startOfCivilDay,
@@ -179,6 +180,22 @@ export class ForecastOccurrenceLocator {
       ? resolveEventOccurrence(event, parts)
       : null;
   }
+
+  /**
+   * The same occurrence as it is projected now: for a recurrence, the date
+   * under the version that owns it today, which may be a later version than
+   * the one in the id. Null when the date no longer occurs.
+   */
+  public async locateCurrent(
+    parts: OccurrenceIdParts,
+    ownerId: string,
+  ): Promise<ProjectedOccurrence | null> {
+    if (parts.source === 'event') return this.locate(parts, ownerId);
+    const rule = await this.rules.findByIdForOwner(parts.ruleId, ownerId);
+    return rule?.isOwnedBy(ownerId) === true
+      ? resolveCurrentOccurrence(rule, parts.ruleId, parts.scheduledOn)
+      : null;
+  }
 }
 
 /** The occurrence with its state and confirmation prefill (US-062). */
@@ -335,7 +352,9 @@ export class ConfirmForecastOccurrenceUseCase {
 /**
  * Undoes a declared realization (ADR-045): in one transaction the linked
  * transaction goes to the trash and the occurrence is projected again.
- * Restoring that transaction from the trash is refused afterwards.
+ * Restoring that transaction from the trash is refused afterwards; it may
+ * still be eliminated. The answer carries the occurrence as projected now,
+ * with the id of the version that owns the date today.
  */
 export class UndoForecastOccurrenceRealizationUseCase {
   public constructor(
@@ -345,6 +364,7 @@ export class UndoForecastOccurrenceRealizationUseCase {
     >,
     private readonly clock: Clock,
     private readonly identifiers: IdentifierGenerator,
+    private readonly locator: Pick<ForecastOccurrenceLocator, 'locateCurrent'>,
   ) {}
 
   public async execute(
@@ -354,7 +374,7 @@ export class UndoForecastOccurrenceRealizationUseCase {
       expectedVersion: number;
     }>,
   ): Promise<ForecastOccurrenceView> {
-    decodeOccurrenceId(command.occurrenceId);
+    const parts = decodeOccurrenceId(command.occurrenceId);
     const at = this.clock.now();
     const undone = await this.resolutions.undoAtomically(
       command.occurrenceId,
@@ -380,8 +400,9 @@ export class UndoForecastOccurrenceRealizationUseCase {
       },
     );
     if (undone === null) throw new ForecastOccurrenceNotRealizedError();
+    const current = await this.locator.locateCurrent(parts, command.actorId);
     return {
-      occurrence: undone.projectedOccurrence(),
+      occurrence: current ?? undone.projectedOccurrence(),
       resolution: null,
       state: 'projected',
     };

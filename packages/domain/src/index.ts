@@ -431,6 +431,10 @@ export {
   encodeRecurrenceOccurrenceId,
   InvalidOccurrenceIdError,
   MAX_OCCURRENCE_ID_LENGTH,
+  eventResolutionKey,
+  occurrenceResolutionKey,
+  recurrenceResolutionKey,
+  resolutionKeyOfOccurrenceId,
   type OccurrenceIdParts,
 } from './forecasts/occurrence-id.js';
 export {
@@ -441,8 +445,10 @@ export {
   projectEvent,
   projectionSourceKinds,
   projectOccurrences,
+  resolveCurrentOccurrence,
   resolveEventOccurrence,
   resolveOccurrence,
+  resolutionKeyOf,
   type ForecastTotal,
   type ProjectedOccurrence,
   type ProjectionSourceKind,
