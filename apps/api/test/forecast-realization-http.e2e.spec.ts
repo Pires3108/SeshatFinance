@@ -102,11 +102,17 @@ class MemoryResolutions implements ForecastOccurrenceResolutionRepository {
     const key = `${request.ownerId}:${request.key}`;
     const replayed = this.responses.get(key);
     if (replayed !== undefined) return Promise.resolve(replayed.response);
-    if (this.active.has(resolutionKeyOfOccurrenceId(write.resolution.occurrenceId))) {
+    if (
+      this.active.has(
+        resolutionKeyOfOccurrenceId(write.resolution.occurrenceId),
+      )
+    ) {
       return Promise.reject(new ForecastOccurrenceAlreadyResolvedError());
     }
     this.active.set(
-      resolutionKeyOfOccurrenceId(write.resolution.occurrenceId), write.resolution);
+      resolutionKeyOfOccurrenceId(write.resolution.occurrenceId),
+      write.resolution,
+    );
     this.entries.set(write.transaction.id, write.transaction);
     this.transactions.push(write.transaction);
     this.responses.set(key, {
