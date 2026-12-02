@@ -15,6 +15,11 @@ export type TemporalTransaction = Readonly<{
   kind: 'income' | 'expense';
   occurredAt: string;
   timeZone: string;
+  /**
+   * US-062: the forecast occurrence this entry records as happened; such an
+   * entry changes only through the occurrence. Absent from older APIs.
+   */
+  forecastOccurrenceId?: string | null;
 }>;
 export type TemporalView = Readonly<{
   period: Period;
@@ -84,7 +89,16 @@ function isTransaction(value: unknown): value is TemporalTransaction {
     (value.kind === 'income' || value.kind === 'expense') &&
     typeof value.occurredAt === 'string' &&
     !Number.isNaN(Date.parse(value.occurredAt)) &&
-    isTimeZone(value.timeZone)
+    isTimeZone(value.timeZone) &&
+    isOptionalOccurrenceId(value.forecastOccurrenceId)
+  );
+}
+
+function isOptionalOccurrenceId(value: unknown): boolean {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === 'string' && /^[0-9a-z.-]{1,128}$/u.test(value))
   );
 }
 

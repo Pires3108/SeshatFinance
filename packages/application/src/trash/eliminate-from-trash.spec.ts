@@ -10,7 +10,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   OwnedTransactionNotFoundError,
+  TransactionRequiresForecastOccurrenceMutationError,
   TransactionRequiresTransferMutationError,
+  type ForecastEntryLink,
   type TransactionFinancialLinkRepository,
   type TransactionRepository,
 } from '../transactions/create-transaction.js';
@@ -88,11 +90,14 @@ function eliminatorWith(
   options: {
     found?: (id: string) => Transaction | null;
     transferId?: string;
+    forecast?: ForecastEntryLink;
   } = {},
 ): TrashEliminator {
   const transactions = {
     findByIdForOwner: (id: string) =>
       Promise.resolve(options.found ? options.found(id) : trashed(id)),
+    findForecastResolutionByEntryForOwner: () =>
+      Promise.resolve(options.forecast ?? null),
     findTransferIdByEntryForOwner: () =>
       Promise.resolve(options.transferId ?? null),
   } as unknown as TransactionRepository & TransactionFinancialLinkRepository;
@@ -163,6 +168,34 @@ describe('EliminateOwnedTrashItemUseCase (RF-090)', () => {
         eliminatorWith(new FakeTrash(), { found: () => null }),
       ).execute(command),
     ).rejects.toBeInstanceOf(OwnedTransactionNotFoundError);
+  });
+
+  it('eliminates an undone realization but never an active one (ADR-045)', async () => {
+    const command = {
+      actorId: ownerId,
+      confirmation: transactionId,
+      id: transactionId,
+      resourceType: 'transaction' as const,
+    };
+    const undone = new FakeTrash();
+    await new EliminateOwnedTrashItemUseCase(
+      eliminatorWith(undone, {
+        forecast: { active: false, id: 'resolution-id' },
+      }),
+    ).execute(command);
+    expect(undone.eliminated.map((item) => item.id)).toEqual([transactionId]);
+
+    const active = new FakeTrash();
+    await expect(
+      new EliminateOwnedTrashItemUseCase(
+        eliminatorWith(active, {
+          forecast: { active: true, id: 'resolution-id' },
+        }),
+      ).execute(command),
+    ).rejects.toBeInstanceOf(
+      TransactionRequiresForecastOccurrenceMutationError,
+    );
+    expect(active.eliminated).toEqual([]);
   });
 });
 

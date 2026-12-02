@@ -43,4 +43,41 @@ describe('temporal view contract', () => {
       }),
     ).toBe(true);
   });
+
+  it('reads the forecast occurrence of an entry recorded from a forecast', () => {
+    const view = (forecastOccurrenceId: unknown): unknown => ({
+      period: 'day',
+      selectedDate: '2026-12-02',
+      timeZone: 'America/Sao_Paulo',
+      from: '2026-12-02T03:00:00.000Z',
+      to: '2026-12-03T03:00:00.000Z',
+      days: [
+        {
+          date: '2026-12-02',
+          transactions: [
+            {
+              id: '3c4d5e6f-7081-4293-a4b5-c6d7e8f9a0b1',
+              accountId: '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b',
+              amount: '55.00',
+              currencyCode: 'BRL',
+              currencyMinorUnitScale: 2,
+              description: 'Bônus esperado',
+              kind: 'income',
+              occurredAt: '2026-12-02T15:00:00.000Z',
+              timeZone: 'America/Sao_Paulo',
+              forecastOccurrenceId,
+            },
+          ],
+          totals: [],
+        },
+      ],
+      totals: [],
+    });
+    expect(isTemporalView(view('e.1b2c3d4e-5f60-4718-8a9b-0c1d2e3f4a5b'))).toBe(
+      true,
+    );
+    expect(isTemporalView(view(null))).toBe(true);
+    expect(isTemporalView(view(undefined))).toBe(true);
+    expect(isTemporalView(view('../contas'))).toBe(false);
+  });
 });

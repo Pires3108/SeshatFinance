@@ -145,6 +145,16 @@ As decisões do titular do produto de 30/11/2026 fecham essas lacunas. A Seshat 
 - **Unicidade da resolução:** vale apenas para a resolução ativa, isto é, a que não foi desfeita. Depois de desfazer, a ocorrência pode ser confirmada de novo, e continua existindo no máximo um lançamento ativo por ocorrência.
 - **Correspondência de extrato:** não há importação de extrato na Sprint 10. O cenário da US-062 é provado pela negativa: só o endpoint de confirmação, chamado pelo usuário, cria o lançamento.
 
+### Adendo da US-062 (02/12/2026)
+
+- **Chave da resolução:** a ocorrência de uma recorrência é resolvida por regra + data civil, sem a versão. O índice único parcial ativo usa `(owner_id, rule_id, scheduled_on)`. Uma edição, pausa ou retomada a partir de hoje pode mover a data para outra versão, mas a data já confirmada continua resolvida: não volta à projeção e não pode ser confirmada de novo (INV-021). `rule_version` fica na resolução só para auditoria. O GET de qualquer versão da data responde "confirmado".
+- **Resposta do desfazer:** traz a ocorrência com o id da versão que é dona da data hoje, que pode ser diferente do id usado na chamada.
+- **Data da realização:** `occurredOn` é hoje ou antes, no fuso da ocorrência. Uma data futura recebe 422.
+- **Conta obrigatória:** um lançamento realizado sempre tem conta. A conta precisa ser do titular, estar ativa e estar na moeda da ocorrência. A confirmação confere a conta de novo dentro da transação, com trava `FOR SHARE`, para que um arquivamento concorrente não passe.
+- **Lançamento vinculado:** muda só pela ocorrência. Editar, classificar, etiquetar, arquivar, mover para a lixeira, restaurar ou eliminar direto recebe 409.
+- **Desfazer seguido de eliminação:** desfazer leva o lançamento para a lixeira, e restaurá-lo continua recusado. Eliminá-lo é permitido, pela ação do titular ou pela retenção de 30 dias. A resolução desfeita mantém o vínculo. A retenção pula o que não pode ser eliminado (realização ativa, evento de investimento e pagamento de fatura), para que esses itens não ocupem o lote para sempre.
+- **Evento realizado:** não pode ser editado, reagendado nem arquivado (409). Ele aparece na lista "Realizados" com o lançamento declarado.
+
 ## Consequências
 
 - Regras, versões, eventos futuros e resoluções podem ser persistidos. O RII-020 passa a "decidido", exceto pelas notificações, que seguem o RII-023.

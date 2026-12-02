@@ -431,6 +431,10 @@ export {
   encodeRecurrenceOccurrenceId,
   InvalidOccurrenceIdError,
   MAX_OCCURRENCE_ID_LENGTH,
+  eventResolutionKey,
+  occurrenceResolutionKey,
+  recurrenceResolutionKey,
+  resolutionKeyOfOccurrenceId,
   type OccurrenceIdParts,
 } from './forecasts/occurrence-id.js';
 export {
@@ -441,8 +445,10 @@ export {
   projectEvent,
   projectionSourceKinds,
   projectOccurrences,
+  resolveCurrentOccurrence,
   resolveEventOccurrence,
   resolveOccurrence,
+  resolutionKeyOf,
   type ForecastTotal,
   type ProjectedOccurrence,
   type ProjectionSourceKind,
@@ -465,6 +471,18 @@ export {
   type ForecastEventSnapshot,
   type ForecastEventTerms,
 } from './forecasts/forecast-event.js';
+export {
+  assertRealizationDate,
+  ForecastOccurrenceResolution,
+  FutureRealizationDateError,
+  InvalidOccurrenceResolutionError,
+  OccurrenceResolutionUndoneError,
+  occurrenceResolutionStates,
+  snapshotOfProjected,
+  type ForecastOccurrenceResolutionSnapshot,
+  type OccurrenceResolutionState,
+  type ProjectedOccurrenceSnapshot,
+} from './forecasts/occurrence-resolution.js';
 export {
   classifyDue,
   forecastDueStatuses,

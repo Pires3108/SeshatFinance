@@ -54,7 +54,7 @@ const nullableUuid: SchemaObject = {
   nullable: true,
   type: 'string',
 };
-const occurrenceProperties: Record<string, SchemaObject> = {
+export const occurrenceProperties: Record<string, SchemaObject> = {
   accountId: nullableUuid,
   amount: {
     description: 'Positive decimal string in the currency (never a number).',
@@ -262,7 +262,9 @@ function mapView(view: ForecastOccurrencesView): ForecastOccurrencesResponse {
   };
 }
 
-function mapOccurrence(item: ProjectedOccurrence): ForecastOccurrenceResponse {
+export function mapOccurrence(
+  item: ProjectedOccurrence,
+): ForecastOccurrenceResponse {
   return {
     accountId: item.accountId,
     amount: item.amount.toDecimal(),

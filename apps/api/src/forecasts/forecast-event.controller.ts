@@ -4,6 +4,8 @@ import {
   ForecastEventNotFoundError,
   ForecastEventVersionConflictError,
   forecastEventLifecycleActions,
+  forecastEventListFilters,
+  ForecastOccurrenceAlreadyResolvedError,
   GetForecastEventUseCase,
   InvalidForecastEventReferenceError,
   ListForecastEventsUseCase,
@@ -115,7 +117,7 @@ const lifecycleSchema = z.strictObject({
   action: z.enum(forecastEventLifecycleActions),
 });
 const listQuerySchema = z.strictObject({
-  lifecycle: z.enum(forecastEventLifecycles).optional(),
+  lifecycle: z.enum(forecastEventListFilters).optional(),
 });
 
 type CreateRequest = z.infer<typeof createSchema>;
@@ -197,6 +199,13 @@ const eventProperties: Record<string, SchemaObject> = {
     description: 'Stable opaque occurrence id (e.<id>) used by the projection.',
     type: 'string',
   },
+  realizedTransactionId: {
+    description:
+      'Entry recorded when the holder registered that the event happened ("realizado declarado"); null while it is still expected. A realized event changes only through its occurrence.',
+    format: 'uuid',
+    nullable: true,
+    type: 'string',
+  },
   status: {
     description:
       'Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.',
@@ -251,6 +260,7 @@ export type ForecastEventResponse = Readonly<{
   timeZone: string;
   status: string;
   lifecycle: string;
+  realizedTransactionId: string | null;
   version: number;
   archivedAt: string | null;
   trashedAt: string | null;
@@ -324,11 +334,11 @@ export class ForecastEventController {
   @Get()
   @ApiOperation({
     summary:
-      'List future events by read-time lifecycle: active = stored active and not expired (default); archived = stored archived plus optional events 48 h or more past due; trashed. Undated events included.',
+      'List future events by read-time lifecycle: active = stored active, not expired and not realized (default); archived = stored archived plus optional events 48 h or more past due; trashed; realized = events the holder recorded as happened. Undated events included.',
   })
   @ApiQuery({
     description: 'Lifecycle to list; defaults to active.',
-    enum: [...forecastEventLifecycles],
+    enum: [...forecastEventListFilters],
     name: 'lifecycle',
     required: false,
   })
@@ -381,7 +391,10 @@ export class ForecastEventController {
   @ApiOkResponse({ schema: eventSchema })
   @ApiBadRequestResponse({ description: 'Malformed request or If-Match' })
   @ApiNotFoundResponse({ description: 'Owned event not found' })
-  @ApiConflictResponse({ description: 'Stale If-Match version' })
+  @ApiConflictResponse({
+    description:
+      'Stale If-Match version. FORECAST_OCCURRENCE_ALREADY_RESOLVED: the holder recorded that the event happened; undo that record first.',
+  })
   @ApiResponse({ description: 'If-Match missing', status: 428 })
   @ApiUnprocessableEntityResponse({
     description: 'Not active, impossible combination or reference',
@@ -451,7 +464,10 @@ export class ForecastEventController {
   @ApiOkResponse({ schema: eventSchema })
   @ApiBadRequestResponse({ description: 'Malformed request or If-Match' })
   @ApiNotFoundResponse({ description: 'Owned event not found' })
-  @ApiConflictResponse({ description: 'Stale If-Match version' })
+  @ApiConflictResponse({
+    description:
+      'Stale If-Match version. FORECAST_OCCURRENCE_ALREADY_RESOLVED: the holder recorded that the event happened; undo that record first.',
+  })
   @ApiResponse({ description: 'If-Match missing', status: 428 })
   @ApiUnprocessableEntityResponse({
     description:
@@ -502,7 +518,10 @@ export class ForecastEventController {
   })
   @ApiOkResponse({ schema: eventSchema })
   @ApiNotFoundResponse({ description: 'Owned event not found' })
-  @ApiConflictResponse({ description: 'Stale If-Match version' })
+  @ApiConflictResponse({
+    description:
+      'Stale If-Match version. FORECAST_OCCURRENCE_ALREADY_RESOLVED: the holder recorded that the event happened; undo that record first.',
+  })
   @ApiResponse({ description: 'If-Match missing', status: 428 })
   @ApiUnprocessableEntityResponse({
     description:
@@ -576,6 +595,7 @@ export function mapForecastEvent(
     lifecycle: value.lifecycle,
     mandatory: value.mandatory,
     occurrenceId: encodeEventOccurrenceId(value.id),
+    realizedTransactionId: view.realizedTransactionId,
     status: view.status,
     subcategoryId: value.subcategoryId,
     timeZone: value.timeZone,
@@ -590,6 +610,13 @@ function mapError(error: unknown): Error {
   if (idempotencyError !== undefined) return idempotencyError;
   if (error instanceof ForecastEventNotFoundError) {
     return new NotFoundException('Future event not found.');
+  }
+  if (error instanceof ForecastOccurrenceAlreadyResolvedError) {
+    return new PublicErrorException(
+      HttpStatus.CONFLICT,
+      'FORECAST_OCCURRENCE_ALREADY_RESOLVED',
+      'Já foi registrado que este evento aconteceu. Desfaça o registro para alterá-lo.',
+    );
   }
   if (error instanceof ForecastEventVersionConflictError) {
     return new ConflictException(error.message);

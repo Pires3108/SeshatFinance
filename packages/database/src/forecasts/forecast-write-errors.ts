@@ -69,3 +69,32 @@ function messages(error: unknown, depth = 0): string {
     messages(record.driverAdapterError, depth + 1),
   ].join(' ');
 }
+
+/**
+ * Whether the error is a unique violation (23505 / P2002) on a constraint or
+ * table whose name contains `needle`.
+ */
+export function isUniqueViolation(error: unknown, needle: string): boolean {
+  const codes = errorCodes(error);
+  const text = `${messages(error)} ${JSON.stringify(targets(error))}`;
+  return (
+    (codes.has('P2002') ||
+      codes.has('23505') ||
+      text.includes('23505') ||
+      /unique constraint/iu.test(text)) &&
+    text.includes(needle)
+  );
+}
+
+function targets(error: unknown, depth = 0): unknown[] {
+  if (typeof error !== 'object' || error === null || depth > 4) return [];
+  const record = error as Record<string, unknown>;
+  return [
+    record.target,
+    record.constraint,
+    record.modelName,
+    ...targets(record.meta, depth + 1),
+    ...targets(record.cause, depth + 1),
+    ...targets(record.driverAdapterError, depth + 1),
+  ].filter((value) => value !== undefined);
+}

@@ -19,6 +19,10 @@ import {
   uuid,
   type Transaction,
 } from '../../../transactions/transaction-contract';
+import {
+  FORECAST_CONFLICT_HINT,
+  FORECAST_RESTORE_HINT,
+} from '../../../previsoes/realization-presentation';
 import { EliminationControl } from './elimination-control';
 import { RefundPanel } from './refund-panel';
 
@@ -121,6 +125,12 @@ export function TransactionJournal({
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  // A 409 may mean the entry was recorded from a forecast (US-062).
+  // `change`: an active entry recorded from a forecast changes only there;
+  // `restore`: an undone record does not come back from the trash.
+  const [forecastHint, setForecastHint] = useState<'change' | 'restore' | null>(
+    null,
+  );
   const [retryKey, setRetryKey] = useState<string | null>(null);
   const [openDetails, setOpenDetails] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -182,6 +192,7 @@ export function TransactionJournal({
   ): Promise<void> {
     setLifecycleBusyId(item.id);
     setMessage('');
+    setForecastHint(null);
     try {
       const response = await fetch(`/api/transactions/${item.id}/lifecycle`, {
         method: 'PATCH',
@@ -197,6 +208,13 @@ export function TransactionJournal({
           response.status === 409
             ? 'Não foi possível alterar: a movimentação mudou, faz parte de uma transferência ou tem reembolsos vinculados. Recarregue e tente novamente.'
             : 'Não foi possível alterar a movimentação. Tente novamente.',
+        );
+        setForecastHint(
+          response.status !== 409
+            ? null
+            : action === 'restore-from-trash'
+              ? 'restore'
+              : 'change',
         );
         return;
       }
@@ -247,6 +265,7 @@ export function TransactionJournal({
     }
     setBusy(true);
     setMessage('');
+    setForecastHint(null);
     const key = retryKey ?? crypto.randomUUID();
     setRetryKey(key);
     const payload = {
@@ -299,6 +318,9 @@ export function TransactionJournal({
           response.status === 409
             ? 'A movimentação foi alterada. Recarregue e tente novamente.'
             : 'Não foi possível salvar. Confira os dados e tente novamente.',
+        );
+        setForecastHint(
+          response.status === 409 && editing !== null ? 'change' : null,
         );
         return;
       }
@@ -479,7 +501,31 @@ export function TransactionJournal({
                   disabled={busy}
                 />
               </label>
-              {message && <p role="status">{message}</p>}
+              {message && (
+                <p role="status">
+                  {message}
+                  {forecastHint === 'restore' && (
+                    <>
+                      {' '}
+                      {FORECAST_RESTORE_HINT}{' '}
+                      <Link href="/previsoes">Ir para Previsões</Link> ·{' '}
+                      <Link href="/previsoes/eventos">
+                        Ir para Eventos futuros
+                      </Link>
+                    </>
+                  )}
+                  {forecastHint === 'change' && (
+                    <>
+                      {' '}
+                      {FORECAST_CONFLICT_HINT}{' '}
+                      <Link href="/movimentacoes">Ir para Movimentações</Link> ·{' '}
+                      <Link href="/previsoes/eventos">
+                        Ir para Eventos futuros
+                      </Link>
+                    </>
+                  )}
+                </p>
+              )}
               <button type="submit" disabled={busy}>
                 {busy ? 'Salvando…' : 'Salvar movimentação'}
               </button>
@@ -602,6 +648,7 @@ export function TransactionJournal({
                     <EliminationControl
                       item={item}
                       onEliminated={async () => {
+                        setForecastHint(null);
                         setMessage(
                           'Movimentação eliminada definitivamente. Ela não aparece mais na lixeira.',
                         );

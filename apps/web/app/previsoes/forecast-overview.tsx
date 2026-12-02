@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useRef,
@@ -25,6 +26,8 @@ import {
   type ForecastView,
   type MonthGroup,
 } from './forecast-presentation';
+import { RealizationForm, type Recorded } from './realization-form';
+import { realizationPrefix } from './realization-presentation';
 import {
   formatAmount,
   formatCivilDate,
@@ -38,6 +41,14 @@ type Load =
   | Readonly<{ status: 'loading' }>
   | Readonly<{ status: 'ready'; view: ForecastView }>
   | Readonly<{ status: 'error'; text: string; unauthorized: boolean }>;
+type Realizing = Readonly<{
+  /** Occurrence whose "Registrar que aconteceu" form is open. */
+  openId: string | null;
+  open: (occurrenceId: string) => void;
+  close: (occurrenceId: string) => void;
+  recorded: (recorded: Recorded) => void;
+  reload: () => void;
+}>;
 type Fetched =
   | Readonly<{ ok: true; view: ForecastView }>
   | Readonly<{ ok: false; status: number; code: unknown }>;
@@ -86,7 +97,21 @@ export function ForecastOverview(): ReactNode {
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const [selection, setSelection] = useState<Selection>(0);
   const [load, setLoad] = useState<Load>({ status: 'loading' });
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const request = useRef(0);
+  // Id of the element to focus after the next render.
+  const pendingFocus = useRef<string | null>(null);
+
+  useEffect(() => {
+    const id = pendingFocus.current;
+    if (id === null) return;
+    const element = document.getElementById(id);
+    if (element !== null) {
+      element.focus();
+      pendingFocus.current = null;
+    }
+  });
 
   const show = useCallback(async (period: Period): Promise<void> => {
     request.current += 1;
@@ -138,8 +163,38 @@ export function ForecastOverview(): ReactNode {
   function select(next: Selection): void {
     if (bounds === null) return;
     setSelection(next);
+    setOpenId(null);
+    setNotice(null);
     void show(periodOf(next, bounds));
   }
+
+  const refresh = useCallback(async (): Promise<void> => {
+    setOpenId(null);
+    if (bounds === null) await discover();
+    else await show(periodOf(selection, bounds));
+  }, [bounds, discover, selection, show]);
+
+  const realizing: Realizing = {
+    close: (occurrenceId) => {
+      setOpenId(null);
+      pendingFocus.current = `${realizationPrefix(occurrenceId)}-open`;
+    },
+    open: (occurrenceId) => {
+      setNotice(null);
+      setOpenId(occurrenceId);
+    },
+    openId,
+    recorded: ({ text }) => {
+      // The occurrence leaves the projection: reread it and announce why.
+      setNotice(text);
+      pendingFocus.current = 'forecast-notice';
+      void refresh();
+    },
+    reload: () => {
+      setNotice(null);
+      void refresh();
+    },
+  };
 
   const months =
     bounds === null ? [] : windowMonths(bounds.today, bounds.horizonEnd);
@@ -181,7 +236,8 @@ export function ForecastOverview(): ReactNode {
               Ocorrências previstas a partir das suas recorrências e dos seus
               eventos futuros com data, de hoje até 12 meses à frente. A Seshat
               apenas registra: nada aqui paga, recebe ou entra no saldo das
-              contas.
+              contas. Quando algo previsto já aconteceu fora da Seshat, use
+              “Registrar que aconteceu” para lançá-lo na conta.
             </p>
           </div>
           <div className="account-actions">
@@ -258,6 +314,16 @@ export function ForecastOverview(): ReactNode {
               </button>
             </div>
           )}
+          {notice !== null && (
+            <p
+              className="form-message"
+              id="forecast-notice"
+              role="status"
+              tabIndex={-1}
+            >
+              {notice}
+            </p>
+          )}
           {load.status === 'loading' && (
             <p role="status">Carregando previsão…</p>
           )}
@@ -280,7 +346,11 @@ export function ForecastOverview(): ReactNode {
             </p>
           )}
           {load.status === 'ready' && (
-            <ForecastBody byMonth={selection === 'horizon'} view={load.view} />
+            <ForecastBody
+              byMonth={selection === 'horizon'}
+              realizing={realizing}
+              view={load.view}
+            />
           )}
         </section>
       </main>
@@ -290,7 +360,8 @@ export function ForecastOverview(): ReactNode {
 
 function OccurrenceTable({
   group,
-}: Readonly<{ group: MonthGroup }>): ReactNode {
+  realizing,
+}: Readonly<{ group: MonthGroup; realizing: Realizing }>): ReactNode {
   return (
     <div
       aria-label={`Tabela de ocorrências de ${group.label}`}
@@ -307,27 +378,70 @@ function OccurrenceTable({
             <th scope="col">Tipo</th>
             <th scope="col">Valor</th>
             <th scope="col">Situação</th>
+            <th scope="col">Ação</th>
           </tr>
         </thead>
         <tbody>
-          {group.occurrences.map((item) => (
-            <tr key={item.id}>
-              <td data-label="Data">{occurrenceDateText(item)}</td>
-              <td data-label="Origem">
-                {sourceText(item)}
-                {item.counterpartyName === null
-                  ? ''
-                  : ` · ${item.counterpartyName}`}
-              </td>
-              <td data-label="Tipo">
-                {item.kind === 'income' ? 'Entrada prevista' : 'Saída prevista'}
-              </td>
-              <td data-label="Valor">
-                {formatAmount(item.amount, item.currencyCode)}
-              </td>
-              <td data-label="Situação">Previsto · {mandatoryText(item)}</td>
-            </tr>
-          ))}
+          {group.occurrences.map((item) => {
+            const prefix = realizationPrefix(item.id);
+            const open = realizing.openId === item.id;
+            return (
+              <Fragment key={item.id}>
+                <tr>
+                  <td data-label="Data">{occurrenceDateText(item)}</td>
+                  <td data-label="Origem">
+                    {sourceText(item)}
+                    {item.counterpartyName === null
+                      ? ''
+                      : ` · ${item.counterpartyName}`}
+                  </td>
+                  <td data-label="Tipo">
+                    {item.kind === 'income'
+                      ? 'Entrada prevista'
+                      : 'Saída prevista'}
+                  </td>
+                  <td data-label="Valor">
+                    {formatAmount(item.amount, item.currencyCode)}
+                  </td>
+                  <td data-label="Situação">
+                    Previsto · {mandatoryText(item)}
+                  </td>
+                  <td data-label="Ação">
+                    <button
+                      aria-controls={open ? `${prefix}-panel` : undefined}
+                      aria-expanded={open}
+                      aria-label={`Registrar que aconteceu: ${sourceText(item)} em ${occurrenceDateText(item)}`}
+                      className="table-action"
+                      disabled={realizing.openId !== null && !open}
+                      id={`${prefix}-open`}
+                      onClick={() => {
+                        if (open) realizing.close(item.id);
+                        else realizing.open(item.id);
+                      }}
+                      type="button"
+                    >
+                      Registrar que aconteceu
+                    </button>
+                  </td>
+                </tr>
+                {open && (
+                  <tr className="realization-row">
+                    <td colSpan={6} id={`${prefix}-panel`}>
+                      <RealizationForm
+                        label={sourceText(item)}
+                        occurrenceId={item.id}
+                        onCancel={() => {
+                          realizing.close(item.id);
+                        }}
+                        onRecorded={realizing.recorded}
+                        onReload={realizing.reload}
+                      />
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -340,8 +454,13 @@ function OccurrenceTable({
  */
 function ForecastBody({
   byMonth,
+  realizing,
   view,
-}: Readonly<{ byMonth: boolean; view: ForecastView }>): ReactNode {
+}: Readonly<{
+  byMonth: boolean;
+  realizing: Realizing;
+  view: ForecastView;
+}>): ReactNode {
   if (view.occurrences.length === 0)
     return (
       <p>
@@ -388,10 +507,14 @@ function ForecastBody({
             key={group.month}
           >
             <h3 id={`forecast-${group.month}`}>{group.label}</h3>
-            <OccurrenceTable group={group} />
+            <OccurrenceTable group={group} realizing={realizing} />
           </section>
         ) : (
-          <OccurrenceTable group={group} key={group.month} />
+          <OccurrenceTable
+            group={group}
+            key={group.month}
+            realizing={realizing}
+          />
         ),
       )}
     </>

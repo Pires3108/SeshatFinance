@@ -252,6 +252,28 @@ async function insertVersions(
   });
 }
 
+/**
+ * Reads an owned rule inside a transaction after locking it FOR UPDATE, for
+ * writes that must serialize with the rule (US-062 confirmations).
+ */
+export async function lockRecurrenceRule(
+  client: QueryClient,
+  id: string,
+  ownerId: string,
+): Promise<RecurrenceRule | null> {
+  const [locked] = await client.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "recurrence_rules"
+    WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
+    FOR UPDATE
+  `;
+  if (locked === undefined) return null;
+  const row = await client.recurrenceRule.findUniqueOrThrow({
+    include: ruleInclude,
+    where: { id: locked.id },
+  });
+  return restore(row);
+}
+
 function restore(row: PersistedRule): RecurrenceRule {
   return RecurrenceRule.restore({
     createdAt: row.createdAt,

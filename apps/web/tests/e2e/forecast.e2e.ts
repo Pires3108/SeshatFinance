@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-import { expect, test } from '@playwright/test';
+import { expect, test, type Request } from '@playwright/test';
 import {
   PostgreSqlContainer,
   type StartedPostgreSqlContainer,
@@ -379,4 +379,195 @@ test('a monthly recurrence on day 31 is reviewed, created with 3 occurrences, pa
     amount: '1000.00',
     currencyCode: 'BRL',
   });
+});
+
+test('a future income is recorded as happened once, with an edited amount, and the record is undone (US-062)', async ({
+  page,
+  context,
+  request,
+}) => {
+  const headers = { Cookie: cookie };
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  const today = profileToday();
+  const created = await request.post(`${apiUrl}/api/v1/accounts`, {
+    headers,
+    data: {
+      color: null,
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      description: null,
+      icon: null,
+      initialBalance: '1000.00',
+      institution: null,
+      name: 'Conta da realização',
+      typeKey: 'checking-account',
+    },
+  });
+  expect(created.status()).toBe(201);
+  const account = (await created.json()) as { id: string };
+  const balance = async (): Promise<unknown> =>
+    (
+      await request.get(`${apiUrl}/api/v1/accounts/${account.id}/balance`, {
+        headers,
+      })
+    ).json();
+  const entries = async (): Promise<unknown[]> =>
+    (await (
+      await request.get(
+        `${apiUrl}/api/v1/accounts/${account.id}/transactions`,
+        { headers },
+      )
+    ).json()) as unknown[];
+  expect(await balance()).toMatchObject({
+    amount: '1000.00',
+    currencyCode: 'BRL',
+  });
+  const event = await request.post(`${apiUrl}/api/v1/forecast-events`, {
+    headers: { ...headers, 'Idempotency-Key': randomUUID() },
+    data: {
+      accountId: account.id,
+      amount: '50.00',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      description: 'Bônus esperado',
+      dueOn: shift(today, 3),
+      kind: 'income',
+      mandatory: true,
+    },
+  });
+  expect(event.status()).toBe(201);
+  const { occurrenceId } = (await event.json()) as { occurrenceId: string };
+
+  // Cenário: a previsão oferece "Registrar que aconteceu" na ocorrência.
+  await page.goto('/previsoes');
+  await page
+    .getByRole('group', { name: 'Período da previsão' })
+    .getByRole('button', { name: '12 meses' })
+    .click();
+  const row = page
+    .getByRole('row')
+    .filter({ hasText: 'Evento: Bônus esperado' });
+  await expect(row).toContainText('50,00 BRL');
+  await row.getByRole('button', { name: 'Registrar que aconteceu' }).click();
+  const form = page.getByRole('form', {
+    name: 'Registrar que aconteceu: Evento: Bônus esperado',
+  });
+  await expect(form.getByRole('note')).toHaveText(
+    'Você está registrando algo que já aconteceu fora da Seshat. A Seshat não realiza pagamentos nem recebimentos.',
+  );
+  // Prefill: o valor previsto, a conta do evento e a data nunca no futuro.
+  await expect(form.getByLabel('Valor (BRL)')).toHaveValue('50,00');
+  await expect(form.getByLabel('Conta', { exact: true })).toHaveValue(
+    account.id,
+  );
+  const occurredOn = form.getByLabel('Data em que aconteceu');
+  await expect(occurredOn).toHaveValue(today);
+  await expect(occurredOn).toHaveAttribute('max', today);
+
+  // Cenário: o valor recebido difere do previsto.
+  await form.getByLabel('Valor (BRL)').fill('55,00');
+  await form.getByRole('button', { name: 'Revisar registro' }).click();
+  await expect(form).toContainText(
+    `Será registrada uma receita efetivada de 55,00 BRL em Conta da realização em ${br(today)}.`,
+  );
+  const isRealizationPost = (sent: Request): boolean =>
+    sent.method() === 'POST' &&
+    new URL(sent.url()).pathname ===
+      `/api/forecast-occurrences/${occurrenceId}/realization`;
+  let realizationPosts = 0;
+  page.on('request', (sent) => {
+    if (isRealizationPost(sent)) realizationPosts += 1;
+  });
+  const posted = page.waitForRequest(isRealizationPost);
+  // Cenário: clique duplo não registra duas vezes.
+  await form.getByRole('button', { name: 'Confirmar registro' }).dblclick();
+  const sent = await posted;
+  await expect(page.locator('#forecast-notice')).toHaveText(
+    `Registrado que aconteceu: Bônus esperado. Receita de 55,00 BRL lançada em Conta da realização em ${br(today)}; a ocorrência saiu da previsão.`,
+  );
+  await expect(page.locator('#forecast-notice')).toBeFocused();
+  // The projection is reread (the loading state starts in the same render
+  // as the notice): wait for it to finish before looking for the row.
+  await expect(page.getByText('Carregando previsão…')).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { name: 'Próximos 12 meses' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('row').filter({ hasText: 'Evento: Bônus esperado' }),
+  ).toHaveCount(0);
+  // The browser sent the record exactly once despite the double click.
+  expect(realizationPosts).toBe(1);
+
+  // Cenário: repetir a mesma tentativa (mesma Idempotency-Key) não duplica.
+  const key = sent.headers()['idempotency-key'] ?? '';
+  expect(key).not.toBe('');
+  const replay = await request.post(
+    `${apiUrl}/api/v1/forecast-occurrences/${occurrenceId}/realization`,
+    {
+      headers: { ...headers, 'Idempotency-Key': key },
+      data: JSON.parse(sent.postData() ?? '{}') as unknown,
+    },
+  );
+  expect(replay.ok()).toBe(true);
+  // Uma nova tentativa é recusada: a ocorrência já foi resolvida.
+  const again = await request.post(
+    `${apiUrl}/api/v1/forecast-occurrences/${occurrenceId}/realization`,
+    {
+      headers: { ...headers, 'Idempotency-Key': randomUUID() },
+      data: JSON.parse(sent.postData() ?? '{}') as unknown,
+    },
+  );
+  expect(again.status()).toBe(409);
+  expect(await balance()).toMatchObject({
+    amount: '1055.00',
+    currencyCode: 'BRL',
+  });
+  expect(await entries()).toHaveLength(1);
+
+  // Cenário: o evento realizado aparece em "Realizados" e o registro é desfeito.
+  await page.goto('/previsoes/eventos');
+  await page
+    .getByRole('group', { name: 'Filtrar eventos futuros' })
+    .getByRole('button', { name: 'Realizados' })
+    .click();
+  const card = page
+    .getByRole('list', { name: 'Eventos futuros' })
+    .getByRole('listitem')
+    .filter({ has: page.getByRole('heading', { name: 'Bônus esperado' }) });
+  await expect(card).toContainText('Situação: Realizado declarado');
+  await expect(card.getByRole('button', { name: 'Editar' })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Desfazer registro' }).click();
+  await expect(card.getByRole('group')).toContainText(
+    'A Seshat não realiza estornos: isso só desfaz o seu registro.',
+  );
+  await card
+    .getByRole('button', { name: 'Confirmar e desfazer registro' })
+    .click();
+  await expect(page.locator('#feedback-page')).toHaveText(
+    'Registro desfeito: Bônus esperado voltou para a previsão e o lançamento foi para a lixeira.',
+  );
+  await expect(
+    page.getByText('Nenhum evento registrado como realizado.'),
+  ).toBeVisible();
+  expect(await balance()).toMatchObject({
+    amount: '1000.00',
+    currencyCode: 'BRL',
+  });
+  await page
+    .getByRole('group', { name: 'Filtrar eventos futuros' })
+    .getByRole('button', { name: 'Ativos' })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'Bônus esperado' }),
+  ).toBeVisible();
 });

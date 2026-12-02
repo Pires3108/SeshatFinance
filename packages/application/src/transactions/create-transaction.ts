@@ -65,6 +65,33 @@ export interface TransactionFinancialLinkRepository {
     transactionId: string,
     ownerId: string,
   ): Promise<string | null>;
+  /**
+   * Occurrence resolution, active or undone, that declared this entry
+   * (US-062), if any. Required: forgetting it would let a declared
+   * realization be edited or restored on its own. An undone one keeps the
+   * link so the trashed entry cannot be restored; it may be eliminated.
+   */
+  findForecastResolutionByEntryForOwner(
+    transactionId: string,
+    ownerId: string,
+  ): Promise<ForecastEntryLink | null>;
+}
+
+/** The resolution that declared an entry, and whether it still stands. */
+export type ForecastEntryLink = Readonly<{ id: string; active: boolean }>;
+
+/**
+ * Which forecast links block the change: `any` for edits, archive, trash
+ * and restore; `active` for the elimination of an undone realization.
+ */
+export type ForecastLinkScope = 'any' | 'active';
+
+/** A declared realization changes only through its occurrence (ADR-045). */
+export class TransactionRequiresForecastOccurrenceMutationError extends Error {
+  public constructor(public readonly resolutionId: string) {
+    super('A declared realization cannot be changed on its own.');
+    this.name = 'TransactionRequiresForecastOccurrenceMutationError';
+  }
 }
 
 export class TransactionRequiresInvestmentEventMutationError extends Error {
@@ -86,6 +113,7 @@ export async function assertNotCardSettlementEntry(
   links: TransactionFinancialLinkRepository,
   transactionId: string,
   ownerId: string,
+  forecast: ForecastLinkScope = 'any',
 ): Promise<void> {
   const settlementId = await links.findCardSettlementIdByEntryForOwner?.(
     transactionId,
@@ -100,6 +128,13 @@ export async function assertNotCardSettlementEntry(
   );
   if (eventId !== undefined && eventId !== null) {
     throw new TransactionRequiresInvestmentEventMutationError(eventId);
+  }
+  const resolution = await links.findForecastResolutionByEntryForOwner(
+    transactionId,
+    ownerId,
+  );
+  if (resolution !== null && (forecast === 'any' || resolution.active)) {
+    throw new TransactionRequiresForecastOccurrenceMutationError(resolution.id);
   }
 }
 

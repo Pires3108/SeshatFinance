@@ -2,9 +2,12 @@ import type { NextResponse } from 'next/server';
 
 import { errorResponse, forwardToApi } from '../../../lib/forward-to-api';
 
-const lifecycles = new Set(['active', 'archived', 'trashed']);
+const lifecycles = new Set(['active', 'archived', 'trashed', 'realized']);
 
-/** Without a filter the API lists the active events. */
+/**
+ * Without a filter the API lists the active events; `realized` lists those
+ * the holder recorded as happened (US-062).
+ */
 export function GET(request: Request): Promise<NextResponse> {
   const lifecycle = new URL(request.url).searchParams.get('lifecycle');
   if (lifecycle !== null && !lifecycles.has(lifecycle))

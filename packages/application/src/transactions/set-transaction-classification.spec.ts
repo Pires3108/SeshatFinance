@@ -80,6 +80,7 @@ function createUseCase(values: {
     save: () => Promise.resolve(true),
   };
   const links: TransactionFinancialLinkRepository = {
+    findForecastResolutionByEntryForOwner: () => Promise.resolve(null),
     findTransferIdByEntryForOwner: () =>
       Promise.resolve(values.transferId ?? null),
   };

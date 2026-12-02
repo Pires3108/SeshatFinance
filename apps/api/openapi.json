@@ -20423,6 +20423,12 @@
                       "description": "Stable opaque occurrence id (e.<id>) used by the projection.",
                       "type": "string"
                     },
+                    "realizedTransactionId": {
+                      "description": "Entry recorded when the holder registered that the event happened (\"realizado declarado\"); null while it is still expected. A realized event changes only through its occurrence.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "status": {
                       "description": "Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.",
                       "enum": ["upcoming", "overdue", "expired", "undated"],
@@ -20468,6 +20474,7 @@
                     "id",
                     "lifecycle",
                     "occurrenceId",
+                    "realizedTransactionId",
                     "status",
                     "timeZone",
                     "trashedAt",
@@ -20509,7 +20516,7 @@
             "in": "query",
             "description": "Lifecycle to list; defaults to active.",
             "schema": {
-              "enum": ["active", "archived", "trashed"],
+              "enum": ["active", "archived", "trashed", "realized"],
               "type": "string"
             }
           }
@@ -20620,6 +20627,12 @@
                         "description": "Stable opaque occurrence id (e.<id>) used by the projection.",
                         "type": "string"
                       },
+                      "realizedTransactionId": {
+                        "description": "Entry recorded when the holder registered that the event happened (\"realizado declarado\"); null while it is still expected. A realized event changes only through its occurrence.",
+                        "format": "uuid",
+                        "nullable": true,
+                        "type": "string"
+                      },
                       "status": {
                         "description": "Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.",
                         "enum": ["upcoming", "overdue", "expired", "undated"],
@@ -20665,6 +20678,7 @@
                       "id",
                       "lifecycle",
                       "occurrenceId",
+                      "realizedTransactionId",
                       "status",
                       "timeZone",
                       "trashedAt",
@@ -20690,7 +20704,7 @@
             "bearer": []
           }
         ],
-        "summary": "List future events by read-time lifecycle: active = stored active and not expired (default); archived = stored archived plus optional events 48 h or more past due; trashed. Undated events included.",
+        "summary": "List future events by read-time lifecycle: active = stored active, not expired and not realized (default); archived = stored archived plus optional events 48 h or more past due; trashed; realized = events the holder recorded as happened. Undated events included.",
         "tags": ["forecast-events"]
       }
     },
@@ -20813,6 +20827,12 @@
                       "description": "Stable opaque occurrence id (e.<id>) used by the projection.",
                       "type": "string"
                     },
+                    "realizedTransactionId": {
+                      "description": "Entry recorded when the holder registered that the event happened (\"realizado declarado\"); null while it is still expected. A realized event changes only through its occurrence.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "status": {
                       "description": "Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.",
                       "enum": ["upcoming", "overdue", "expired", "undated"],
@@ -20858,6 +20878,7 @@
                     "id",
                     "lifecycle",
                     "occurrenceId",
+                    "realizedTransactionId",
                     "status",
                     "timeZone",
                     "trashedAt",
@@ -21082,6 +21103,12 @@
                       "description": "Stable opaque occurrence id (e.<id>) used by the projection.",
                       "type": "string"
                     },
+                    "realizedTransactionId": {
+                      "description": "Entry recorded when the holder registered that the event happened (\"realizado declarado\"); null while it is still expected. A realized event changes only through its occurrence.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "status": {
                       "description": "Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.",
                       "enum": ["upcoming", "overdue", "expired", "undated"],
@@ -21127,6 +21154,7 @@
                     "id",
                     "lifecycle",
                     "occurrenceId",
+                    "realizedTransactionId",
                     "status",
                     "timeZone",
                     "trashedAt",
@@ -21148,7 +21176,7 @@
             "description": "Owned event not found"
           },
           "409": {
-            "description": "Stale If-Match version"
+            "description": "Stale If-Match version. FORECAST_OCCURRENCE_ALREADY_RESOLVED: the holder recorded that the event happened; undo that record first."
           },
           "422": {
             "description": "Not active, impossible combination or reference"
@@ -21336,6 +21364,12 @@
                       "description": "Stable opaque occurrence id (e.<id>) used by the projection.",
                       "type": "string"
                     },
+                    "realizedTransactionId": {
+                      "description": "Entry recorded when the holder registered that the event happened (\"realizado declarado\"); null while it is still expected. A realized event changes only through its occurrence.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "status": {
                       "description": "Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.",
                       "enum": ["upcoming", "overdue", "expired", "undated"],
@@ -21381,6 +21415,7 @@
                     "id",
                     "lifecycle",
                     "occurrenceId",
+                    "realizedTransactionId",
                     "status",
                     "timeZone",
                     "trashedAt",
@@ -21402,7 +21437,7 @@
             "description": "Owned event not found"
           },
           "409": {
-            "description": "Stale If-Match version"
+            "description": "Stale If-Match version. FORECAST_OCCURRENCE_ALREADY_RESOLVED: the holder recorded that the event happened; undo that record first."
           },
           "422": {
             "description": "Trashed event, date before today or beyond the horizon, or instant off the date"
@@ -21571,6 +21606,12 @@
                       "description": "Stable opaque occurrence id (e.<id>) used by the projection.",
                       "type": "string"
                     },
+                    "realizedTransactionId": {
+                      "description": "Entry recorded when the holder registered that the event happened (\"realizado declarado\"); null while it is still expected. A realized event changes only through its occurrence.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "status": {
                       "description": "Read-time status: upcoming; overdue (past due, still pending: mandatory forever, optional for 48 h); expired (optional, 48 h or more past due); undated.",
                       "enum": ["upcoming", "overdue", "expired", "undated"],
@@ -21616,6 +21657,7 @@
                     "id",
                     "lifecycle",
                     "occurrenceId",
+                    "realizedTransactionId",
                     "status",
                     "timeZone",
                     "trashedAt",
@@ -21634,7 +21676,7 @@
             "description": "Owned event not found"
           },
           "409": {
-            "description": "Stale If-Match version"
+            "description": "Stale If-Match version. FORECAST_OCCURRENCE_ALREADY_RESOLVED: the holder recorded that the event happened; undo that record first."
           },
           "422": {
             "description": "Transition not allowed from the current lifecycle. FORECAST_EVENT_EXPIRED: restoring an optional event 48 h or more past due is refused; reschedule it instead."
@@ -21650,6 +21692,691 @@
         ],
         "summary": "Archive, restore (archived to active), move to trash or restore from the trash",
         "tags": ["forecast-events"]
+      }
+    },
+    "/api/v1/forecast-occurrences/{occurrenceId}": {
+      "get": {
+        "operationId": "ForecastRealizationController_get",
+        "parameters": [
+          {
+            "name": "occurrenceId",
+            "required": true,
+            "in": "path",
+            "description": "Opaque occurrence id from GET /forecast/occurrences.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "One occurrence and the prefill of the \"registrar que aconteceu\" form. Seshat Finance never pays, transfers or receives anything.",
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "amount": {
+                      "description": "Positive decimal string in the currency (never a number).",
+                      "type": "string"
+                    },
+                    "categoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "costCenterId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyName": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "dueAt": {
+                      "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "eventId": {
+                      "description": "Future event of an event occurrence; null for recurrences.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe.",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["income", "expense"],
+                      "type": "string"
+                    },
+                    "mandatory": {
+                      "type": "boolean"
+                    },
+                    "ruleId": {
+                      "description": "Rule of a recurrence occurrence; null for events.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "ruleVersion": {
+                      "minimum": 1,
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "scheduledOn": {
+                      "description": "Civil date: the recurrence date or the event due date.",
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": ["recurrence", "event"],
+                      "type": "string"
+                    },
+                    "subcategoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "realization": {
+                      "description": "The declared realization; null while projected.",
+                      "nullable": true,
+                      "properties": {
+                        "confirmedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "transactionId": {
+                          "format": "uuid",
+                          "type": "string",
+                          "description": "The ordinary income or expense recorded by the holder."
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the realization.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "confirmedAt",
+                        "resolutionId",
+                        "transactionId",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.",
+                      "enum": ["projected", "confirmed"],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "amount",
+                    "categoryId",
+                    "costCenterId",
+                    "counterpartyId",
+                    "counterpartyName",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "description",
+                    "dueAt",
+                    "eventId",
+                    "id",
+                    "kind",
+                    "mandatory",
+                    "ruleId",
+                    "ruleVersion",
+                    "scheduledOn",
+                    "source",
+                    "subcategoryId",
+                    "timeZone",
+                    "realization",
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed occurrence id"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "FORECAST_OCCURRENCE_NOT_FOUND: not an owned occurrence"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "An occurrence with its state and the prefill to record that it happened",
+        "tags": ["forecast"]
+      }
+    },
+    "/api/v1/forecast-occurrences/{occurrenceId}/realization": {
+      "post": {
+        "description": "Writes one ordinary income or expense linked to the occurrence. It is a declaration only: nothing is paid, transferred or received by the platform. At most one active record per occurrence.",
+        "operationId": "ForecastRealizationController_confirm",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "occurrenceId",
+            "required": true,
+            "in": "path",
+            "description": "Opaque occurrence id from GET /forecast/occurrences.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "accountId": {
+                    "format": "uuid",
+                    "type": "string",
+                    "description": "Owned active account where the holder records that it happened, in the occurrence currency. Required."
+                  },
+                  "amount": {
+                    "description": "Positive decimal string in the occurrence currency (never a number); may differ from the projected amount.",
+                    "type": "string"
+                  },
+                  "categoryId": {
+                    "format": "uuid",
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Absent keeps the projected value; null clears it."
+                  },
+                  "costCenterId": {
+                    "format": "uuid",
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "counterpartyId": {
+                    "format": "uuid",
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Registered counterparty, exclusive with counterpartyName. Sending either replaces both."
+                  },
+                  "counterpartyName": {
+                    "maxLength": 200,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "description": {
+                    "description": "Absent keeps the projected description.",
+                    "maxLength": 255,
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "occurredOn": {
+                    "description": "Civil date in the occurrence zone when it happened: today or earlier (a future date answers 422).",
+                    "format": "date",
+                    "type": "string"
+                  },
+                  "subcategoryId": {
+                    "format": "uuid",
+                    "type": "string",
+                    "nullable": true
+                  }
+                },
+                "required": ["accountId", "amount", "occurredOn"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded; an identical retry within 24 h returns this same body.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "One occurrence and the prefill of the \"registrar que aconteceu\" form. Seshat Finance never pays, transfers or receives anything.",
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "amount": {
+                      "description": "Positive decimal string in the currency (never a number).",
+                      "type": "string"
+                    },
+                    "categoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "costCenterId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyName": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "dueAt": {
+                      "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "eventId": {
+                      "description": "Future event of an event occurrence; null for recurrences.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe.",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["income", "expense"],
+                      "type": "string"
+                    },
+                    "mandatory": {
+                      "type": "boolean"
+                    },
+                    "ruleId": {
+                      "description": "Rule of a recurrence occurrence; null for events.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "ruleVersion": {
+                      "minimum": 1,
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "scheduledOn": {
+                      "description": "Civil date: the recurrence date or the event due date.",
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": ["recurrence", "event"],
+                      "type": "string"
+                    },
+                    "subcategoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "realization": {
+                      "description": "The declared realization; null while projected.",
+                      "nullable": true,
+                      "properties": {
+                        "confirmedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "transactionId": {
+                          "format": "uuid",
+                          "type": "string",
+                          "description": "The ordinary income or expense recorded by the holder."
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the realization.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "confirmedAt",
+                        "resolutionId",
+                        "transactionId",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.",
+                      "enum": ["projected", "confirmed"],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "amount",
+                    "categoryId",
+                    "costCenterId",
+                    "counterpartyId",
+                    "counterpartyName",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "description",
+                    "dueAt",
+                    "eventId",
+                    "id",
+                    "kind",
+                    "mandatory",
+                    "ruleId",
+                    "ruleVersion",
+                    "scheduledOn",
+                    "source",
+                    "subcategoryId",
+                    "timeZone",
+                    "realization",
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed body, occurrence id or Idempotency-Key"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "FORECAST_OCCURRENCE_NOT_FOUND: not an owned occurrence"
+          },
+          "409": {
+            "description": "FORECAST_OCCURRENCE_ALREADY_RESOLVED: already recorded by another request. Also: Idempotency-Key reused with another payload or still running, or the rule or event changed meanwhile."
+          },
+          "422": {
+            "description": "FORECAST_REALIZATION_FUTURE_DATE: occurredOn after today in the occurrence zone. FORECAST_REALIZATION_REFERENCE_UNAVAILABLE: account (inactive, other holder or other currency) or classification unavailable. UNPROCESSABLE_REQUEST: invalid amount or date."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record that the occurrence happened outside Seshat Finance (registrar que aconteceu)",
+        "tags": ["forecast"]
+      },
+      "delete": {
+        "operationId": "ForecastRealizationController_undo",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Current realization version. Missing: 428. Stale: 409.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "occurrenceId",
+            "required": true,
+            "in": "path",
+            "description": "Opaque occurrence id from GET /forecast/occurrences.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "One occurrence and the prefill of the \"registrar que aconteceu\" form. Seshat Finance never pays, transfers or receives anything.",
+                  "properties": {
+                    "accountId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "amount": {
+                      "description": "Positive decimal string in the currency (never a number).",
+                      "type": "string"
+                    },
+                    "categoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "costCenterId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "counterpartyName": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "currencyCode": {
+                      "pattern": "^[A-Z]{3}$",
+                      "type": "string"
+                    },
+                    "currencyMinorUnitScale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "dueAt": {
+                      "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "eventId": {
+                      "description": "Future event of an event occurrence; null for recurrences.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "description": "Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe.",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": ["income", "expense"],
+                      "type": "string"
+                    },
+                    "mandatory": {
+                      "type": "boolean"
+                    },
+                    "ruleId": {
+                      "description": "Rule of a recurrence occurrence; null for events.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "ruleVersion": {
+                      "minimum": 1,
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "scheduledOn": {
+                      "description": "Civil date: the recurrence date or the event due date.",
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "source": {
+                      "enum": ["recurrence", "event"],
+                      "type": "string"
+                    },
+                    "subcategoryId": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "timeZone": {
+                      "type": "string"
+                    },
+                    "realization": {
+                      "description": "The declared realization; null while projected.",
+                      "nullable": true,
+                      "properties": {
+                        "confirmedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "resolutionId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "transactionId": {
+                          "format": "uuid",
+                          "type": "string",
+                          "description": "The ordinary income or expense recorded by the holder."
+                        },
+                        "version": {
+                          "description": "Send in If-Match to undo the realization.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "confirmedAt",
+                        "resolutionId",
+                        "transactionId",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "description": "projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.",
+                      "enum": ["projected", "confirmed"],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "accountId",
+                    "amount",
+                    "categoryId",
+                    "costCenterId",
+                    "counterpartyId",
+                    "counterpartyName",
+                    "currencyCode",
+                    "currencyMinorUnitScale",
+                    "description",
+                    "dueAt",
+                    "eventId",
+                    "id",
+                    "kind",
+                    "mandatory",
+                    "ruleId",
+                    "ruleVersion",
+                    "scheduledOn",
+                    "source",
+                    "subcategoryId",
+                    "timeZone",
+                    "realization",
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed occurrence id or If-Match"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "FORECAST_OCCURRENCE_NOT_REALIZED: the owned occurrence has no recorded realization"
+          },
+          "409": {
+            "description": "Stale If-Match version"
+          },
+          "428": {
+            "description": "If-Match missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Undo the record: the linked entry goes to the trash and the occurrence is projected again",
+        "tags": ["forecast"]
       }
     },
     "/api/v1/manual-exchange-quotes": {
@@ -25507,7 +26234,8 @@
                 "investment-event",
                 "investment-current-value",
                 "recurrence-rule",
-                "forecast-event"
+                "forecast-event",
+                "forecast-occurrence"
               ],
               "type": "string"
             }
@@ -25580,7 +26308,8 @@
                           "investment-event",
                           "investment-current-value",
                           "recurrence-rule",
-                          "forecast-event"
+                          "forecast-event",
+                          "forecast-occurrence"
                         ]
                       },
                       "resourceId": {

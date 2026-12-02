@@ -1,6 +1,7 @@
 import { LinkedRefundConflictError } from '@seshat/application';
 import type {
   AccountTransactionBalanceRepository,
+  ForecastEntryLink,
   TemporalTransaction,
   TransactionFinancialLinkRepository,
   TransactionRepository,
@@ -9,7 +10,10 @@ import type {
 } from '@seshat/application';
 import {
   calculateRefundSummary,
+  CivilDate,
   Currency,
+  encodeEventOccurrenceId,
+  encodeRecurrenceOccurrenceId,
   InvalidTransactionError,
   Money,
   Transaction,
@@ -239,6 +243,14 @@ export class PrismaTransactionRepository
         cardSettlement: { select: { id: true } },
         incomingTransfer: { select: { id: true } },
         investmentEvent: { select: { kind: true } },
+        forecastResolution: {
+          select: {
+            forecastEventId: true,
+            ruleId: true,
+            ruleVersion: true,
+            scheduledOn: true,
+          },
+        },
         outgoingTransfer: { select: { id: true } },
         refundEntryLink: { select: { expenseTransactionId: true } },
         tagAssignments: { select: { tagId: true } },
@@ -252,6 +264,7 @@ export class PrismaTransactionRepository
       investmentMovement:
         row.investmentEvent?.kind === 'contribution' ||
         row.investmentEvent?.kind === 'redemption',
+      forecastOccurrenceId: forecastOccurrenceIdOf(row.forecastResolution),
       refundOfExpenseId: row.refundEntryLink?.expenseTransactionId ?? null,
       transfer: row.incomingTransfer !== null || row.outgoingTransfer !== null,
       transaction: restoreTransaction(row),
@@ -454,6 +467,21 @@ export class PrismaTransactionRepository
     return event?.id ?? null;
   }
 
+  public async findForecastResolutionByEntryForOwner(
+    transactionId: string,
+    ownerId: string,
+  ): Promise<ForecastEntryLink | null> {
+    const resolution = await this.client.forecastOccurrenceResolution.findFirst(
+      {
+        select: { id: true, undoneAt: true },
+        where: { ownerId, transactionId },
+      },
+    );
+    return resolution === null
+      ? null
+      : { active: resolution.undoneAt === null, id: resolution.id };
+  }
+
   public async findTransferIdByEntryForOwner(
     transactionId: string,
     ownerId: string,
@@ -470,6 +498,33 @@ export class PrismaTransactionRepository
     });
     return transfer?.id ?? null;
   }
+}
+
+/** Occurrence id of the resolution that declared an entry (US-062). */
+function forecastOccurrenceIdOf(
+  resolution: Readonly<{
+    forecastEventId: string | null;
+    ruleId: string | null;
+    ruleVersion: number | null;
+    scheduledOn: Date | null;
+  }> | null,
+): string | null {
+  if (resolution === null) return null;
+  if (resolution.forecastEventId !== null) {
+    return encodeEventOccurrenceId(resolution.forecastEventId);
+  }
+  if (
+    resolution.ruleId === null ||
+    resolution.ruleVersion === null ||
+    resolution.scheduledOn === null
+  ) {
+    return null;
+  }
+  return encodeRecurrenceOccurrenceId(
+    resolution.ruleId,
+    resolution.ruleVersion,
+    CivilDate.parse(resolution.scheduledOn.toISOString().slice(0, 10)),
+  );
 }
 
 function isCounterpartyConstraintError(error: unknown): boolean {

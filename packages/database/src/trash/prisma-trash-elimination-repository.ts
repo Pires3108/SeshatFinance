@@ -59,6 +59,22 @@ export class PrismaTrashEliminationRepository implements TrashEliminationReposit
             SELECT 1 FROM balance_adjustments b
             WHERE b.owner_id = t.owner_id AND b.transaction_id = t.id
           )
+          -- Entries the eliminator refuses are skipped here, or they would
+          -- fill every batch forever: settlement and investment entries,
+          -- and declared realizations still standing (an undone one may go).
+          AND NOT EXISTS (
+            SELECT 1 FROM invoice_settlements s
+            WHERE s.owner_id = t.owner_id AND s.transaction_id = t.id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM investment_events ie
+            WHERE ie.owner_id = t.owner_id AND ie.transaction_id = t.id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM forecast_occurrence_resolutions f
+            WHERE f.owner_id = t.owner_id AND f.transaction_id = t.id
+              AND f.undone_at IS NULL
+          )
       ) expired
       ORDER BY trashed_at, id
       LIMIT ${limit}`;

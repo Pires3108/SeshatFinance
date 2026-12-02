@@ -43,7 +43,7 @@ describe('forecast event browser proxy', () => {
     const fetch = vi.fn().mockImplementation(() => Response.json([]));
     vi.stubGlobal('fetch', fetch);
 
-    for (const lifecycleName of ['active', 'archived', 'trashed']) {
+    for (const lifecycleName of ['active', 'archived', 'trashed', 'realized']) {
       const response = await GET(
         browserRequest(`/api/forecast-events?lifecycle=${lifecycleName}`),
       );
@@ -56,7 +56,9 @@ describe('forecast event browser proxy', () => {
       browserRequest('/api/forecast-events?lifecycle=ended'),
     );
     expect(invalid.status).toBe(400);
-    expect(fetch).toHaveBeenCalledTimes(3);
+    const [realizedUrl] = fetch.mock.calls[3] as [URL];
+    expect(realizedUrl.search).toBe('?lifecycle=realized');
+    expect(fetch).toHaveBeenCalledTimes(4);
   });
 
   it('requires a UUID v4 Idempotency-Key to create and forwards it', async () => {
@@ -181,6 +183,56 @@ describe('forecast event browser proxy', () => {
       );
       expect(response.status).toBe(status);
       await expect(response.json()).resolves.toEqual({ error });
+    }
+  });
+
+  it('passes through only the realized-event conflict code', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockImplementation(() =>
+          Response.json(
+            { error: { code: 'FORECAST_OCCURRENCE_ALREADY_RESOLVED' } },
+            { status: 409 },
+          ),
+        ),
+    );
+    for (const call of [
+      () =>
+        lifecycle(
+          browserRequest(`/api/forecast-events/${eventId}/lifecycle`, {
+            body: JSON.stringify({ action: 'archive' }),
+            extra: { 'if-match': '2' },
+            method: 'POST',
+          }),
+          params,
+        ),
+      () =>
+        reschedule(
+          browserRequest(`/api/forecast-events/${eventId}/reschedule`, {
+            body: JSON.stringify({ due: null }),
+            extra: { 'if-match': '2' },
+            method: 'POST',
+          }),
+          params,
+        ),
+      () =>
+        PATCH(
+          browserRequest(`/api/forecast-events/${eventId}`, {
+            body: JSON.stringify({ description: 'Bônus' }),
+            extra: { 'if-match': '2' },
+            method: 'PATCH',
+          }),
+          params,
+        ),
+    ]) {
+      const response = await call();
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toEqual({
+        code: 'FORECAST_OCCURRENCE_ALREADY_RESOLVED',
+        error: 'conflict',
+      });
     }
   });
 
