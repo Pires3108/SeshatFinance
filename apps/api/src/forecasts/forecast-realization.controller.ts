@@ -1,8 +1,10 @@
 import {
   ConfirmForecastOccurrenceUseCase,
   ForecastOccurrenceAlreadyResolvedError,
+  ForecastOccurrenceNotDecidedError,
   ForecastOccurrenceNotFoundError,
   ForecastOccurrenceNotRealizedError,
+  ForecastOccurrenceNotRecurrenceError,
   ForecastRealizationVersionConflictError,
   GetForecastOccurrenceUseCase,
   InvalidForecastRealizationReferenceError,
@@ -16,6 +18,7 @@ import {
   InvalidMoneyAmountError,
   InvalidOccurrenceIdError,
   InvalidOccurrenceResolutionError,
+  InvalidRescheduleDateError,
   InvalidTransactionError,
   MAX_OCCURRENCE_ID_LENGTH,
   OccurrenceResolutionUndoneError,
@@ -77,7 +80,7 @@ import {
 const AMOUNT = /^\d{1,30}(?:\.\d{1,18})?$/u;
 const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 const IF_MATCH = /^(?:W\/)?"?(\d{1,9})"?$/u;
-const occurrenceIdSchema = z
+export const occurrenceIdSchema = z
   .string()
   .min(1)
   .max(MAX_OCCURRENCE_ID_LENGTH)
@@ -147,8 +150,32 @@ const realizationProperties: Record<string, SchemaObject> = {
     type: 'integer',
   },
 };
+const decisionProperties: Record<string, SchemaObject> = {
+  decidedAt: { format: 'date-time', type: 'string' },
+  rescheduledOn: {
+    description: 'New civil date of a reschedule; null for a discard.',
+    format: 'date',
+    nullable: true,
+    type: 'string',
+  },
+  resolutionId: uuidDoc,
+  state: { enum: ['discarded', 'rescheduled'], type: 'string' },
+  version: {
+    description: 'Send in If-Match to undo the discard or the reschedule.',
+    minimum: 1,
+    type: 'integer',
+  },
+};
 const detailProperties: Record<string, SchemaObject> = {
   ...occurrenceProperties,
+  decision: {
+    description:
+      'The active discard or reschedule (US-063); null otherwise. Neither records a transaction.',
+    nullable: true,
+    properties: decisionProperties,
+    required: Object.keys(decisionProperties),
+    type: 'object',
+  },
   realization: {
     description: 'The declared realization; null while projected.',
     nullable: true,
@@ -158,19 +185,19 @@ const detailProperties: Record<string, SchemaObject> = {
   },
   state: {
     description:
-      'projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.',
-    enum: ['projected', 'confirmed'],
+      'projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.',
+    enum: ['projected', 'confirmed', 'discarded', 'rescheduled'],
     type: 'string',
   },
 };
-const detailSchema: SchemaObject = {
+export const detailSchema: SchemaObject = {
   description:
     'One occurrence and the prefill of the "registrar que aconteceu" form. Seshat Finance never pays, transfers or receives anything.',
   properties: detailProperties,
   required: Object.keys(detailProperties),
   type: 'object',
 };
-const occurrenceParam = {
+export const occurrenceParam = {
   description: 'Opaque occurrence id from GET /forecast/occurrences.',
   name: 'occurrenceId',
   type: 'string',
@@ -178,7 +205,14 @@ const occurrenceParam = {
 
 export type ForecastOccurrenceDetailResponse = ForecastOccurrenceResponse &
   Readonly<{
-    state: 'projected' | 'confirmed';
+    state: 'projected' | 'confirmed' | 'discarded' | 'rescheduled';
+    decision: Readonly<{
+      resolutionId: string;
+      state: 'discarded' | 'rescheduled';
+      rescheduledOn: string | null;
+      decidedAt: string;
+      version: number;
+    }> | null;
     realization: Readonly<{
       resolutionId: string;
       transactionId: string;
@@ -344,10 +378,10 @@ export class ForecastRealizationController {
 }
 
 /** `If-Match: 3`, `"3"` or `W/"3"`; 428 when missing (ADR-045). */
-function parseIfMatch(value: string | undefined): number {
+export function parseIfMatch(value: string | undefined): number {
   if (value === undefined || value.trim() === '') {
     throw new HttpException(
-      'If-Match with the realization version is required.',
+      'If-Match with the resolution version is required.',
       HttpStatus.PRECONDITION_REQUIRED,
     );
   }
@@ -359,12 +393,27 @@ function parseIfMatch(value: string | undefined): number {
   return version;
 }
 
-function mapDetail(
+export function mapDetail(
   view: ForecastOccurrenceView,
 ): ForecastOccurrenceDetailResponse {
   const resolution = view.resolution?.toSnapshot() ?? null;
+  const decided =
+    resolution !== null &&
+    (resolution.state === 'discarded' || resolution.state === 'rescheduled')
+      ? resolution.state
+      : null;
   return {
     ...mapOccurrence(view.occurrence),
+    decision:
+      resolution === null || decided === null
+        ? null
+        : {
+            decidedAt: resolution.createdAt.toISOString(),
+            rescheduledOn: resolution.rescheduledOn,
+            resolutionId: resolution.id,
+            state: decided,
+            version: resolution.version,
+          },
     realization:
       resolution?.transactionId == null
         ? null
@@ -378,11 +427,36 @@ function mapDetail(
   };
 }
 
-function mapError(error: unknown): Error {
+export function mapError(error: unknown): Error {
   const idempotencyError = mapIdempotencyError(error);
   if (idempotencyError !== undefined) return idempotencyError;
   if (error instanceof InvalidOccurrenceIdError) {
     return new BadRequestException('Invalid occurrence id.');
+  }
+  if (error instanceof ForecastOccurrenceNotDecidedError) {
+    return new PublicErrorException(
+      HttpStatus.NOT_FOUND,
+      error.state === 'discarded'
+        ? 'FORECAST_OCCURRENCE_NOT_DISCARDED'
+        : 'FORECAST_OCCURRENCE_NOT_RESCHEDULED',
+      error.state === 'discarded'
+        ? 'Esta ocorrência não está descartada.'
+        : 'Esta ocorrência não está reagendada.',
+    );
+  }
+  if (error instanceof ForecastOccurrenceNotRecurrenceError) {
+    return new PublicErrorException(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'FORECAST_OCCURRENCE_NOT_RECURRENCE',
+      'Para eventos futuros, use as ações do próprio evento.',
+    );
+  }
+  if (error instanceof InvalidRescheduleDateError) {
+    return new PublicErrorException(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'FORECAST_RESCHEDULE_DATE_OUT_OF_RANGE',
+      'Escolha uma data de hoje até 12 meses à frente.',
+    );
   }
   if (error instanceof ForecastOccurrenceNotFoundError) {
     return new PublicErrorException(
@@ -402,7 +476,7 @@ function mapError(error: unknown): Error {
     return new PublicErrorException(
       HttpStatus.CONFLICT,
       'FORECAST_OCCURRENCE_ALREADY_RESOLVED',
-      'Já foi registrado que esta ocorrência aconteceu.',
+      'Esta ocorrência já foi registrada ou descartada.',
     );
   }
   if (

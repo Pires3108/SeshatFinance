@@ -1,10 +1,18 @@
 import {
+  DEFAULT_OVERDUE_PAGE_SIZE,
   ForecastSourceLimitError,
+  InvalidForecastCursorError,
   ListForecastOccurrencesUseCase,
+  ListOverdueForecastOccurrencesUseCase,
+  MAX_OVERDUE_PAGE_SIZE,
   type ForecastOccurrencesView,
+  type OverdueOccurrenceList,
+  type OverdueOccurrencePage,
 } from '@seshat/application';
 import {
+  forecastDueStatuses,
   InvalidCivilDateError,
+  originalScheduledOn,
   ForecastWindowTooLargeError,
   InvalidForecastWindowError,
   MAX_PROJECTED_OCCURRENCES,
@@ -13,6 +21,7 @@ import {
   type ProjectedOccurrence,
 } from '@seshat/domain';
 import {
+  BadRequestException,
   Controller,
   Get,
   HttpStatus,
@@ -48,6 +57,16 @@ const querySchema = z.strictObject({
   to: dateSchema.optional(),
 });
 type OccurrencesQuery = z.infer<typeof querySchema>;
+const pageQuerySchema = z.strictObject({
+  cursor: z
+    .string()
+    .min(1)
+    .max(160)
+    .regex(/^[0-9a-z.~-]+$/u)
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(MAX_OVERDUE_PAGE_SIZE).optional(),
+});
+type PageQuery = z.infer<typeof pageQuerySchema>;
 
 const nullableUuid: SchemaObject = {
   format: 'uuid',
@@ -94,6 +113,13 @@ export const occurrenceProperties: Record<string, SchemaObject> = {
     type: 'string',
   },
   ruleVersion: { minimum: 1, nullable: true, type: 'integer' },
+  rescheduledFrom: {
+    description:
+      'Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.',
+    format: 'date',
+    nullable: true,
+    type: 'string',
+  },
   scheduledOn: {
     description: 'Civil date: the recurrence date or the event due date.',
     format: 'date',
@@ -141,11 +167,53 @@ const responseProperties: Record<string, SchemaObject> = {
   },
 };
 
+const pageItemProperties: Record<string, SchemaObject> = {
+  ...occurrenceProperties,
+  status: {
+    description:
+      'overdue: past due and still pending ("Vencida"; obligations stay here until the holder resolves them, INV-024). expired: optional and 48 h or more past due, listed among the archived.',
+    enum: [...forecastDueStatuses],
+    type: 'string',
+  },
+};
+const pageProperties: Record<string, SchemaObject> = {
+  items: {
+    items: {
+      properties: pageItemProperties,
+      required: Object.keys(pageItemProperties),
+      type: 'object',
+    },
+    type: 'array',
+  },
+  nextCursor: {
+    description: 'Opaque cursor of the next page; null on the last page.',
+    nullable: true,
+    type: 'string',
+  },
+};
+const pageCursorQuery = {
+  description: 'nextCursor of the previous page; absent for the first page.',
+  name: 'cursor',
+  required: false,
+  schema: { type: 'string' },
+} as const;
+const pageLimitQuery = {
+  description: `Page size, 1 to ${String(MAX_OVERDUE_PAGE_SIZE)} (default ${String(DEFAULT_OVERDUE_PAGE_SIZE)}).`,
+  name: 'limit',
+  required: false,
+  schema: {
+    maximum: MAX_OVERDUE_PAGE_SIZE,
+    minimum: 1,
+    type: 'integer',
+  },
+} as const;
+
 export type ForecastOccurrenceResponse = Readonly<{
   id: string;
   source: string;
   ruleId: string | null;
   ruleVersion: number | null;
+  rescheduledFrom: string | null;
   eventId: string | null;
   scheduledOn: string;
   dueAt: string | null;
@@ -171,6 +239,11 @@ export type ForecastTotalResponse = Readonly<{
   expense: string;
 }>;
 
+export type ForecastOccurrencePageResponse = Readonly<{
+  items: readonly (ForecastOccurrenceResponse & Readonly<{ status: string }>)[];
+  nextCursor: string | null;
+}>;
+
 export type ForecastOccurrencesResponse = Readonly<{
   from: string;
   to: string;
@@ -188,6 +261,8 @@ export class ForecastOccurrenceController {
   public constructor(
     @Inject(ListForecastOccurrencesUseCase)
     private readonly listOccurrences: ListForecastOccurrencesUseCase,
+    @Inject(ListOverdueForecastOccurrencesUseCase)
+    private readonly listOverdue: ListOverdueForecastOccurrencesUseCase,
     @Inject(AuthenticatedActorContext)
     private readonly actors: AuthenticatedActorContext,
   ) {}
@@ -240,6 +315,85 @@ export class ForecastOccurrenceController {
     }
   }
 
+  @Get('occurrences/pending')
+  @ApiOperation({
+    summary:
+      'Overdue occurrences still pending, since the start of each rule or event; paginated, outside the 12-month horizon',
+    description:
+      'Obligations stay here until the holder records that they happened, reschedules or discards them (INV-024). Optional ones stay until 48 h after due. Ordered by date, then id. Computed on read; nothing is paid, transferred or received.',
+  })
+  @ApiQuery(pageCursorQuery)
+  @ApiQuery(pageLimitQuery)
+  @ApiOkResponse({
+    schema: {
+      properties: pageProperties,
+      required: Object.keys(pageProperties),
+      type: 'object',
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Malformed cursor, limit or unknown parameter',
+  })
+  @ApiUnprocessableEntityResponse({
+    description:
+      'FORECAST_TOO_MANY_RULES or FORECAST_WINDOW_TOO_LARGE: too many sources to list.',
+  })
+  public pending(
+    @Req() request: FastifyRequest,
+    @Query(new ZodValidationPipe(pageQuerySchema)) query: PageQuery,
+  ): Promise<ForecastOccurrencePageResponse> {
+    return this.page(request, 'pending', query);
+  }
+
+  @Get('occurrences/archived')
+  @ApiOperation({
+    summary:
+      'Optional recurrence occurrences 48 h or more past due, archived at read time; paginated',
+    description:
+      'They can be rescheduled, discarded or recorded through /forecast-occurrences/{occurrenceId}. Archived future events are listed by GET /forecast-events?lifecycle=archived.',
+  })
+  @ApiQuery(pageCursorQuery)
+  @ApiQuery(pageLimitQuery)
+  @ApiOkResponse({
+    schema: {
+      properties: pageProperties,
+      required: Object.keys(pageProperties),
+      type: 'object',
+    },
+  })
+  @ApiBadRequestResponse({
+    description: 'Malformed cursor, limit or unknown parameter',
+  })
+  @ApiUnprocessableEntityResponse({
+    description:
+      'FORECAST_TOO_MANY_RULES or FORECAST_WINDOW_TOO_LARGE: too many sources to list.',
+  })
+  public archived(
+    @Req() request: FastifyRequest,
+    @Query(new ZodValidationPipe(pageQuerySchema)) query: PageQuery,
+  ): Promise<ForecastOccurrencePageResponse> {
+    return this.page(request, 'archived', query);
+  }
+
+  private async page(
+    request: FastifyRequest,
+    list: OverdueOccurrenceList,
+    query: PageQuery,
+  ): Promise<ForecastOccurrencePageResponse> {
+    try {
+      return mapPage(
+        await this.listOverdue.execute({
+          actorId: this.actorId(request),
+          cursor: query.cursor,
+          limit: query.limit,
+          list,
+        }),
+      );
+    } catch (error) {
+      throw mapError(error);
+    }
+  }
+
   private actorId(request: FastifyRequest): string {
     const actor = this.actors.get(request);
     if (actor === undefined) throw new UnauthorizedException();
@@ -262,6 +416,16 @@ function mapView(view: ForecastOccurrencesView): ForecastOccurrencesResponse {
   };
 }
 
+function mapPage(page: OverdueOccurrencePage): ForecastOccurrencePageResponse {
+  return {
+    items: page.items.map((item) => ({
+      ...mapOccurrence(item.occurrence),
+      status: item.status,
+    })),
+    nextCursor: page.nextCursor,
+  };
+}
+
 export function mapOccurrence(
   item: ProjectedOccurrence,
 ): ForecastOccurrenceResponse {
@@ -280,6 +444,7 @@ export function mapOccurrence(
     id: item.id,
     kind: item.kind,
     mandatory: item.mandatory,
+    rescheduledFrom: rescheduledFrom(item),
     ruleId: item.ruleId,
     ruleVersion: item.ruleVersion,
     scheduledOn: item.scheduledOn.toString(),
@@ -289,7 +454,15 @@ export function mapOccurrence(
   };
 }
 
+function rescheduledFrom(item: ProjectedOccurrence): string | null {
+  const original = originalScheduledOn(item);
+  return original.equals(item.scheduledOn) ? null : original.toString();
+}
+
 function mapError(error: unknown): Error {
+  if (error instanceof InvalidForecastCursorError) {
+    return new BadRequestException('Invalid cursor.');
+  }
   if (error instanceof ForecastWindowTooLargeError) {
     return new PublicErrorException(
       HttpStatus.UNPROCESSABLE_ENTITY,

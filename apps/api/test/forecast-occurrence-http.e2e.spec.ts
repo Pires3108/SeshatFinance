@@ -178,6 +178,7 @@ describe('Forecast occurrences HTTP contract (US-060)', () => {
       id: `r.${ruleId}.1.2026-12-05`,
       kind: 'expense',
       mandatory: true,
+      rescheduledFrom: null,
       ruleId,
       ruleVersion: 1,
       scheduledOn: '2026-12-05',

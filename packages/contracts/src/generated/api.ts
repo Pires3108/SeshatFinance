@@ -1314,6 +1314,46 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/forecast/occurrences/pending": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Overdue occurrences still pending, since the start of each rule or event; paginated, outside the 12-month horizon
+         * @description Obligations stay here until the holder records that they happened, reschedules or discards them (INV-024). Optional ones stay until 48 h after due. Ordered by date, then id. Computed on read; nothing is paid, transferred or received.
+         */
+        readonly get: operations["ForecastOccurrenceController_pending"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/forecast/occurrences/archived": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Optional recurrence occurrences 48 h or more past due, archived at read time; paginated
+         * @description They can be rescheduled, discarded or recorded through /forecast-occurrences/{occurrenceId}. Archived future events are listed by GET /forecast-events?lifecycle=archived.
+         */
+        readonly get: operations["ForecastOccurrenceController_archived"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/forecast-events": {
         readonly parameters: {
             readonly query?: never;
@@ -1417,6 +1457,48 @@ export type paths = {
         readonly post: operations["ForecastRealizationController_confirm"];
         /** Undo the record: the linked entry goes to the trash and the occurrence is projected again */
         readonly delete: operations["ForecastRealizationController_undo"];
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/forecast-occurrences/{occurrenceId}/discard": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Discard a recurrence occurrence: it is no longer expected and leaves the projection
+         * @description Records only that the holder no longer expects it. No transaction, no balance change.
+         */
+        readonly post: operations["ForecastOccurrenceDecisionController_discard"];
+        /** Undo the discard: the occurrence is expected again */
+        readonly delete: operations["ForecastOccurrenceDecisionController_undoDiscard"];
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/forecast-occurrences/{occurrenceId}/reschedule": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Reschedule a recurrence occurrence to a new date; same id, still expected
+         * @description The occurrence is projected on the new date and can be recorded there, at most once. The rule is not changed. No transaction, no balance change.
+         */
+        readonly post: operations["ForecastOccurrenceDecisionController_reschedule"];
+        /** Undo the reschedule: the occurrence is back on its original date */
+        readonly delete: operations["ForecastOccurrenceDecisionController_undoReschedule"];
         readonly options?: never;
         readonly head?: never;
         readonly patch?: never;
@@ -10591,6 +10673,11 @@ export interface operations {
                             readonly ruleVersion: number | null;
                             /**
                              * Format: date
+                             * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                             */
+                            readonly rescheduledFrom: string | null;
+                            /**
+                             * Format: date
                              * @description Civil date: the recurrence date or the event due date.
                              */
                             readonly scheduledOn: string;
@@ -10632,6 +10719,216 @@ export interface operations {
                 content?: never;
             };
             /** @description UNPROCESSABLE_REQUEST: impossible date, from before today, from not before to, or to after the horizon end. FORECAST_WINDOW_TOO_LARGE: more than 5000 occurrences; narrow the window. FORECAST_TOO_MANY_RULES: too many rules overlap the window. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastOccurrenceController_pending: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Page size, 1 to 100 (default 50). */
+                readonly limit?: number;
+                /** @description nextCursor of the previous page; absent for the first page. */
+                readonly cursor?: string;
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        readonly items: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /** Format: uuid */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            readonly description: string;
+                            /**
+                             * Format: date-time
+                             * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                             */
+                            readonly dueAt: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Future event of an event occurrence; null for recurrences.
+                             */
+                            readonly eventId: string | null;
+                            /** @description Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe. */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * Format: uuid
+                             * @description Rule of a recurrence occurrence; null for events.
+                             */
+                            readonly ruleId: string | null;
+                            readonly ruleVersion: number | null;
+                            /**
+                             * Format: date
+                             * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                             */
+                            readonly rescheduledFrom: string | null;
+                            /**
+                             * Format: date
+                             * @description Civil date: the recurrence date or the event due date.
+                             */
+                            readonly scheduledOn: string;
+                            /** @enum {string} */
+                            readonly source: "recurrence" | "event";
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            readonly timeZone: string;
+                            /**
+                             * @description overdue: past due and still pending ("Vencida"; obligations stay here until the holder resolves them, INV-024). expired: optional and 48 h or more past due, listed among the archived.
+                             * @enum {string}
+                             */
+                            readonly status: "upcoming" | "overdue" | "expired" | "undated";
+                        }[];
+                        /** @description Opaque cursor of the next page; null on the last page. */
+                        readonly nextCursor: string | null;
+                    };
+                };
+            };
+            /** @description Malformed cursor, limit or unknown parameter */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_TOO_MANY_RULES or FORECAST_WINDOW_TOO_LARGE: too many sources to list. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastOccurrenceController_archived: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Page size, 1 to 100 (default 50). */
+                readonly limit?: number;
+                /** @description nextCursor of the previous page; absent for the first page. */
+                readonly cursor?: string;
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        readonly items: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /** Format: uuid */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            readonly description: string;
+                            /**
+                             * Format: date-time
+                             * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                             */
+                            readonly dueAt: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Future event of an event occurrence; null for recurrences.
+                             */
+                            readonly eventId: string | null;
+                            /** @description Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe. */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * Format: uuid
+                             * @description Rule of a recurrence occurrence; null for events.
+                             */
+                            readonly ruleId: string | null;
+                            readonly ruleVersion: number | null;
+                            /**
+                             * Format: date
+                             * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                             */
+                            readonly rescheduledFrom: string | null;
+                            /**
+                             * Format: date
+                             * @description Civil date: the recurrence date or the event due date.
+                             */
+                            readonly scheduledOn: string;
+                            /** @enum {string} */
+                            readonly source: "recurrence" | "event";
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            readonly timeZone: string;
+                            /**
+                             * @description overdue: past due and still pending ("Vencida"; obligations stay here until the holder resolves them, INV-024). expired: optional and 48 h or more past due, listed among the archived.
+                             * @enum {string}
+                             */
+                            readonly status: "upcoming" | "overdue" | "expired" | "undated";
+                        }[];
+                        /** @description Opaque cursor of the next page; null on the last page. */
+                        readonly nextCursor: string | null;
+                    };
+                };
+            };
+            /** @description Malformed cursor, limit or unknown parameter */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_TOO_MANY_RULES or FORECAST_WINDOW_TOO_LARGE: too many sources to list. */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -11503,6 +11800,11 @@ export interface operations {
                         readonly ruleVersion: number | null;
                         /**
                          * Format: date
+                         * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                         */
+                        readonly rescheduledFrom: string | null;
+                        /**
+                         * Format: date
                          * @description Civil date: the recurrence date or the event due date.
                          */
                         readonly scheduledOn: string;
@@ -11511,6 +11813,22 @@ export interface operations {
                         /** Format: uuid */
                         readonly subcategoryId: string | null;
                         readonly timeZone: string;
+                        /** @description The active discard or reschedule (US-063); null otherwise. Neither records a transaction. */
+                        readonly decision: {
+                            /** Format: date-time */
+                            readonly decidedAt: string;
+                            /**
+                             * Format: date
+                             * @description New civil date of a reschedule; null for a discard.
+                             */
+                            readonly rescheduledOn: string | null;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /** @enum {string} */
+                            readonly state: "discarded" | "rescheduled";
+                            /** @description Send in If-Match to undo the discard or the reschedule. */
+                            readonly version: number;
+                        } | null;
                         /** @description The declared realization; null while projected. */
                         readonly realization: {
                             /** Format: date-time */
@@ -11526,10 +11844,10 @@ export interface operations {
                             readonly version: number;
                         } | null;
                         /**
-                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.
+                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.
                          * @enum {string}
                          */
-                        readonly state: "projected" | "confirmed";
+                        readonly state: "projected" | "confirmed" | "discarded" | "rescheduled";
                     };
                 };
             };
@@ -11649,6 +11967,11 @@ export interface operations {
                         readonly ruleVersion: number | null;
                         /**
                          * Format: date
+                         * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                         */
+                        readonly rescheduledFrom: string | null;
+                        /**
+                         * Format: date
                          * @description Civil date: the recurrence date or the event due date.
                          */
                         readonly scheduledOn: string;
@@ -11657,6 +11980,22 @@ export interface operations {
                         /** Format: uuid */
                         readonly subcategoryId: string | null;
                         readonly timeZone: string;
+                        /** @description The active discard or reschedule (US-063); null otherwise. Neither records a transaction. */
+                        readonly decision: {
+                            /** Format: date-time */
+                            readonly decidedAt: string;
+                            /**
+                             * Format: date
+                             * @description New civil date of a reschedule; null for a discard.
+                             */
+                            readonly rescheduledOn: string | null;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /** @enum {string} */
+                            readonly state: "discarded" | "rescheduled";
+                            /** @description Send in If-Match to undo the discard or the reschedule. */
+                            readonly version: number;
+                        } | null;
                         /** @description The declared realization; null while projected. */
                         readonly realization: {
                             /** Format: date-time */
@@ -11672,10 +12011,10 @@ export interface operations {
                             readonly version: number;
                         } | null;
                         /**
-                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.
+                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.
                          * @enum {string}
                          */
-                        readonly state: "projected" | "confirmed";
+                        readonly state: "projected" | "confirmed" | "discarded" | "rescheduled";
                     };
                 };
             };
@@ -11774,6 +12113,11 @@ export interface operations {
                         readonly ruleVersion: number | null;
                         /**
                          * Format: date
+                         * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                         */
+                        readonly rescheduledFrom: string | null;
+                        /**
+                         * Format: date
                          * @description Civil date: the recurrence date or the event due date.
                          */
                         readonly scheduledOn: string;
@@ -11782,6 +12126,22 @@ export interface operations {
                         /** Format: uuid */
                         readonly subcategoryId: string | null;
                         readonly timeZone: string;
+                        /** @description The active discard or reschedule (US-063); null otherwise. Neither records a transaction. */
+                        readonly decision: {
+                            /** Format: date-time */
+                            readonly decidedAt: string;
+                            /**
+                             * Format: date
+                             * @description New civil date of a reschedule; null for a discard.
+                             */
+                            readonly rescheduledOn: string | null;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /** @enum {string} */
+                            readonly state: "discarded" | "rescheduled";
+                            /** @description Send in If-Match to undo the discard or the reschedule. */
+                            readonly version: number;
+                        } | null;
                         /** @description The declared realization; null while projected. */
                         readonly realization: {
                             /** Format: date-time */
@@ -11797,10 +12157,10 @@ export interface operations {
                             readonly version: number;
                         } | null;
                         /**
-                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit.
+                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.
                          * @enum {string}
                          */
-                        readonly state: "projected" | "confirmed";
+                        readonly state: "projected" | "confirmed" | "discarded" | "rescheduled";
                     };
                 };
             };
@@ -11819,6 +12179,602 @@ export interface operations {
                 content?: never;
             };
             /** @description FORECAST_OCCURRENCE_NOT_REALIZED: the owned occurrence has no recorded realization */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale If-Match version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match missing */
+            readonly 428: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastOccurrenceDecisionController_discard: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409. */
+                readonly "Idempotency-Key": string;
+            };
+            readonly path: {
+                /** @description Opaque occurrence id from GET /forecast/occurrences. */
+                readonly occurrenceId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Discarded; an identical retry within 24 h returns this same body. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /** Format: uuid */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /**
+                         * Format: date-time
+                         * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Future event of an event occurrence; null for recurrences.
+                         */
+                        readonly eventId: string | null;
+                        /** @description Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe. */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        readonly mandatory: boolean;
+                        /**
+                         * Format: uuid
+                         * @description Rule of a recurrence occurrence; null for events.
+                         */
+                        readonly ruleId: string | null;
+                        readonly ruleVersion: number | null;
+                        /**
+                         * Format: date
+                         * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                         */
+                        readonly rescheduledFrom: string | null;
+                        /**
+                         * Format: date
+                         * @description Civil date: the recurrence date or the event due date.
+                         */
+                        readonly scheduledOn: string;
+                        /** @enum {string} */
+                        readonly source: "recurrence" | "event";
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        readonly timeZone: string;
+                        /** @description The active discard or reschedule (US-063); null otherwise. Neither records a transaction. */
+                        readonly decision: {
+                            /** Format: date-time */
+                            readonly decidedAt: string;
+                            /**
+                             * Format: date
+                             * @description New civil date of a reschedule; null for a discard.
+                             */
+                            readonly rescheduledOn: string | null;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /** @enum {string} */
+                            readonly state: "discarded" | "rescheduled";
+                            /** @description Send in If-Match to undo the discard or the reschedule. */
+                            readonly version: number;
+                        } | null;
+                        /** @description The declared realization; null while projected. */
+                        readonly realization: {
+                            /** Format: date-time */
+                            readonly confirmedAt: string;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /**
+                             * Format: uuid
+                             * @description The ordinary income or expense recorded by the holder.
+                             */
+                            readonly transactionId: string;
+                            /** @description Send in If-Match to undo the realization. */
+                            readonly version: number;
+                        } | null;
+                        /**
+                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.
+                         * @enum {string}
+                         */
+                        readonly state: "projected" | "confirmed" | "discarded" | "rescheduled";
+                    };
+                };
+            };
+            /** @description Malformed occurrence id or Idempotency-Key */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_OCCURRENCE_NOT_FOUND: not an owned recurrence occurrence */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_OCCURRENCE_ALREADY_RESOLVED: already recorded or discarded (a reschedule is replaced instead). Also: Idempotency-Key reused with another payload or still running, or the rule changed meanwhile. */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_OCCURRENCE_NOT_RECURRENCE: a future event occurrence; use /forecast-events. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastOccurrenceDecisionController_undoDiscard: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Current decision version. Missing: 428. Stale: 409. */
+                readonly "If-Match": string;
+            };
+            readonly path: {
+                /** @description Opaque occurrence id from GET /forecast/occurrences. */
+                readonly occurrenceId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /** Format: uuid */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /**
+                         * Format: date-time
+                         * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Future event of an event occurrence; null for recurrences.
+                         */
+                        readonly eventId: string | null;
+                        /** @description Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe. */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        readonly mandatory: boolean;
+                        /**
+                         * Format: uuid
+                         * @description Rule of a recurrence occurrence; null for events.
+                         */
+                        readonly ruleId: string | null;
+                        readonly ruleVersion: number | null;
+                        /**
+                         * Format: date
+                         * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                         */
+                        readonly rescheduledFrom: string | null;
+                        /**
+                         * Format: date
+                         * @description Civil date: the recurrence date or the event due date.
+                         */
+                        readonly scheduledOn: string;
+                        /** @enum {string} */
+                        readonly source: "recurrence" | "event";
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        readonly timeZone: string;
+                        /** @description The active discard or reschedule (US-063); null otherwise. Neither records a transaction. */
+                        readonly decision: {
+                            /** Format: date-time */
+                            readonly decidedAt: string;
+                            /**
+                             * Format: date
+                             * @description New civil date of a reschedule; null for a discard.
+                             */
+                            readonly rescheduledOn: string | null;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /** @enum {string} */
+                            readonly state: "discarded" | "rescheduled";
+                            /** @description Send in If-Match to undo the discard or the reschedule. */
+                            readonly version: number;
+                        } | null;
+                        /** @description The declared realization; null while projected. */
+                        readonly realization: {
+                            /** Format: date-time */
+                            readonly confirmedAt: string;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /**
+                             * Format: uuid
+                             * @description The ordinary income or expense recorded by the holder.
+                             */
+                            readonly transactionId: string;
+                            /** @description Send in If-Match to undo the realization. */
+                            readonly version: number;
+                        } | null;
+                        /**
+                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.
+                         * @enum {string}
+                         */
+                        readonly state: "projected" | "confirmed" | "discarded" | "rescheduled";
+                    };
+                };
+            };
+            /** @description Malformed occurrence id or If-Match */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_OCCURRENCE_NOT_DISCARDED: the owned occurrence is not discarded */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale If-Match version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match missing */
+            readonly 428: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastOccurrenceDecisionController_reschedule: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409. */
+                readonly "Idempotency-Key": string;
+            };
+            readonly path: {
+                /** @description Opaque occurrence id from GET /forecast/occurrences. */
+                readonly occurrenceId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /**
+                     * Format: date
+                     * @description New civil date in the occurrence zone, from today until before today + 12 months.
+                     */
+                    readonly on: string;
+                };
+            };
+        };
+        readonly responses: {
+            /** @description Rescheduled; an identical retry within 24 h returns this same body. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /** Format: uuid */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /**
+                         * Format: date-time
+                         * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Future event of an event occurrence; null for recurrences.
+                         */
+                        readonly eventId: string | null;
+                        /** @description Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe. */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        readonly mandatory: boolean;
+                        /**
+                         * Format: uuid
+                         * @description Rule of a recurrence occurrence; null for events.
+                         */
+                        readonly ruleId: string | null;
+                        readonly ruleVersion: number | null;
+                        /**
+                         * Format: date
+                         * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                         */
+                        readonly rescheduledFrom: string | null;
+                        /**
+                         * Format: date
+                         * @description Civil date: the recurrence date or the event due date.
+                         */
+                        readonly scheduledOn: string;
+                        /** @enum {string} */
+                        readonly source: "recurrence" | "event";
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        readonly timeZone: string;
+                        /** @description The active discard or reschedule (US-063); null otherwise. Neither records a transaction. */
+                        readonly decision: {
+                            /** Format: date-time */
+                            readonly decidedAt: string;
+                            /**
+                             * Format: date
+                             * @description New civil date of a reschedule; null for a discard.
+                             */
+                            readonly rescheduledOn: string | null;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /** @enum {string} */
+                            readonly state: "discarded" | "rescheduled";
+                            /** @description Send in If-Match to undo the discard or the reschedule. */
+                            readonly version: number;
+                        } | null;
+                        /** @description The declared realization; null while projected. */
+                        readonly realization: {
+                            /** Format: date-time */
+                            readonly confirmedAt: string;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /**
+                             * Format: uuid
+                             * @description The ordinary income or expense recorded by the holder.
+                             */
+                            readonly transactionId: string;
+                            /** @description Send in If-Match to undo the realization. */
+                            readonly version: number;
+                        } | null;
+                        /**
+                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.
+                         * @enum {string}
+                         */
+                        readonly state: "projected" | "confirmed" | "discarded" | "rescheduled";
+                    };
+                };
+            };
+            /** @description Malformed body, occurrence id or Idempotency-Key */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_OCCURRENCE_NOT_FOUND: not an owned recurrence occurrence */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_OCCURRENCE_ALREADY_RESOLVED: already recorded or discarded (a reschedule is replaced instead). Also: Idempotency-Key reused with another payload or still running, or the rule changed meanwhile. */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_RESCHEDULE_DATE_OUT_OF_RANGE: before today or at/after today + 12 months. FORECAST_OCCURRENCE_NOT_RECURRENCE: a future event occurrence. UNPROCESSABLE_REQUEST: impossible date. */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastOccurrenceDecisionController_undoReschedule: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Current decision version. Missing: 428. Stale: 409. */
+                readonly "If-Match": string;
+            };
+            readonly path: {
+                /** @description Opaque occurrence id from GET /forecast/occurrences. */
+                readonly occurrenceId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string | null;
+                        /** @description Positive decimal string in the currency (never a number). */
+                        readonly amount: string;
+                        /** Format: uuid */
+                        readonly categoryId: string | null;
+                        /** Format: uuid */
+                        readonly costCenterId: string | null;
+                        /** Format: uuid */
+                        readonly counterpartyId: string | null;
+                        readonly counterpartyName: string | null;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly description: string;
+                        /**
+                         * Format: date-time
+                         * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                         */
+                        readonly dueAt: string | null;
+                        /**
+                         * Format: uuid
+                         * @description Future event of an event occurrence; null for recurrences.
+                         */
+                        readonly eventId: string | null;
+                        /** @description Stable opaque occurrence id (rule + version + civil date, or the event); URL-safe. */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly kind: "income" | "expense";
+                        readonly mandatory: boolean;
+                        /**
+                         * Format: uuid
+                         * @description Rule of a recurrence occurrence; null for events.
+                         */
+                        readonly ruleId: string | null;
+                        readonly ruleVersion: number | null;
+                        /**
+                         * Format: date
+                         * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                         */
+                        readonly rescheduledFrom: string | null;
+                        /**
+                         * Format: date
+                         * @description Civil date: the recurrence date or the event due date.
+                         */
+                        readonly scheduledOn: string;
+                        /** @enum {string} */
+                        readonly source: "recurrence" | "event";
+                        /** Format: uuid */
+                        readonly subcategoryId: string | null;
+                        readonly timeZone: string;
+                        /** @description The active discard or reschedule (US-063); null otherwise. Neither records a transaction. */
+                        readonly decision: {
+                            /** Format: date-time */
+                            readonly decidedAt: string;
+                            /**
+                             * Format: date
+                             * @description New civil date of a reschedule; null for a discard.
+                             */
+                            readonly rescheduledOn: string | null;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /** @enum {string} */
+                            readonly state: "discarded" | "rescheduled";
+                            /** @description Send in If-Match to undo the discard or the reschedule. */
+                            readonly version: number;
+                        } | null;
+                        /** @description The declared realization; null while projected. */
+                        readonly realization: {
+                            /** Format: date-time */
+                            readonly confirmedAt: string;
+                            /** Format: uuid */
+                            readonly resolutionId: string;
+                            /**
+                             * Format: uuid
+                             * @description The ordinary income or expense recorded by the holder.
+                             */
+                            readonly transactionId: string;
+                            /** @description Send in If-Match to undo the realization. */
+                            readonly version: number;
+                        } | null;
+                        /**
+                         * @description projected: still expected. confirmed: the holder recorded that it happened; the projected terms are the copy kept for audit. discarded: the holder no longer expects it; it left the projection. rescheduled: still expected, on scheduledOn (the new date) with the same id; it can be recorded there.
+                         * @enum {string}
+                         */
+                        readonly state: "projected" | "confirmed" | "discarded" | "rescheduled";
+                    };
+                };
+            };
+            /** @description Malformed occurrence id or If-Match */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description FORECAST_OCCURRENCE_NOT_RESCHEDULED: the owned occurrence is not rescheduled */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
