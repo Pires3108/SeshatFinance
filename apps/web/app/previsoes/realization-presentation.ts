@@ -433,6 +433,34 @@ export function realizationErrorOf(
   };
 }
 
+/**
+ * The occurrence could not be read before the form opened: nothing was
+ * sent yet, so the generic failure speaks of loading, not of recording.
+ */
+export function realizationLoadErrorOf(
+  status: number,
+  code: unknown,
+): RealizationFailure {
+  const failure = realizationErrorOf(status, code);
+  return failure.retry === true
+    ? {
+        retry: true,
+        text: 'Não foi possível carregar a previsão. Tente novamente.',
+      }
+    : failure;
+}
+
+/**
+ * The amount with as many decimal places as the projected one, so "55"
+ * reads "55,00" in a currency with cents.
+ */
+export function amountWithScaleOf(amount: string, projected: string): string {
+  const scale = projected.split('.')[1]?.length ?? 0;
+  const [whole = amount, fraction = ''] = amount.split('.');
+  if (scale === 0 || fraction.length >= scale) return amount;
+  return `${whole}.${fraction.padEnd(scale, '0')}`;
+}
+
 /** Undoing moves the recorded entry to the trash; the forecast comes back. */
 export const UNDO_CONFIRM =
   'O lançamento registrado vai para a lixeira, deixa de afetar o saldo da conta e a previsão volta a ficar pendente. A Seshat não realiza estornos: isso só desfaz o seu registro.';

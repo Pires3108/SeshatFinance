@@ -7,7 +7,9 @@ import {
   eligibleAccounts,
   isOccurrenceDetail,
   realizationEffectText,
+  amountWithScaleOf,
   realizationErrorOf,
+  realizationLoadErrorOf,
   realizationInputOf,
   realizationPrefix,
   realizedText,
@@ -309,5 +311,24 @@ describe('realization (Registrar que aconteceu)', () => {
         [],
       ),
     ).toEqual({ cleared: true, input: input() });
+  });
+});
+
+describe('realization presentation details (GuardianGate R-05, R-06)', () => {
+  it('shows the recorded amount with the projected scale', () => {
+    expect(amountWithScaleOf('55', '50.00')).toBe('55.00');
+    expect(amountWithScaleOf('55.5', '50.00')).toBe('55.50');
+    expect(amountWithScaleOf('55.25', '50.00')).toBe('55.25');
+    expect(amountWithScaleOf('1200', '1000')).toBe('1200');
+  });
+
+  it('speaks of loading, not recording, when the form cannot open', () => {
+    expect(realizationLoadErrorOf(503, undefined)).toEqual({
+      retry: true,
+      text: 'Não foi possível carregar a previsão. Tente novamente.',
+    });
+    expect(realizationLoadErrorOf(404, undefined)).toEqual(
+      realizationErrorOf(404, undefined),
+    );
   });
 });

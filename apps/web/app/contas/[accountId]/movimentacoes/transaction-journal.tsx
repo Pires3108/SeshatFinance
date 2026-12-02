@@ -648,6 +648,7 @@ export function TransactionJournal({
                     <EliminationControl
                       item={item}
                       onEliminated={async () => {
+                        setForecastHint(null);
                         setMessage(
                           'Movimentação eliminada definitivamente. Ela não aparece mais na lixeira.',
                         );

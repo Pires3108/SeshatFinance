@@ -24,7 +24,9 @@ import {
   isOccurrenceDetail,
   occurrencePath,
   realizationEffectText,
+  amountWithScaleOf,
   realizationErrorOf,
+  realizationLoadErrorOf,
   realizationInputOf,
   realizationPrefix,
   recordedText,
@@ -148,8 +150,8 @@ export function RealizationForm({
       setLoad({
         failure:
           detail.status === 200
-            ? realizationErrorOf(503, undefined)
-            : realizationErrorOf(detail.status, code),
+            ? realizationLoadErrorOf(503, undefined)
+            : realizationLoadErrorOf(detail.status, code),
         status: 'error',
       });
       pendingFocus.current = `${prefix}-load-error`;
@@ -258,7 +260,7 @@ export function RealizationForm({
       body: built.body,
       effect: realizationEffectText({
         accountName: account?.name ?? 'a conta escolhida',
-        amount: built.body.amount,
+        amount: amountWithScaleOf(built.body.amount, data.detail.amount),
         currencyCode: data.detail.currencyCode,
         kind: data.detail.kind,
         occurredOn: built.body.occurredOn,
@@ -294,7 +296,7 @@ export function RealizationForm({
             detail: saved,
             text: recordedText({
               accountName: account?.name ?? 'a conta escolhida',
-              amount: body.amount,
+              amount: amountWithScaleOf(body.amount, data.detail.amount),
               currencyCode: data.detail.currencyCode,
               description: body.description ?? data.detail.description,
               kind: data.detail.kind,
