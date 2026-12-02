@@ -1,5 +1,6 @@
 import type {
   AccountTransactionBalanceRepository,
+  ForecastEntryLink,
   TemporalTransaction,
   TransactionFinancialLinkRepository,
   TransactionRepository,
@@ -132,11 +133,11 @@ export class LazyTransactionRepository
       ownerId,
     );
   }
-  public findForecastResolutionIdByEntryForOwner(
+  public findForecastResolutionByEntryForOwner(
     transactionId: string,
     ownerId: string,
-  ): Promise<string | null> {
-    return this.getRepository().findForecastResolutionIdByEntryForOwner(
+  ): Promise<ForecastEntryLink | null> {
+    return this.getRepository().findForecastResolutionByEntryForOwner(
       transactionId,
       ownerId,
     );

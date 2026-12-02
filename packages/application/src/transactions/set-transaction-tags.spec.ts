@@ -44,6 +44,7 @@ function links(
   transferId: string | null = null,
 ): TransactionFinancialLinkRepository {
   return {
+    findForecastResolutionByEntryForOwner: () => Promise.resolve(null),
     findTransferIdByEntryForOwner: () => Promise.resolve(transferId),
   };
 }

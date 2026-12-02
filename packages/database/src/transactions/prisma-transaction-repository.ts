@@ -1,6 +1,7 @@
 import { LinkedRefundConflictError } from '@seshat/application';
 import type {
   AccountTransactionBalanceRepository,
+  ForecastEntryLink,
   TemporalTransaction,
   TransactionFinancialLinkRepository,
   TransactionRepository,
@@ -466,14 +467,19 @@ export class PrismaTransactionRepository
     return event?.id ?? null;
   }
 
-  public async findForecastResolutionIdByEntryForOwner(
+  public async findForecastResolutionByEntryForOwner(
     transactionId: string,
     ownerId: string,
-  ): Promise<string | null> {
+  ): Promise<ForecastEntryLink | null> {
     const resolution = await this.client.forecastOccurrenceResolution.findFirst(
-      { select: { id: true }, where: { ownerId, transactionId } },
+      {
+        select: { id: true, undoneAt: true },
+        where: { ownerId, transactionId },
+      },
     );
-    return resolution?.id ?? null;
+    return resolution === null
+      ? null
+      : { active: resolution.undoneAt === null, id: resolution.id };
   }
 
   public async findTransferIdByEntryForOwner(

@@ -64,6 +64,9 @@ class RecordingTransactions
   public findTransferIdByEntryForOwner(): Promise<string | null> {
     return Promise.resolve(this.transferId);
   }
+  public findForecastResolutionByEntryForOwner(): Promise<null> {
+    return Promise.resolve(null);
+  }
 }
 
 function accounts(): AccountRepository {

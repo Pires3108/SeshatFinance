@@ -265,6 +265,8 @@ export {
   TransactionAccountUnavailableError,
   type CreateTransactionCommand,
   type TransactionRepository,
+  type ForecastEntryLink,
+  type ForecastLinkScope,
   type TransactionFinancialLinkRepository,
   type TransactionTimelineRepository,
   type TransactionTimelineFilters,

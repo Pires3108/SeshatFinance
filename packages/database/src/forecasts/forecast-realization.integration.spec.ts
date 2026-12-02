@@ -15,10 +15,15 @@ import {
   GetForecastOccurrenceUseCase,
   GetOwnedAccountBalanceUseCase,
   IdempotencyConflictError,
+  InvalidForecastRealizationReferenceError,
   ListForecastEventsUseCase,
   ListForecastOccurrencesUseCase,
+  PauseRecurrenceRuleUseCase,
   RecurrenceForecastSource,
+  ResumeRecurrenceRuleUseCase,
+  ReviseRecurrenceRuleUseCase,
   TransactionRequiresForecastOccurrenceMutationError,
+  TrashEliminator,
   UndoForecastOccurrenceRealizationUseCase,
   type ConfirmForecastOccurrenceCommand,
   type ForecastReferenceSources,
@@ -42,6 +47,8 @@ import { PrismaCounterpartyRepository } from '../counterparties/prisma-counterpa
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { createPrismaClient } from '../prisma/create-prisma-client.js';
 import { PrismaTransactionRepository } from '../transactions/prisma-transaction-repository.js';
+import { PrismaTransferRepository } from '../transfers/prisma-transfer-repository.js';
+import { PrismaTrashEliminationRepository } from '../trash/prisma-trash-elimination-repository.js';
 import { PrismaForecastEventRepository } from './prisma-forecast-event-repository.js';
 import { PrismaForecastOccurrenceResolutionRepository } from './prisma-forecast-occurrence-resolution-repository.js';
 import { PrismaRecurrenceRuleRepository } from './prisma-recurrence-rule-repository.js';
@@ -279,6 +286,71 @@ describe('forecast occurrence realization in PostgreSQL (US-062, ADR-045)', () =
     );
   }
 
+  /** A monthly rule of its own that starts today, so it can move today. */
+  async function ruleStartingToday(description: string): Promise<string> {
+    const created = await new CreateRecurrenceRuleUseCase(
+      rules(),
+      references(),
+      calendar,
+      clock,
+      uuids,
+    ).execute({
+      accountId,
+      actorId: ownerId,
+      amount: '80.00',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      description,
+      frequency: 'monthly',
+      idempotencyKey: randomUUID(),
+      kind: 'expense',
+      mandatory: true,
+      startOn: '2026-12-01',
+    });
+    return created.rule.id;
+  }
+
+  async function ruleVersion(id: string): Promise<number> {
+    return (await rules().findByIdForOwner(id, ownerId))?.version ?? 0;
+  }
+
+  async function getState(occurrenceId: string): Promise<string> {
+    return (
+      await new GetForecastOccurrenceUseCase(locator(), resolutions()).execute({
+        actorId: ownerId,
+        occurrenceId,
+      })
+    ).state;
+  }
+
+  /**
+   * INV-021 across versions: today's date was confirmed under v1, then a
+   * change from today moved the date to a later version. The date stays
+   * resolved: it is not projected again and cannot be confirmed twice.
+   */
+  async function expectStillResolved(
+    id: string,
+    confirmedId: string,
+    movedId: string,
+  ): Promise<void> {
+    const ids = await projectedIds();
+    expect(ids).not.toContain(confirmedId);
+    expect(ids).not.toContain(movedId);
+    const before = await ledger();
+    await expect(confirmer().execute(command(movedId))).rejects.toThrow(
+      ForecastOccurrenceAlreadyResolvedError,
+    );
+    expect(await ledger()).toEqual(before);
+    expect(await getState(confirmedId)).toBe('confirmed');
+    expect(await getState(movedId)).toBe('confirmed');
+    expect(
+      await count(
+        'forecast_occurrence_resolutions',
+        `rule_id = '${id}' AND undone_at IS NULL`,
+      ),
+    ).toBe(1);
+  }
+
   it('lets five concurrent confirmations with different keys write exactly one transaction', async () => {
     const id = occurrence('2026-12-05');
     const before = await ledger();
@@ -424,6 +496,7 @@ describe('forecast occurrence realization in PostgreSQL (US-062, ADR-045)', () =
       resolutions(),
       clock,
       uuids,
+      locator(),
     );
     const undone = await undo.execute({
       actorId: ownerId,
@@ -458,6 +531,199 @@ describe('forecast occurrence realization in PostgreSQL (US-062, ADR-045)', () =
       await count(
         'forecast_occurrence_resolutions',
         `${scope} AND undone_at IS NULL`,
+      ),
+    ).toBe(1);
+  });
+
+  it('keeps a date confirmed under v1 resolved after a revise from today (INV-021)', async () => {
+    const id = await ruleStartingToday('Aluguel');
+    const confirmedId = `r.${id}.1.2026-12-01`;
+    const confirmed = await confirmer().execute(command(confirmedId));
+    await new ReviseRecurrenceRuleUseCase(
+      rules(),
+      references(),
+      calendar,
+      clock,
+      uuids,
+    ).execute({
+      actorId: ownerId,
+      amount: '85.00',
+      effectiveFrom: '2026-12-01',
+      expectedVersion: await ruleVersion(id),
+      ruleId: id,
+    });
+    const movedId = `r.${id}.2.2026-12-01`;
+    await expectStillResolved(id, confirmedId, movedId);
+    expect(await projectedIds()).toContain(`r.${id}.2.2027-01-01`);
+
+    // Undo answers with the id of the version that owns the date now (L2).
+    const undone = await new UndoForecastOccurrenceRealizationUseCase(
+      resolutions(),
+      clock,
+      uuids,
+      locator(),
+    ).execute({
+      actorId: ownerId,
+      expectedVersion: confirmed.resolution?.version ?? 0,
+      occurrenceId: confirmedId,
+    });
+    expect(undone.occurrence.id).toBe(movedId);
+    expect(undone.occurrence.amount.toDecimal()).toBe('85.00');
+    expect(await projectedIds()).toContain(movedId);
+  });
+
+  it('keeps a date confirmed under v1 resolved after a pause and a resume from today (INV-021)', async () => {
+    const id = await ruleStartingToday('Condomínio');
+    const confirmedId = `r.${id}.1.2026-12-01`;
+    await confirmer().execute(command(confirmedId));
+    const pause = new PauseRecurrenceRuleUseCase(
+      rules(),
+      calendar,
+      clock,
+      uuids,
+    );
+    const resume = new ResumeRecurrenceRuleUseCase(
+      rules(),
+      calendar,
+      clock,
+      uuids,
+    );
+    await pause.execute({
+      actorId: ownerId,
+      expectedVersion: await ruleVersion(id),
+      from: '2026-12-01',
+      ruleId: id,
+    });
+    await resume.execute({
+      actorId: ownerId,
+      expectedVersion: await ruleVersion(id),
+      from: '2026-12-01',
+      ruleId: id,
+    });
+    await expectStillResolved(id, confirmedId, `r.${id}.3.2026-12-01`);
+  });
+
+  it('checks the account again inside the transaction: an archive that won the race refuses it (L1)', async () => {
+    const archivedId = randomUUID();
+    const archived = Account.create({
+      color: null,
+      createdAt: new Date('2026-01-01T12:00:00.000Z'),
+      description: null,
+      icon: null,
+      id: archivedId,
+      initialBalance: Money.fromDecimal('0.00', brl),
+      institution: null,
+      name: 'Conta arquivada',
+      ownerId,
+      type: AccountType.create('checking-account'),
+    });
+    await new PrismaAccountRepository(prisma()).insert(
+      archived,
+      FinancialAuditEvent.create({
+        action: 'created',
+        actorId: ownerId,
+        id: randomUUID(),
+        occurredAt: new Date('2026-01-01T12:00:00.000Z'),
+        ownerId,
+        resourceId: archivedId,
+        resourceType: 'account',
+      }),
+    );
+    await db().query(
+      `UPDATE accounts SET lifecycle = 'archived', archived_at = now()
+        WHERE id = $1`,
+      [archivedId],
+    );
+    // The pre-check read the account before the archive committed.
+    const stale: ForecastReferenceSources = {
+      ...references(),
+      accounts: {
+        findByIdForOwner: (id: string, owner: string) =>
+          Promise.resolve(
+            id === archivedId && owner === ownerId ? archived : null,
+          ),
+      },
+    };
+    const id = occurrence('2027-08-05');
+    const before = await ledger();
+    const resolutionsBefore = await count('forecast_occurrence_resolutions');
+    await expect(
+      new ConfirmForecastOccurrenceUseCase(
+        locator(),
+        resolutions(),
+        stale,
+        calendar,
+        clock,
+        uuids,
+      ).execute(command(id, { accountId: archivedId })),
+    ).rejects.toThrow(InvalidForecastRealizationReferenceError);
+    expect(await ledger()).toEqual(before);
+    expect(await count('transactions', `account_id = '${archivedId}'`)).toBe(0);
+    expect(await count('forecast_occurrence_resolutions')).toBe(
+      resolutionsBefore,
+    );
+    expect(await projectedIds()).toContain(id);
+  });
+
+  it('lets the retention eliminate an undone realization, never a standing one (M1)', async () => {
+    const undoneId = occurrence('2027-06-05');
+    const confirmed = await confirmer().execute(command(undoneId));
+    const undoneEntry = confirmed.resolution?.transactionId ?? '';
+    await new UndoForecastOccurrenceRealizationUseCase(
+      resolutions(),
+      clock,
+      uuids,
+      locator(),
+    ).execute({
+      actorId: ownerId,
+      expectedVersion: confirmed.resolution?.version ?? 0,
+      occurrenceId: undoneId,
+    });
+    // A standing realization forced into the trash behind the API's back.
+    const standing = await confirmer().execute(
+      command(occurrence('2027-07-05')),
+    );
+    const standingEntry = standing.resolution?.transactionId ?? '';
+    await db().query(
+      `UPDATE transactions
+          SET lifecycle = 'trashed', trashed_at = $2, version = version + 1
+        WHERE id = $1`,
+      [standingEntry, now],
+    );
+
+    const trash = new PrismaTrashEliminationRepository(prisma());
+    const expired = (
+      await trash.findExpiredTrash(new Date(now.getTime() + 1), 100)
+    ).map((item) => item.id);
+    expect(expired).toContain(undoneEntry);
+    expect(expired).not.toContain(standingEntry);
+
+    const transactions = new PrismaTransactionRepository(prisma());
+    const eliminator = new TrashEliminator(
+      transactions,
+      transactions,
+      new PrismaTransferRepository(prisma()),
+      trash,
+      clock,
+      uuids,
+    );
+    await eliminator.eliminateTransaction(undoneEntry, ownerId, ownerId);
+    await expect(
+      eliminator.eliminateTransaction(standingEntry, ownerId, ownerId),
+    ).rejects.toThrow(TransactionRequiresForecastOccurrenceMutationError);
+    const rows = await db().query<{ id: string; eliminated: boolean }>(
+      `SELECT id, eliminated_at IS NOT NULL AS eliminated
+         FROM transactions WHERE id = ANY($1::uuid[])`,
+      [[undoneEntry, standingEntry]],
+    );
+    expect(
+      Object.fromEntries(rows.rows.map((row) => [row.id, row.eliminated])),
+    ).toEqual({ [standingEntry]: false, [undoneEntry]: true });
+    // The undone resolution keeps its link to the eliminated entry.
+    expect(
+      await count(
+        'forecast_occurrence_resolutions',
+        `transaction_id = '${undoneEntry}' AND undone_at IS NOT NULL`,
       ),
     ).toBe(1);
   });
@@ -499,7 +765,7 @@ describe('forecast occurrence realization in PostgreSQL (US-062, ADR-045)', () =
     ).rejects.toThrow(ForecastOccurrenceAlreadyResolvedError);
   });
 
-  it('enforces one active resolution per occurrence in the database itself', async () => {
+  it('enforces one active resolution per rule date in the database itself', async () => {
     const row = await db().query<{ transaction_id: string }>(
       `SELECT transaction_id FROM forecast_occurrence_resolutions
         WHERE rule_id = $1 AND scheduled_on = '2026-12-05'`,
@@ -515,6 +781,18 @@ describe('forecast occurrence realization in PostgreSQL (US-062, ADR-045)', () =
         [randomUUID(), ownerId, ruleId, row.rows[0]?.transaction_id],
       ),
     ).rejects.toThrow(/unique/iu);
+    // The active key is rule + date: another version of the same date is
+    // the same occurrence (INV-021).
+    await expect(
+      db().query(
+        `INSERT INTO forecast_occurrence_resolutions
+           (id, owner_id, source, rule_id, rule_version, scheduled_on, state,
+            transaction_id, projected_snapshot, created_at, version)
+         VALUES ($1, $2, 'recurrence', $3, 2, '2026-12-05', 'confirmed',
+                 $4, '{}'::jsonb, now(), 1)`,
+        [randomUUID(), ownerId, ruleId, row.rows[0]?.transaction_id],
+      ),
+    ).rejects.toThrow(/forecast_occurrence_resolutions_active_rule_key/u);
     await expect(
       db().query(
         `INSERT INTO forecast_occurrence_resolutions

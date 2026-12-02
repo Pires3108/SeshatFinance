@@ -34,7 +34,9 @@ export type TrashEliminationTarget = Readonly<{
 export interface TrashEliminationRepository {
   /**
    * Eligible items trashed at or before the cutoff, oldest first: standalone
-   * transactions without refund or adjustment links, and transfer pairs.
+   * transactions without refund, adjustment, settlement, investment or
+   * standing realization links (an undone realization is eligible), and
+   * transfer pairs. Ineligible items never fill a batch.
    */
   findExpiredTrash(
     cutoff: Date,
@@ -103,7 +105,14 @@ export class TrashEliminator {
     if (transferId !== null) {
       throw new TransactionRequiresTransferMutationError(transferId);
     }
-    await assertNotCardSettlementEntry(this.links, transaction.id, ownerId);
+    // An undone realization may go; an active one changes only through
+    // its occurrence (ADR-045).
+    await assertNotCardSettlementEntry(
+      this.links,
+      transaction.id,
+      ownerId,
+      'active',
+    );
     if (await this.trash.hasRetentionLinks(transaction.id, ownerId)) {
       throw new TrashEliminationBlockedError();
     }
