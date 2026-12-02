@@ -2,6 +2,7 @@ import {
   ForecastEventVersionConflictError,
   ForecastOccurrenceAlreadyResolvedError,
   InvalidForecastEventReferenceError,
+  type ExpiredOptionalEventReader,
   type ForecastEventProjectionReader,
   type ForecastEventRepository,
   type ForecastEventWrite,
@@ -31,10 +32,21 @@ type PersistedEvent = Prisma.ForecastEventGetPayload<object>;
 
 /** Most events one list returns; the paginated pending list is US-063. */
 const MAX_LISTED_EVENTS = 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * A due instant is never before 10:00 UTC of the day before its due date
+ * (zones reach UTC+14), so an event 14 days past due has a due date on or
+ * before the UTC date of `now - 13 days`. The job checks each candidate
+ * exactly with isArchiveDue.
+ */
+const ARCHIVE_CANDIDATE_MARGIN_DAYS = 13;
 
 /** Future events (US-061, ADR-045). They never touch a balance (INV-020). */
 export class PrismaForecastEventRepository
-  implements ForecastEventRepository, ForecastEventProjectionReader
+  implements
+    ForecastEventRepository,
+    ForecastEventProjectionReader,
+    ExpiredOptionalEventReader
 {
   private readonly transactions: PrismaTransactionRunner;
 
@@ -97,6 +109,30 @@ export class PrismaForecastEventRepository
         },
         lifecycle: 'active',
         ownerId,
+      },
+    });
+    return rows.map(restore);
+  }
+
+  /**
+   * Archive job candidates (US-063), across holders: stored active,
+   * optional, dated, without an active realization, oldest due date first.
+   */
+  public async listArchiveCandidates(
+    now: Date,
+    limit: number,
+  ): Promise<readonly ForecastEvent[]> {
+    const latest = new Date(
+      now.getTime() - ARCHIVE_CANDIDATE_MARGIN_DAYS * DAY_MS,
+    );
+    const rows = await this.client.forecastEvent.findMany({
+      orderBy: [{ dueOn: 'asc' }, { id: 'asc' }],
+      take: limit,
+      where: {
+        dueOn: { lte: civilDate(isoDate(latest)) },
+        lifecycle: 'active',
+        mandatory: false,
+        resolutions: { none: { undoneAt: null } },
       },
     });
     return rows.map(restore);
