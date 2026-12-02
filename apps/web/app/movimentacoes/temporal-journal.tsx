@@ -10,6 +10,12 @@ import {
 } from 'react';
 
 import {
+  FORECAST_ENTRY_GUIDANCE,
+  FORECAST_ENTRY_LABEL,
+  undoneText,
+} from '../previsoes/realization-presentation';
+import { RealizationUndo } from '../previsoes/realization-undo';
+import {
   formatMoney,
   isCivilDate,
   isTemporalView,
@@ -46,6 +52,8 @@ export function TemporalJournal(): ReactNode {
   const [state, setState] = useState<State>('loading');
   const [view, setView] = useState<TemporalView | null>(null);
   const statusRef = useRef<HTMLParagraphElement>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeRef = useRef<HTMLParagraphElement>(null);
   const requestRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -159,6 +167,9 @@ export function TemporalJournal(): ReactNode {
     )
       statusRef.current?.focus();
   }, [state]);
+  useEffect(() => {
+    if (notice !== null) noticeRef.current?.focus();
+  }, [notice]);
 
   return (
     <div className="site-shell">
@@ -233,6 +244,16 @@ export function TemporalJournal(): ReactNode {
             Próximo
           </button>
         </div>
+        {notice !== null && (
+          <p
+            className="form-message"
+            ref={noticeRef}
+            role="status"
+            tabIndex={-1}
+          >
+            {notice}
+          </p>
+        )}
         {state === 'loading' && <p role="status">Carregando movimentações…</p>}
         {state === 'unauthorized' && (
           <p role="alert" tabIndex={-1} ref={statusRef}>
@@ -306,32 +327,64 @@ export function TemporalJournal(): ReactNode {
                     <section key={day.date} aria-label={dateLabel(day.date)}>
                       <h2>{dateLabel(day.date)}</h2>
                       <ol>
-                        {day.transactions.map((transaction) => (
-                          <li key={transaction.id}>
-                            <span>
-                              {timeLabel(
-                                transaction.occurredAt,
-                                transaction.timeZone,
+                        {day.transactions.map((transaction) => {
+                          const occurrenceId =
+                            transaction.forecastOccurrenceId ?? null;
+                          const label =
+                            transaction.description?.trim() ??
+                            (transaction.kind === 'income'
+                              ? 'Receita'
+                              : 'Despesa');
+                          return (
+                            <li key={transaction.id}>
+                              <span>
+                                {timeLabel(
+                                  transaction.occurredAt,
+                                  transaction.timeZone,
+                                )}
+                                {transaction.timeZone !== view.timeZone &&
+                                  ` (${transaction.timeZone})`}
+                              </span>
+                              <span>
+                                {label}
+                                {occurrenceId !== null && (
+                                  <span className="forecast-entry-badge">
+                                    {FORECAST_ENTRY_LABEL}
+                                  </span>
+                                )}
+                              </span>
+                              <strong>
+                                {transaction.kind === 'income' ? '+' : '−'}{' '}
+                                {formatMoney(
+                                  transaction.amount,
+                                  transaction.currencyCode,
+                                  transaction.currencyMinorUnitScale,
+                                )}
+                              </strong>
+                              {occurrenceId !== null && (
+                                <div className="forecast-entry">
+                                  <p className="account-note">
+                                    {FORECAST_ENTRY_GUIDANCE}
+                                  </p>
+                                  <RealizationUndo
+                                    description={label}
+                                    idPrefix={`entry-${transaction.id}`}
+                                    occurrenceId={occurrenceId}
+                                    transactionId={transaction.id}
+                                    onReload={() => {
+                                      setNotice(null);
+                                      void load(period, date);
+                                    }}
+                                    onUndone={async () => {
+                                      setNotice(undoneText(label));
+                                      await load(period, date);
+                                    }}
+                                  />
+                                </div>
                               )}
-                              {transaction.timeZone !== view.timeZone &&
-                                ` (${transaction.timeZone})`}
-                            </span>
-                            <span>
-                              {transaction.description?.trim() ??
-                                (transaction.kind === 'income'
-                                  ? 'Receita'
-                                  : 'Despesa')}
-                            </span>
-                            <strong>
-                              {transaction.kind === 'income' ? '+' : '−'}{' '}
-                              {formatMoney(
-                                transaction.amount,
-                                transaction.currencyCode,
-                                transaction.currencyMinorUnitScale,
-                              )}
-                            </strong>
-                          </li>
-                        ))}
+                            </li>
+                          );
+                        })}
                       </ol>
                     </section>
                   ))}

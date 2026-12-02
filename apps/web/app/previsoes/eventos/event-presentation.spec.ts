@@ -4,13 +4,16 @@ import {
   buildCreateEventBody,
   buildRescheduleBody,
   buildUpdateEventBody,
+  REALIZED_EVENT,
   editEventInputOf,
+  eventConflictText,
   eventLifecycleActions,
   eventStatusText,
   formatDue,
   horizonEnd,
   isForecastEventList,
   isOverdueObligation,
+  isRealizedEvent,
   needsReschedule,
   rescheduleInputOf,
   zonedInstant,
@@ -39,6 +42,7 @@ function event(overrides: Partial<ForecastEvent> = {}): ForecastEvent {
     lifecycle: 'active',
     mandatory: false,
     occurrenceId: 'e.5d1f7c1e-6c1a-4f0b-9a63-2c6f0e7b8d11',
+    realizedTransactionId: null,
     status: 'upcoming',
     subcategoryId: null,
     timeZone: 'America/Sao_Paulo',
@@ -309,5 +313,27 @@ describe('lists', () => {
       false,
     );
     expect(isForecastEventList(null)).toBe(false);
+  });
+
+  it('tells a realized event apart from a stale version (US-062)', () => {
+    expect(isRealizedEvent(event())).toBe(false);
+    expect(
+      isRealizedEvent(
+        event({
+          realizedTransactionId: '3c4d5e6f-7081-4293-a4b5-c6d7e8f9a0b1',
+        }),
+      ),
+    ).toBe(true);
+    expect(eventConflictText('FORECAST_OCCURRENCE_ALREADY_RESOLVED')).toBe(
+      REALIZED_EVENT,
+    );
+    expect(eventConflictText(undefined)).toBe(
+      'O evento mudou; recarregue a página e tente novamente.',
+    );
+    expect(
+      isForecastEventList([
+        { ...event(), realizedTransactionId: 7 as unknown as string },
+      ]),
+    ).toBe(false);
   });
 });

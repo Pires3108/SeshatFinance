@@ -589,3 +589,36 @@ button:focus-visible {
 .event-status-alert {
   color: #a52d2d;
 }
+
+/* Registrar que aconteceu (US-062): the action and its inline form. */
+.forecast-page td button {
+  min-height: 2.75rem;
+  border: 1px solid #176a61;
+  padding: 0.5rem 0.9rem;
+  background: #fff;
+  color: #10534d;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: normal;
+}
+.forecast-page td button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.realization-panel {
+  min-width: 0;
+  max-width: 40rem;
+}
+.forecast-entry-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  border: 1px solid #176a61;
+  padding: 0 0.4rem;
+  color: #10534d;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.temporal-days li .forecast-entry {
+  flex-basis: 100%;
+  min-width: 0;
+}

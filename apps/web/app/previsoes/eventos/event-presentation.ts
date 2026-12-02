@@ -37,6 +37,30 @@ const lifecycles = new Set(['active', 'archived', 'trashed']);
 export const RECORD_ONLY =
   'Cadastrar um evento não cria lançamento nem altera saldo.';
 
+/** Lists of the events page: the stored lifecycles plus `realized`. */
+export type EventView = EventLifecycle | 'realized';
+
+const STALE_EVENT = 'O evento mudou; recarregue a página e tente novamente.';
+export const REALIZED_EVENT =
+  'Já foi registrado que este evento aconteceu: ele só muda pela lista “Realizados”, em “Desfazer registro”.';
+
+/** A 409 on an event: a realized event, or a stale version. */
+export function eventConflictText(code: unknown): string {
+  return code === 'FORECAST_OCCURRENCE_ALREADY_RESOLVED'
+    ? REALIZED_EVENT
+    : STALE_EVENT;
+}
+
+/** Whether the holder recorded that the event happened (US-062). */
+export function isRealizedEvent(
+  event: Pick<ForecastEvent, 'realizedTransactionId'>,
+): boolean {
+  return (
+    typeof event.realizedTransactionId === 'string' &&
+    event.realizedTransactionId !== ''
+  );
+}
+
 export const eventKindLabels: Readonly<Record<ForecastEvent['kind'], string>> =
   {
     expense: 'Saída prevista',
@@ -435,7 +459,11 @@ function isForecastEvent(value: unknown): value is ForecastEvent {
     statuses.has(item.status) &&
     typeof item.lifecycle === 'string' &&
     lifecycles.has(item.lifecycle) &&
-    typeof item.version === 'number'
+    typeof item.version === 'number' &&
+    (item.occurrenceId === undefined ||
+      typeof item.occurrenceId === 'string') &&
+    (item.realizedTransactionId === undefined ||
+      isNullableString(item.realizedTransactionId))
   );
 }
 

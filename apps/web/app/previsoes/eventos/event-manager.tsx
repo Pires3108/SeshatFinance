@@ -16,6 +16,14 @@ import {
 } from '../../accounts/account-contract';
 import { dayBefore } from '../forecast-presentation';
 import {
+  errorCodeOf,
+  realizationPrefix,
+  todayIn,
+  undoneText,
+} from '../realization-presentation';
+import { RealizationForm } from '../realization-form';
+import { RealizationUndo } from '../realization-undo';
+import {
   formatAmount,
   localToday,
 } from '../recorrencias/recurrence-presentation';
@@ -26,20 +34,22 @@ import {
   buildUpdateEventBody,
   editEventInputOf,
   eventKindLabels,
+  eventConflictText,
   eventLifecycleActions,
   eventStatusText,
   formatDue,
   horizonEnd,
   isForecastEventList,
   isOverdueObligation,
+  isRealizedEvent,
   needsReschedule,
   rescheduleInputOf,
   type CreateEventBody,
   type DueMode,
   type EditEventInput,
   type EventField,
-  type EventLifecycle,
   type EventLifecycleAction,
+  type EventView,
   type ForecastEvent,
   type RescheduleInput,
 } from './event-presentation';
@@ -69,15 +79,17 @@ type Attempt = Readonly<{ payload: string; key: string }>;
 const currencies = ['BRL', 'USD', 'EUR'] as const;
 const STALE = 'O evento mudou; recarregue a página e tente novamente.';
 
-const views: readonly (readonly [EventLifecycle, string])[] = [
+const views: readonly (readonly [EventView, string])[] = [
   ['active', 'Ativos'],
+  ['realized', 'Realizados'],
   ['archived', 'Arquivados'],
   ['trashed', 'Lixeira'],
 ];
 
-const emptyTexts: Readonly<Record<EventLifecycle, string>> = {
+const emptyTexts: Readonly<Record<EventView, string>> = {
   active: 'Nenhum evento futuro ativo.',
   archived: 'Nenhum evento arquivado.',
+  realized: 'Nenhum evento registrado como realizado.',
   trashed: 'Nenhum evento na lixeira.',
 };
 
@@ -141,7 +153,7 @@ async function readJson(url: string): Promise<unknown> {
 export function EventManager(): ReactNode {
   const [state, setState] = useState<LoadState>('loading');
   const [events, setEvents] = useState<readonly ForecastEvent[]>([]);
-  const [view, setView] = useState<EventLifecycle>('active');
+  const [view, setView] = useState<EventView>('active');
   const [accounts, setAccounts] = useState<readonly Account[]>([]);
   const [categories, setCategories] = useState<readonly CategoryOption[]>([]);
   const [costCenters, setCostCenters] = useState<readonly Option[]>([]);
@@ -163,6 +175,8 @@ export function EventManager(): ReactNode {
   const [editing, setEditing] = useState<Editing | null>(null);
   const [moving, setMoving] = useState<Moving | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  // Event whose "Registrar que aconteceu" form is open (US-062).
+  const [realizing, setRealizing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
   // Id of the element to focus after the next render.
@@ -430,7 +444,9 @@ export function EventManager(): ReactNode {
         // Every lifecycle change moves the card to another list.
         say('page', 'status', `${doneMessages[action]}: ${item.description}`);
         focusLater(messageId('page'));
-      } else if (response.status === 409 || response.status === 428) {
+      } else if (response.status === 409) {
+        say(scope, 'error', eventConflictText(await errorCodeOf(response)));
+      } else if (response.status === 428) {
         say(scope, 'error', STALE);
       } else if (response.status === 422) {
         say(scope, 'error', lifecycleErrors[action]);
@@ -491,11 +507,13 @@ export function EventManager(): ReactNode {
       say(
         scope,
         'error',
-        response.status === 409 || response.status === 428
-          ? STALE
-          : response.status === 422
-            ? 'Não foi possível alterar: só um evento ativo pode ser editado, a moeda deve ser a mesma da conta vinculada e a conta, a categoria ou o centro de custo precisa estar disponível.'
-            : 'Não foi possível alterar o evento. Confira os dados e tente novamente.',
+        response.status === 409
+          ? eventConflictText(await errorCodeOf(response))
+          : response.status === 428
+            ? STALE
+            : response.status === 422
+              ? 'Não foi possível alterar: só um evento ativo pode ser editado, a moeda deve ser a mesma da conta vinculada e a conta, a categoria ou o centro de custo precisa estar disponível.'
+              : 'Não foi possível alterar o evento. Confira os dados e tente novamente.',
       );
     } catch {
       say(scope, 'error', 'Não foi possível alterar o evento.');
@@ -545,7 +563,11 @@ export function EventManager(): ReactNode {
         focusLater(leaves ? messageId('page') : `event-${item.id}-title`);
         return;
       }
-      if (response.status === 409 || response.status === 428) {
+      if (response.status === 409) {
+        say(scope, 'error', eventConflictText(await errorCodeOf(response)));
+        return;
+      }
+      if (response.status === 428) {
         say(scope, 'error', STALE);
         return;
       }
@@ -647,6 +669,7 @@ export function EventManager(): ReactNode {
               onClick={() => {
                 if (view === key) return;
                 setView(key);
+                setRealizing(null);
                 setEditing(null);
                 setMoving(null);
                 setConfirming(null);
@@ -929,6 +952,17 @@ export function EventManager(): ReactNode {
               const edit = editing?.eventId === item.id ? editing.input : null;
               const move = moving?.eventId === item.id ? moving.input : null;
               const asking = confirming === item.id;
+              const realized = isRealizedEvent(item);
+              // A due or past-due dated event drops out of the overview
+              // (which starts today), so it is recorded from here.
+              const recordable =
+                view === 'active' &&
+                !realized &&
+                item.lifecycle === 'active' &&
+                item.dueOn !== null &&
+                item.dueOn <= todayIn(item.timeZone);
+              const recordOpen = realizing === item.id;
+              const recordPrefix = realizationPrefix(item.occurrenceId);
               const editPrefix = `event-${item.id}-edit`;
               const movePrefix = `event-${item.id}-move`;
               return (
@@ -949,84 +983,165 @@ export function EventManager(): ReactNode {
                     {item.mandatory ? 'Obrigatória' : 'Opcional'}
                   </p>
                   <p>Vencimento: {formatDue(item)}</p>
-                  <p className={overdue ? 'event-status-alert' : undefined}>
-                    Situação:{' '}
-                    <strong>
-                      {eventStatusText(item.status, item.mandatory)}
-                    </strong>
-                  </p>
+                  {realized ? (
+                    <p>
+                      Situação: <strong>Realizado declarado</strong> — já
+                      lançado na conta. A Seshat não pagou nem recebeu nada.
+                    </p>
+                  ) : (
+                    <p className={overdue ? 'event-status-alert' : undefined}>
+                      Situação:{' '}
+                      <strong>
+                        {eventStatusText(item.status, item.mandatory)}
+                      </strong>
+                    </p>
+                  )}
                   {item.counterpartyName !== null && (
                     <p>Contraparte: {item.counterpartyName}</p>
                   )}
-                  {needsReschedule(item) && (
+                  {!realized && needsReschedule(item) && (
                     <p className="account-note">
                       O vencimento passou há mais de 48 horas: reagende o evento
                       para trazê-lo de volta aos ativos.
                     </p>
                   )}
                   {feedback(`event:${item.id}`)}
-                  <div className="account-actions">
-                    {item.lifecycle === 'active' && edit === null && (
-                      <button
-                        disabled={busy}
-                        id={`${editPrefix}-button`}
-                        onClick={() => {
-                          setMessage(null);
-                          setConfirming(null);
-                          setMoving(null);
-                          setEditing({
-                            eventId: item.id,
-                            input: editEventInputOf(item),
-                          });
-                          focusLater(`${editPrefix}-description`);
-                        }}
-                        type="button"
-                      >
-                        Editar
-                      </button>
-                    )}
-                    {item.lifecycle !== 'trashed' && move === null && (
-                      <button
-                        disabled={busy}
-                        id={`${movePrefix}-button`}
-                        onClick={() => {
-                          setMessage(null);
-                          setConfirming(null);
-                          setEditing(null);
-                          setMoving({
-                            eventId: item.id,
-                            input: rescheduleInputOf(item),
-                          });
-                          focusLater(`${movePrefix}-mode`);
-                        }}
-                        type="button"
-                      >
-                        Reagendar
-                      </button>
-                    )}
-                    {eventLifecycleActions(item).map((option) => (
-                      <button
-                        aria-expanded={
-                          option.action === 'trash' ? asking : undefined
-                        }
-                        disabled={busy}
-                        id={`event-${item.id}-${option.action}`}
-                        key={option.action}
-                        onClick={() => {
-                          if (option.action !== 'trash') {
-                            void changeLifecycle(item, option.action);
-                            return;
+                  {realized && (
+                    <RealizationUndo
+                      description={item.description}
+                      disabled={busy}
+                      idPrefix={`event-${item.id}`}
+                      occurrenceId={item.occurrenceId}
+                      transactionId={item.realizedTransactionId ?? ''}
+                      onReload={() => {
+                        setMessage(null);
+                        setState('loading');
+                        void load();
+                      }}
+                      onUndone={async () => {
+                        await load();
+                        say('page', 'status', undoneText(item.description));
+                        focusLater(messageId('page'));
+                      }}
+                    />
+                  )}
+                  {!realized && (
+                    <div className="account-actions">
+                      {recordable && (
+                        <button
+                          aria-controls={
+                            recordOpen ? `${recordPrefix}-panel` : undefined
                           }
-                          setMessage(null);
-                          setConfirming(item.id);
-                          focusLater(`event-${item.id}-confirm`);
+                          aria-expanded={recordOpen}
+                          disabled={busy}
+                          id={`${recordPrefix}-open`}
+                          onClick={() => {
+                            if (recordOpen) {
+                              setRealizing(null);
+                              return;
+                            }
+                            setMessage(null);
+                            setConfirming(null);
+                            setEditing(null);
+                            setMoving(null);
+                            setRealizing(item.id);
+                          }}
+                          type="button"
+                        >
+                          Registrar que aconteceu
+                        </button>
+                      )}
+                      {item.lifecycle === 'active' && edit === null && (
+                        <button
+                          disabled={busy}
+                          id={`${editPrefix}-button`}
+                          onClick={() => {
+                            setMessage(null);
+                            setConfirming(null);
+                            setMoving(null);
+                            setRealizing(null);
+                            setEditing({
+                              eventId: item.id,
+                              input: editEventInputOf(item),
+                            });
+                            focusLater(`${editPrefix}-description`);
+                          }}
+                          type="button"
+                        >
+                          Editar
+                        </button>
+                      )}
+                      {item.lifecycle !== 'trashed' && move === null && (
+                        <button
+                          disabled={busy}
+                          id={`${movePrefix}-button`}
+                          onClick={() => {
+                            setMessage(null);
+                            setConfirming(null);
+                            setEditing(null);
+                            setRealizing(null);
+                            setMoving({
+                              eventId: item.id,
+                              input: rescheduleInputOf(item),
+                            });
+                            focusLater(`${movePrefix}-mode`);
+                          }}
+                          type="button"
+                        >
+                          Reagendar
+                        </button>
+                      )}
+                      {eventLifecycleActions(item).map((option) => (
+                        <button
+                          aria-expanded={
+                            option.action === 'trash' ? asking : undefined
+                          }
+                          disabled={busy}
+                          id={`event-${item.id}-${option.action}`}
+                          key={option.action}
+                          onClick={() => {
+                            if (option.action !== 'trash') {
+                              void changeLifecycle(item, option.action);
+                              return;
+                            }
+                            setMessage(null);
+                            setRealizing(null);
+                            setConfirming(item.id);
+                            focusLater(`event-${item.id}-confirm`);
+                          }}
+                          type="button"
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {recordable && recordOpen && (
+                    <div id={`${recordPrefix}-panel`}>
+                      <RealizationForm
+                        label={`Evento: ${item.description}`}
+                        occurrenceId={item.occurrenceId}
+                        onCancel={() => {
+                          setRealizing(null);
+                          focusLater(`${recordPrefix}-open`);
                         }}
-                        type="button"
-                      >
-                        {option.label}
-                      </button>
-                    ))}
-                  </div>
+                        onRecorded={({ text }) => {
+                          setRealizing(null);
+                          // The event moves to "Realizados".
+                          void load().then(() => {
+                            say('page', 'status', text);
+                            focusLater(messageId('page'));
+                          });
+                        }}
+                        onReload={() => {
+                          setRealizing(null);
+                          setMessage(null);
+                          setState('loading');
+                          void load();
+                        }}
+                      />
+                    </div>
+                  )}
                   {asking && (
                     <div
                       aria-labelledby={`event-${item.id}-confirm-text`}
