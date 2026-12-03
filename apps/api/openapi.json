@@ -20625,6 +20625,1528 @@
         "tags": ["forecast"]
       }
     },
+    "/api/v1/forecast/scenarios": {
+      "get": {
+        "operationId": "ForecastScenarioController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "name": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 120
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 2147483647
+                          },
+                          "baseVersion": {
+                            "type": "string",
+                            "pattern": "^[a-f0-9]{64}$",
+                            "description": "Fingerprint of the originally copied projection and window."
+                          },
+                          "from": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                          },
+                          "to": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                          },
+                          "simulation": {
+                            "type": "boolean",
+                            "enum": [true]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "version",
+                          "baseVersion",
+                          "from",
+                          "to",
+                          "simulation"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": ["forecast"]
+      },
+      "post": {
+        "operationId": "ForecastScenarioController_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID v4. Within 24 hours, an identical request resolves the same scenario. A deleted scenario returns 404.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "from": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "baseVersion": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Fingerprint of the originally copied projection and window."
+                    },
+                    "from": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "simulation": {
+                      "type": "boolean",
+                      "enum": [true]
+                    },
+                    "hypotheses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "dueAt": {
+                            "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "eventId": {
+                            "description": "Future event of an event occurrence; null for recurrences.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string",
+                            "description": "Scenario-scoped opaque identifier that cannot enter the realization flow."
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "ruleId": {
+                            "description": "Rule of a recurrence occurrence; null for events.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "ruleVersion": {
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "rescheduledFrom": {
+                            "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scheduledOn": {
+                            "description": "Civil date: the recurrence date or the event due date.",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "source": {
+                            "enum": ["recurrence", "event"],
+                            "type": "string"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "timeZone": {
+                            "type": "string"
+                          },
+                          "present": {
+                            "type": "boolean"
+                          },
+                          "recurrence": {
+                            "type": "string",
+                            "enum": ["none", "weekly", "monthly", "yearly"],
+                            "description": "Additional cadence anchored at the selected occurrence, always inside the snapshot window."
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "description",
+                          "dueAt",
+                          "eventId",
+                          "id",
+                          "kind",
+                          "mandatory",
+                          "ruleId",
+                          "ruleVersion",
+                          "rescheduledFrom",
+                          "scheduledOn",
+                          "source",
+                          "subcategoryId",
+                          "timeZone",
+                          "present",
+                          "recurrence"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "All editable hypotheses, including excluded hypotheses."
+                    },
+                    "occurrences": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "dueAt": {
+                            "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "eventId": {
+                            "description": "Future event of an event occurrence; null for recurrences.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string",
+                            "description": "Scenario-scoped opaque identifier that cannot enter the realization flow."
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "ruleId": {
+                            "description": "Rule of a recurrence occurrence; null for events.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "ruleVersion": {
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "rescheduledFrom": {
+                            "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scheduledOn": {
+                            "description": "Civil date: the recurrence date or the event due date.",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "source": {
+                            "enum": ["recurrence", "event"],
+                            "type": "string"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "timeZone": {
+                            "type": "string"
+                          },
+                          "present": {
+                            "type": "boolean"
+                          },
+                          "recurrence": {
+                            "type": "string",
+                            "enum": ["none", "weekly", "monthly", "yearly"],
+                            "description": "Additional cadence anchored at the selected occurrence, always inside the snapshot window."
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "description",
+                          "dueAt",
+                          "eventId",
+                          "id",
+                          "kind",
+                          "mandatory",
+                          "ruleId",
+                          "ruleVersion",
+                          "rescheduledFrom",
+                          "scheduledOn",
+                          "source",
+                          "subcategoryId",
+                          "timeZone",
+                          "present",
+                          "recurrence"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Projected occurrences, including generated repetitions."
+                    },
+                    "baseTotals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "expense": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          },
+                          "income": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "expense",
+                          "income"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "totals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "expense": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          },
+                          "income": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "expense",
+                          "income"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "version",
+                    "baseVersion",
+                    "from",
+                    "to",
+                    "simulation",
+                    "hypotheses",
+                    "occurrences",
+                    "baseTotals",
+                    "totals"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body or idempotency key"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "The previously created scenario was deleted"
+          },
+          "409": {
+            "description": "Idempotency key reused with a different body or a concurrent creation"
+          },
+          "422": {
+            "description": "Window invalid or exceeds the projection limits"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": ["forecast"]
+      }
+    },
+    "/api/v1/forecast/scenarios/{scenarioId}": {
+      "get": {
+        "operationId": "ForecastScenarioController_get",
+        "parameters": [
+          {
+            "name": "scenarioId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "baseVersion": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Fingerprint of the originally copied projection and window."
+                    },
+                    "from": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "simulation": {
+                      "type": "boolean",
+                      "enum": [true]
+                    },
+                    "hypotheses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "dueAt": {
+                            "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "eventId": {
+                            "description": "Future event of an event occurrence; null for recurrences.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string",
+                            "description": "Scenario-scoped opaque identifier that cannot enter the realization flow."
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "ruleId": {
+                            "description": "Rule of a recurrence occurrence; null for events.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "ruleVersion": {
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "rescheduledFrom": {
+                            "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scheduledOn": {
+                            "description": "Civil date: the recurrence date or the event due date.",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "source": {
+                            "enum": ["recurrence", "event"],
+                            "type": "string"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "timeZone": {
+                            "type": "string"
+                          },
+                          "present": {
+                            "type": "boolean"
+                          },
+                          "recurrence": {
+                            "type": "string",
+                            "enum": ["none", "weekly", "monthly", "yearly"],
+                            "description": "Additional cadence anchored at the selected occurrence, always inside the snapshot window."
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "description",
+                          "dueAt",
+                          "eventId",
+                          "id",
+                          "kind",
+                          "mandatory",
+                          "ruleId",
+                          "ruleVersion",
+                          "rescheduledFrom",
+                          "scheduledOn",
+                          "source",
+                          "subcategoryId",
+                          "timeZone",
+                          "present",
+                          "recurrence"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "All editable hypotheses, including excluded hypotheses."
+                    },
+                    "occurrences": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "dueAt": {
+                            "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "eventId": {
+                            "description": "Future event of an event occurrence; null for recurrences.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string",
+                            "description": "Scenario-scoped opaque identifier that cannot enter the realization flow."
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "ruleId": {
+                            "description": "Rule of a recurrence occurrence; null for events.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "ruleVersion": {
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "rescheduledFrom": {
+                            "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scheduledOn": {
+                            "description": "Civil date: the recurrence date or the event due date.",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "source": {
+                            "enum": ["recurrence", "event"],
+                            "type": "string"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "timeZone": {
+                            "type": "string"
+                          },
+                          "present": {
+                            "type": "boolean"
+                          },
+                          "recurrence": {
+                            "type": "string",
+                            "enum": ["none", "weekly", "monthly", "yearly"],
+                            "description": "Additional cadence anchored at the selected occurrence, always inside the snapshot window."
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "description",
+                          "dueAt",
+                          "eventId",
+                          "id",
+                          "kind",
+                          "mandatory",
+                          "ruleId",
+                          "ruleVersion",
+                          "rescheduledFrom",
+                          "scheduledOn",
+                          "source",
+                          "subcategoryId",
+                          "timeZone",
+                          "present",
+                          "recurrence"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Projected occurrences, including generated repetitions."
+                    },
+                    "baseTotals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "expense": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          },
+                          "income": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "expense",
+                          "income"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "totals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "expense": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          },
+                          "income": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "expense",
+                          "income"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "version",
+                    "baseVersion",
+                    "from",
+                    "to",
+                    "simulation",
+                    "hypotheses",
+                    "occurrences",
+                    "baseTotals",
+                    "totals"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid scenario identifier"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Scenario unavailable to the authenticated holder"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": ["forecast"]
+      },
+      "delete": {
+        "operationId": "ForecastScenarioController_delete",
+        "parameters": [
+          {
+            "name": "version",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2147483647
+            }
+          },
+          {
+            "name": "scenarioId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Simulation deleted"
+          },
+          "400": {
+            "description": "Invalid scenario identifier or version"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Scenario unavailable to the authenticated holder"
+          },
+          "409": {
+            "description": "The scenario revision changed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": ["forecast"]
+      }
+    },
+    "/api/v1/forecast/scenarios/{scenarioId}/occurrences/{occurrenceId}": {
+      "patch": {
+        "operationId": "ForecastScenarioController_revise",
+        "parameters": [
+          {
+            "name": "occurrenceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scenarioId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^\\d{1,1000}(?:\\.\\d{1,18})?$"
+                  },
+                  "scheduledOn": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "present": {
+                    "type": "boolean"
+                  },
+                  "recurrence": {
+                    "type": "string",
+                    "enum": ["none", "weekly", "monthly", "yearly"],
+                    "description": "Additional cadence anchored at the selected occurrence, always inside the snapshot window."
+                  }
+                },
+                "required": ["version"],
+                "additionalProperties": false,
+                "minProperties": 2
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2147483647
+                    },
+                    "baseVersion": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$",
+                      "description": "Fingerprint of the originally copied projection and window."
+                    },
+                    "from": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "simulation": {
+                      "type": "boolean",
+                      "enum": [true]
+                    },
+                    "hypotheses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "dueAt": {
+                            "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "eventId": {
+                            "description": "Future event of an event occurrence; null for recurrences.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string",
+                            "description": "Scenario-scoped opaque identifier that cannot enter the realization flow."
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "ruleId": {
+                            "description": "Rule of a recurrence occurrence; null for events.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "ruleVersion": {
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "rescheduledFrom": {
+                            "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scheduledOn": {
+                            "description": "Civil date: the recurrence date or the event due date.",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "source": {
+                            "enum": ["recurrence", "event"],
+                            "type": "string"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "timeZone": {
+                            "type": "string"
+                          },
+                          "present": {
+                            "type": "boolean"
+                          },
+                          "recurrence": {
+                            "type": "string",
+                            "enum": ["none", "weekly", "monthly", "yearly"],
+                            "description": "Additional cadence anchored at the selected occurrence, always inside the snapshot window."
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "description",
+                          "dueAt",
+                          "eventId",
+                          "id",
+                          "kind",
+                          "mandatory",
+                          "ruleId",
+                          "ruleVersion",
+                          "rescheduledFrom",
+                          "scheduledOn",
+                          "source",
+                          "subcategoryId",
+                          "timeZone",
+                          "present",
+                          "recurrence"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "All editable hypotheses, including excluded hypotheses."
+                    },
+                    "occurrences": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "amount": {
+                            "description": "Positive decimal string in the currency (never a number).",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "dueAt": {
+                            "description": "Exact due instant of an event that has one; null for recurrences and date-only events.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "eventId": {
+                            "description": "Future event of an event occurrence; null for recurrences.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string",
+                            "description": "Scenario-scoped opaque identifier that cannot enter the realization flow."
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "mandatory": {
+                            "type": "boolean"
+                          },
+                          "ruleId": {
+                            "description": "Rule of a recurrence occurrence; null for events.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "ruleVersion": {
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "rescheduledFrom": {
+                            "description": "Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.",
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "scheduledOn": {
+                            "description": "Civil date: the recurrence date or the event due date.",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "source": {
+                            "enum": ["recurrence", "event"],
+                            "type": "string"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "timeZone": {
+                            "type": "string"
+                          },
+                          "present": {
+                            "type": "boolean"
+                          },
+                          "recurrence": {
+                            "type": "string",
+                            "enum": ["none", "weekly", "monthly", "yearly"],
+                            "description": "Additional cadence anchored at the selected occurrence, always inside the snapshot window."
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "amount",
+                          "categoryId",
+                          "costCenterId",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "description",
+                          "dueAt",
+                          "eventId",
+                          "id",
+                          "kind",
+                          "mandatory",
+                          "ruleId",
+                          "ruleVersion",
+                          "rescheduledFrom",
+                          "scheduledOn",
+                          "source",
+                          "subcategoryId",
+                          "timeZone",
+                          "present",
+                          "recurrence"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Projected occurrences, including generated repetitions."
+                    },
+                    "baseTotals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "expense": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          },
+                          "income": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "expense",
+                          "income"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "totals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "expense": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          },
+                          "income": {
+                            "description": "Decimal string.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "expense",
+                          "income"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "version",
+                    "baseVersion",
+                    "from",
+                    "to",
+                    "simulation",
+                    "hypotheses",
+                    "occurrences",
+                    "baseTotals",
+                    "totals"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid identifiers or body"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Scenario or hypothesis unavailable to the authenticated holder"
+          },
+          "409": {
+            "description": "The scenario revision changed"
+          },
+          "422": {
+            "description": "Invalid amount, date outside the scenario window or too many occurrences"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": ["forecast"]
+      }
+    },
     "/api/v1/forecast-events": {
       "post": {
         "operationId": "ForecastEventController_create",
@@ -27869,7 +29391,8 @@
                 "investment-current-value",
                 "recurrence-rule",
                 "forecast-event",
-                "forecast-occurrence"
+                "forecast-occurrence",
+                "forecast-scenario"
               ],
               "type": "string"
             }
@@ -27943,7 +29466,8 @@
                           "investment-current-value",
                           "recurrence-rule",
                           "forecast-event",
-                          "forecast-occurrence"
+                          "forecast-occurrence",
+                          "forecast-scenario"
                         ]
                       },
                       "resourceId": {

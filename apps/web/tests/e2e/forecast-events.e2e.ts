@@ -284,3 +284,185 @@ test('future events: an optional income is projected without touching the balanc
     currencyCode: 'BRL',
   });
 });
+
+test('isolates simulated hypotheses and compares two scenarios to the copied projection (US-065)', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const headers = { Cookie: cookie };
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  const original = await request.post(`${apiUrl}/api/v1/forecast-events`, {
+    headers: { ...headers, 'Idempotency-Key': randomUUID() },
+    data: {
+      accountId: null,
+      amount: '100.00',
+      categoryId: null,
+      costCenterId: null,
+      counterpartyName: null,
+      currencyCode: 'USD',
+      currencyMinorUnitScale: 2,
+      description: 'Receita para simulação',
+      dueAt: null,
+      dueOn: shift(profileToday(), 14),
+      kind: 'income',
+      mandatory: false,
+      subcategoryId: null,
+    },
+  });
+  expect(original.status()).toBe(201);
+
+  const stableForecast = async (): Promise<unknown> => {
+    const response = await request.get(
+      `${apiUrl}/api/v1/forecast/occurrences`,
+      { headers },
+    );
+    expect(response.ok()).toBe(true);
+    return response.json();
+  };
+  const baseBefore = await stableForecast();
+
+  await page.goto('/previsoes');
+  await page.getByRole('link', { name: 'Cenários', exact: true }).click();
+  await expect(page.getByRole('note')).toContainText('Simulação');
+  await expect(page.getByText('Você ainda não tem cenários.')).toBeVisible();
+
+  for (const name of ['Otimista', 'Conservador']) {
+    const createForm = page.getByRole('form', { name: 'Criar cenário' });
+    await createForm.getByLabel('Nome do cenário').fill(name);
+    await createForm.getByRole('button', { name: 'Criar cenário' }).click();
+    await expect(
+      page.getByRole('heading', { name: `Hipóteses de ${name}` }),
+    ).toBeVisible();
+  }
+
+  const selected = page.getByLabel('Cenário aberto');
+  const conservativeId = await selected.inputValue();
+  const conservativeUrl = `${apiUrl}/api/v1/forecast/scenarios/${conservativeId}`;
+  const conservativeBefore = (await (
+    await request.get(conservativeUrl, { headers })
+  ).json()) as unknown;
+  await selected.selectOption({
+    label: await selected
+      .locator('option')
+      .filter({ hasText: /^Otimista/u })
+      .innerText(),
+  });
+  const optimisticId = await selected.inputValue();
+  await expect(
+    page.getByRole('heading', { name: 'Hipóteses de Otimista' }),
+  ).toBeVisible();
+
+  await page
+    .getByLabel('Comparar também com')
+    .selectOption({ label: 'Conservador' });
+  const usdIncome = page
+    .getByRole('region', { name: 'Comparação de totais por moeda' })
+    .getByRole('row')
+    .filter({ hasText: 'USD' })
+    .filter({ hasText: 'Entradas' });
+  await expect(usdIncome.getByRole('cell')).toHaveText([
+    'Entradas',
+    '100,00 USD',
+    '100,00 USD',
+    '100,00 USD',
+  ]);
+
+  const edit = page.getByRole('button', {
+    name: /^Editar Receita para simulação/u,
+  });
+  await edit.focus();
+  await page.keyboard.press('Enter');
+  const editor = page.getByRole('form', {
+    name: 'Editar hipótese de Receita para simulação',
+  });
+  const amount = editor.getByLabel('Valor (USD)');
+  await expect(amount).toBeFocused();
+  await amount.fill('250,00');
+  await editor.getByRole('button', { name: 'Salvar hipótese' }).click();
+  await expect(usdIncome.getByRole('cell')).toHaveText([
+    'Entradas',
+    '100,00 USD',
+    '250,00 USD',
+    '100,00 USD',
+  ]);
+  await expect(page.getByRole('note')).toContainText('Simulação');
+  await expect(
+    page.getByRole('button', { name: 'Registrar que aconteceu' }),
+  ).toHaveCount(0);
+  expect(await stableForecast()).toEqual(baseBefore);
+  expect(
+    await (await request.get(conservativeUrl, { headers })).json(),
+  ).toEqual(conservativeBefore);
+
+  await selected.selectOption(conservativeId);
+  await expect(
+    page.getByRole('heading', { name: 'Hipóteses de Conservador' }),
+  ).toBeVisible();
+  await selected.selectOption(optimisticId);
+  await expect(
+    page.getByRole('heading', { name: 'Hipóteses de Otimista' }),
+  ).toBeVisible();
+  await expect(usdIncome.getByRole('cell')).toHaveText([
+    'Entradas',
+    '100,00 USD',
+    '250,00 USD',
+  ]);
+  await edit.click();
+  const newDate = shift(profileToday(), 21);
+  await editor.getByLabel('Data prevista').fill(newDate);
+  await editor.getByLabel('Recorrência').selectOption('monthly');
+  await editor.getByLabel('Incluir na simulação').uncheck();
+  await editor.getByRole('button', { name: 'Salvar hipótese' }).click();
+  const revisedRow = page.getByRole('row').filter({ has: edit });
+  await expect(revisedRow).toContainText(br(newDate));
+  await expect(revisedRow).toContainText('Mensal');
+  await expect(revisedRow).toContainText('Removida');
+  await expect(usdIncome.getByRole('cell')).toHaveText([
+    'Entradas',
+    '100,00 USD',
+    '0,00 USD',
+  ]);
+  const deleteTrigger = page.getByRole('button', {
+    name: 'Excluir cenário',
+    exact: true,
+  });
+  await deleteTrigger.click();
+  await expect(
+    page.getByRole('button', { name: 'Cancelar', exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(deleteTrigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page
+    .getByRole('button', { name: 'Confirmar exclusão do cenário' })
+    .click();
+  await expect(page.getByRole('status')).toContainText('Cenário excluído.');
+  await expect(page.getByLabel('Nome do cenário')).toBeFocused();
+  await expect(
+    selected.locator('option').filter({ hasText: /^Otimista/u }),
+  ).toHaveCount(0);
+
+  expect(await stableForecast()).toEqual(baseBefore);
+  expect(
+    await (await request.get(conservativeUrl, { headers })).json(),
+  ).toEqual(conservativeBefore);
+  expect(
+    (
+      await request.get(`${apiUrl}/api/v1/forecast/scenarios/${optimisticId}`, {
+        headers,
+      })
+    ).status(),
+  ).toBe(404);
+});

@@ -176,6 +176,8 @@ function toPersistedResourceType(
       return 'forecast_event';
     case 'forecast-occurrence':
       return 'forecast_occurrence';
+    case 'forecast-scenario':
+      return 'forecast_scenario';
     default:
       return resourceType;
   }
@@ -213,6 +215,8 @@ function fromPersistedResourceType(
       return 'forecast-event';
     case 'forecast_occurrence':
       return 'forecast-occurrence';
+    case 'forecast_scenario':
+      return 'forecast-scenario';
     default:
       return resourceType;
   }

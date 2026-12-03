@@ -240,6 +240,7 @@ export function ForecastOverview(): ReactNode {
             <Link href="/previsoes/recorrencias">Gerenciar recorrências</Link>
             <Link href="/previsoes/eventos">Gerenciar eventos futuros</Link>
             <Link href="/previsoes/arquivados">Ver arquivados</Link>
+            <Link href="/previsoes/cenarios">Cenários</Link>
           </div>
         </div>
         <p className="form-message warning" role="note">

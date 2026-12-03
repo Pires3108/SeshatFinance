@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import {
   EliminateOwnedTrashItemUseCase,
   TrashEliminator,
@@ -180,6 +182,7 @@ import {
   type TransferReadRepository,
   type LinkedRefundRepository,
   ChangeForecastEventLifecycleUseCase,
+  ManageForecastScenarioUseCase,
   ChangeRecurrenceRuleLifecycleUseCase,
   ConfirmForecastOccurrenceUseCase,
   DiscardForecastOccurrenceUseCase,
@@ -214,6 +217,7 @@ import { Module } from '@nestjs/common';
 import { createClient } from '@supabase/supabase-js';
 import {
   PrismaConfirmedIdentityProfileRepository,
+  PrismaForecastScenarioRepository,
   PrismaLoginAttemptRepository,
   PrismaOriginAttemptRepository,
   PrismaRecoveryRequestAttemptRepository,
@@ -285,6 +289,7 @@ import { LazyInvestmentCurrentValueRepository } from './investments/lazy-investm
 import { LazyInvestmentEventRepository } from './investments/lazy-investment-event-repository.js';
 import { LazyInvestmentRepository } from './investments/lazy-investment-repository.js';
 import { ForecastEventController } from './forecasts/forecast-event.controller.js';
+import { ForecastScenarioController } from './forecasts/forecast-scenario.controller.js';
 import { ForecastOccurrenceController } from './forecasts/forecast-occurrence.controller.js';
 import { LazyForecastEventRepository } from './forecasts/lazy-forecast-event-repository.js';
 import { ForecastOccurrenceDecisionController } from './forecasts/forecast-occurrence-decision.controller.js';
@@ -351,6 +356,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     NetWorthController,
     RecurrenceRuleController,
     ForecastOccurrenceController,
+    ForecastScenarioController,
     ForecastEventController,
     ForecastRealizationController,
     ForecastOccurrenceDecisionController,
@@ -539,6 +545,21 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
           resolutions,
           events,
           new SystemClock(),
+        ),
+    },
+    {
+      inject: [LazyPrismaClient, ListForecastOccurrencesUseCase],
+      provide: ManageForecastScenarioUseCase,
+      useFactory: (
+        prisma: LazyPrismaClient,
+        base: ListForecastOccurrencesUseCase,
+      ): ManageForecastScenarioUseCase =>
+        new ManageForecastScenarioUseCase(
+          new PrismaForecastScenarioRepository(() => prisma.get()),
+          base,
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+          (value) => createHash('sha256').update(value).digest('hex'),
         ),
     },
     LazyForecastEventRepository,

@@ -1354,6 +1354,54 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/forecast/scenarios": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["ForecastScenarioController_list"];
+        readonly put?: never;
+        readonly post: operations["ForecastScenarioController_create"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/forecast/scenarios/{scenarioId}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get: operations["ForecastScenarioController_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete: operations["ForecastScenarioController_delete"];
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/forecast/scenarios/{scenarioId}/occurrences/{occurrenceId}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch: operations["ForecastScenarioController_revise"];
+        readonly trace?: never;
+    };
     readonly "/api/v1/forecast-events": {
         readonly parameters: {
             readonly query?: never;
@@ -10937,6 +10985,719 @@ export interface operations {
             };
         };
     };
+    readonly ForecastScenarioController_list: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        readonly items: readonly {
+                            /** Format: uuid */
+                            readonly id: string;
+                            readonly name: string;
+                            readonly version: number;
+                            /** @description Fingerprint of the originally copied projection and window. */
+                            readonly baseVersion: string;
+                            /** Format: date */
+                            readonly from: string;
+                            /** Format: date */
+                            readonly to: string;
+                            /** @enum {boolean} */
+                            readonly simulation: true;
+                        }[];
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastScenarioController_create: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description UUID v4. Within 24 hours, an identical request resolves the same scenario. A deleted scenario returns 404. */
+                readonly "Idempotency-Key": string;
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    readonly name: string;
+                    /** Format: date */
+                    readonly from?: string;
+                    /** Format: date */
+                    readonly to?: string;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly id: string;
+                        readonly name: string;
+                        readonly version: number;
+                        /** @description Fingerprint of the originally copied projection and window. */
+                        readonly baseVersion: string;
+                        /** Format: date */
+                        readonly from: string;
+                        /** Format: date */
+                        readonly to: string;
+                        /** @enum {boolean} */
+                        readonly simulation: true;
+                        /** @description All editable hypotheses, including excluded hypotheses. */
+                        readonly hypotheses: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /** Format: uuid */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            readonly description: string;
+                            /**
+                             * Format: date-time
+                             * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                             */
+                            readonly dueAt: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Future event of an event occurrence; null for recurrences.
+                             */
+                            readonly eventId: string | null;
+                            /** @description Scenario-scoped opaque identifier that cannot enter the realization flow. */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * Format: uuid
+                             * @description Rule of a recurrence occurrence; null for events.
+                             */
+                            readonly ruleId: string | null;
+                            readonly ruleVersion: number | null;
+                            /**
+                             * Format: date
+                             * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                             */
+                            readonly rescheduledFrom: string | null;
+                            /**
+                             * Format: date
+                             * @description Civil date: the recurrence date or the event due date.
+                             */
+                            readonly scheduledOn: string;
+                            /** @enum {string} */
+                            readonly source: "recurrence" | "event";
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            readonly timeZone: string;
+                            readonly present: boolean;
+                            /**
+                             * @description Additional cadence anchored at the selected occurrence, always inside the snapshot window.
+                             * @enum {string}
+                             */
+                            readonly recurrence: "none" | "weekly" | "monthly" | "yearly";
+                        }[];
+                        /** @description Projected occurrences, including generated repetitions. */
+                        readonly occurrences: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /** Format: uuid */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            readonly description: string;
+                            /**
+                             * Format: date-time
+                             * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                             */
+                            readonly dueAt: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Future event of an event occurrence; null for recurrences.
+                             */
+                            readonly eventId: string | null;
+                            /** @description Scenario-scoped opaque identifier that cannot enter the realization flow. */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * Format: uuid
+                             * @description Rule of a recurrence occurrence; null for events.
+                             */
+                            readonly ruleId: string | null;
+                            readonly ruleVersion: number | null;
+                            /**
+                             * Format: date
+                             * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                             */
+                            readonly rescheduledFrom: string | null;
+                            /**
+                             * Format: date
+                             * @description Civil date: the recurrence date or the event due date.
+                             */
+                            readonly scheduledOn: string;
+                            /** @enum {string} */
+                            readonly source: "recurrence" | "event";
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            readonly timeZone: string;
+                            readonly present: boolean;
+                            /**
+                             * @description Additional cadence anchored at the selected occurrence, always inside the snapshot window.
+                             * @enum {string}
+                             */
+                            readonly recurrence: "none" | "weekly" | "monthly" | "yearly";
+                        }[];
+                        readonly baseTotals: readonly {
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** @description Decimal string. */
+                            readonly expense: string;
+                            /** @description Decimal string. */
+                            readonly income: string;
+                        }[];
+                        readonly totals: readonly {
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** @description Decimal string. */
+                            readonly expense: string;
+                            /** @description Decimal string. */
+                            readonly income: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Invalid body or idempotency key */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The previously created scenario was deleted */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Idempotency key reused with a different body or a concurrent creation */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Window invalid or exceeds the projection limits */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastScenarioController_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly scenarioId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly id: string;
+                        readonly name: string;
+                        readonly version: number;
+                        /** @description Fingerprint of the originally copied projection and window. */
+                        readonly baseVersion: string;
+                        /** Format: date */
+                        readonly from: string;
+                        /** Format: date */
+                        readonly to: string;
+                        /** @enum {boolean} */
+                        readonly simulation: true;
+                        /** @description All editable hypotheses, including excluded hypotheses. */
+                        readonly hypotheses: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /** Format: uuid */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            readonly description: string;
+                            /**
+                             * Format: date-time
+                             * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                             */
+                            readonly dueAt: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Future event of an event occurrence; null for recurrences.
+                             */
+                            readonly eventId: string | null;
+                            /** @description Scenario-scoped opaque identifier that cannot enter the realization flow. */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * Format: uuid
+                             * @description Rule of a recurrence occurrence; null for events.
+                             */
+                            readonly ruleId: string | null;
+                            readonly ruleVersion: number | null;
+                            /**
+                             * Format: date
+                             * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                             */
+                            readonly rescheduledFrom: string | null;
+                            /**
+                             * Format: date
+                             * @description Civil date: the recurrence date or the event due date.
+                             */
+                            readonly scheduledOn: string;
+                            /** @enum {string} */
+                            readonly source: "recurrence" | "event";
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            readonly timeZone: string;
+                            readonly present: boolean;
+                            /**
+                             * @description Additional cadence anchored at the selected occurrence, always inside the snapshot window.
+                             * @enum {string}
+                             */
+                            readonly recurrence: "none" | "weekly" | "monthly" | "yearly";
+                        }[];
+                        /** @description Projected occurrences, including generated repetitions. */
+                        readonly occurrences: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /** Format: uuid */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            readonly description: string;
+                            /**
+                             * Format: date-time
+                             * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                             */
+                            readonly dueAt: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Future event of an event occurrence; null for recurrences.
+                             */
+                            readonly eventId: string | null;
+                            /** @description Scenario-scoped opaque identifier that cannot enter the realization flow. */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * Format: uuid
+                             * @description Rule of a recurrence occurrence; null for events.
+                             */
+                            readonly ruleId: string | null;
+                            readonly ruleVersion: number | null;
+                            /**
+                             * Format: date
+                             * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                             */
+                            readonly rescheduledFrom: string | null;
+                            /**
+                             * Format: date
+                             * @description Civil date: the recurrence date or the event due date.
+                             */
+                            readonly scheduledOn: string;
+                            /** @enum {string} */
+                            readonly source: "recurrence" | "event";
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            readonly timeZone: string;
+                            readonly present: boolean;
+                            /**
+                             * @description Additional cadence anchored at the selected occurrence, always inside the snapshot window.
+                             * @enum {string}
+                             */
+                            readonly recurrence: "none" | "weekly" | "monthly" | "yearly";
+                        }[];
+                        readonly baseTotals: readonly {
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** @description Decimal string. */
+                            readonly expense: string;
+                            /** @description Decimal string. */
+                            readonly income: string;
+                        }[];
+                        readonly totals: readonly {
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** @description Decimal string. */
+                            readonly expense: string;
+                            /** @description Decimal string. */
+                            readonly income: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Invalid scenario identifier */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scenario unavailable to the authenticated holder */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastScenarioController_delete: {
+        readonly parameters: {
+            readonly query: {
+                readonly version: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly scenarioId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Simulation deleted */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid scenario identifier or version */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scenario unavailable to the authenticated holder */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The scenario revision changed */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ForecastScenarioController_revise: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly occurrenceId: string;
+                readonly scenarioId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    readonly version: number;
+                    readonly amount?: string;
+                    /** Format: date */
+                    readonly scheduledOn?: string;
+                    readonly present?: boolean;
+                    /**
+                     * @description Additional cadence anchored at the selected occurrence, always inside the snapshot window.
+                     * @enum {string}
+                     */
+                    readonly recurrence?: "none" | "weekly" | "monthly" | "yearly";
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly id: string;
+                        readonly name: string;
+                        readonly version: number;
+                        /** @description Fingerprint of the originally copied projection and window. */
+                        readonly baseVersion: string;
+                        /** Format: date */
+                        readonly from: string;
+                        /** Format: date */
+                        readonly to: string;
+                        /** @enum {boolean} */
+                        readonly simulation: true;
+                        /** @description All editable hypotheses, including excluded hypotheses. */
+                        readonly hypotheses: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /** Format: uuid */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            readonly description: string;
+                            /**
+                             * Format: date-time
+                             * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                             */
+                            readonly dueAt: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Future event of an event occurrence; null for recurrences.
+                             */
+                            readonly eventId: string | null;
+                            /** @description Scenario-scoped opaque identifier that cannot enter the realization flow. */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * Format: uuid
+                             * @description Rule of a recurrence occurrence; null for events.
+                             */
+                            readonly ruleId: string | null;
+                            readonly ruleVersion: number | null;
+                            /**
+                             * Format: date
+                             * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                             */
+                            readonly rescheduledFrom: string | null;
+                            /**
+                             * Format: date
+                             * @description Civil date: the recurrence date or the event due date.
+                             */
+                            readonly scheduledOn: string;
+                            /** @enum {string} */
+                            readonly source: "recurrence" | "event";
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            readonly timeZone: string;
+                            readonly present: boolean;
+                            /**
+                             * @description Additional cadence anchored at the selected occurrence, always inside the snapshot window.
+                             * @enum {string}
+                             */
+                            readonly recurrence: "none" | "weekly" | "monthly" | "yearly";
+                        }[];
+                        /** @description Projected occurrences, including generated repetitions. */
+                        readonly occurrences: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string | null;
+                            /** @description Positive decimal string in the currency (never a number). */
+                            readonly amount: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            /** Format: uuid */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            readonly description: string;
+                            /**
+                             * Format: date-time
+                             * @description Exact due instant of an event that has one; null for recurrences and date-only events.
+                             */
+                            readonly dueAt: string | null;
+                            /**
+                             * Format: uuid
+                             * @description Future event of an event occurrence; null for recurrences.
+                             */
+                            readonly eventId: string | null;
+                            /** @description Scenario-scoped opaque identifier that cannot enter the realization flow. */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            readonly mandatory: boolean;
+                            /**
+                             * Format: uuid
+                             * @description Rule of a recurrence occurrence; null for events.
+                             */
+                            readonly ruleId: string | null;
+                            readonly ruleVersion: number | null;
+                            /**
+                             * Format: date
+                             * @description Original civil date of a recurrence occurrence the holder rescheduled (scheduledOn is the new date); null otherwise.
+                             */
+                            readonly rescheduledFrom: string | null;
+                            /**
+                             * Format: date
+                             * @description Civil date: the recurrence date or the event due date.
+                             */
+                            readonly scheduledOn: string;
+                            /** @enum {string} */
+                            readonly source: "recurrence" | "event";
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            readonly timeZone: string;
+                            readonly present: boolean;
+                            /**
+                             * @description Additional cadence anchored at the selected occurrence, always inside the snapshot window.
+                             * @enum {string}
+                             */
+                            readonly recurrence: "none" | "weekly" | "monthly" | "yearly";
+                        }[];
+                        readonly baseTotals: readonly {
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** @description Decimal string. */
+                            readonly expense: string;
+                            /** @description Decimal string. */
+                            readonly income: string;
+                        }[];
+                        readonly totals: readonly {
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** @description Decimal string. */
+                            readonly expense: string;
+                            /** @description Decimal string. */
+                            readonly income: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Invalid identifiers or body */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Scenario or hypothesis unavailable to the authenticated holder */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The scenario revision changed */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid amount, date outside the scenario window or too many occurrences */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     readonly ForecastEventController_list: {
         readonly parameters: {
             readonly query?: {
@@ -14749,7 +15510,7 @@ export interface operations {
         readonly parameters: {
             readonly query?: {
                 readonly resourceId?: unknown;
-                readonly resourceType?: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event" | "forecast-occurrence";
+                readonly resourceType?: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event" | "forecast-occurrence" | "forecast-scenario";
                 readonly limit?: number;
                 readonly afterSequence?: string;
             };
@@ -14774,7 +15535,7 @@ export interface operations {
                         readonly actorId: string;
                         readonly action: string;
                         /** @enum {string} */
-                        readonly resourceType: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event" | "forecast-occurrence";
+                        readonly resourceType: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event" | "forecast-occurrence" | "forecast-scenario";
                         /** Format: uuid */
                         readonly resourceId: string;
                         /** @enum {string} */

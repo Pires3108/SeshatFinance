@@ -408,6 +408,7 @@ enum FinancialAuditResourceType {
   recurrence_rule          @map("recurrence-rule")
   forecast_event           @map("forecast-event")
   forecast_occurrence      @map("forecast-occurrence")
+  forecast_scenario        @map("forecast-scenario")
 
   @@map("financial_audit_resource_type")
 }
@@ -1118,4 +1119,34 @@ model ForecastOccurrenceResolution {
   @@index([ownerId, scheduledOn])
   @@index([ownerId, forecastEventId], map: "forecast_occurrence_resolutions_owner_id_event_idx")
   @@map("forecast_occurrence_resolutions")
+}
+
+model ForecastScenario {
+  id          String   @id @db.Uuid
+  ownerId     String   @map("owner_id") @db.Uuid
+  name        String   @db.VarChar(120)
+  version     Int      @default(1)
+  baseVersion String   @map("base_version") @db.Char(64)
+  from        String   @map("from_date") @db.VarChar(10)
+  to          String   @map("to_date") @db.VarChar(10)
+  hypotheses  Json
+  baseTotals  Json     @map("base_totals")
+  createdAt   DateTime @map("created_at") @db.Timestamptz(6)
+  revisions   ForecastScenarioRevision[]
+
+  @@unique([id, ownerId])
+  @@index([ownerId, createdAt])
+  @@map("forecast_scenarios")
+}
+
+model ForecastScenarioRevision {
+  scenarioId String           @map("scenario_id") @db.Uuid
+  ownerId    String           @map("owner_id") @db.Uuid
+  version    Int
+  hypotheses Json
+  createdAt  DateTime         @map("created_at") @db.Timestamptz(6)
+  scenario   ForecastScenario @relation(fields: [scenarioId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "forecast_scenario_revisions_scenario_fkey")
+
+  @@id([scenarioId, version])
+  @@map("forecast_scenario_revisions")
 }

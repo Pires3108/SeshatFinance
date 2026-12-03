@@ -169,7 +169,9 @@ function hasSource(item: Record<string, unknown>): boolean {
   return false;
 }
 
-function isOccurrence(value: unknown): value is ForecastOccurrence {
+export function isForecastOccurrence(
+  value: unknown,
+): value is ForecastOccurrence {
   if (typeof value !== 'object' || value === null) return false;
   const item = value as Record<string, unknown>;
   return (
@@ -188,7 +190,7 @@ function isOccurrence(value: unknown): value is ForecastOccurrence {
   );
 }
 
-function isTotal(value: unknown): value is ForecastTotal {
+export function isForecastTotal(value: unknown): value is ForecastTotal {
   if (typeof value !== 'object' || value === null) return false;
   const item = value as Record<string, unknown>;
   return (
@@ -211,9 +213,9 @@ export function isForecastView(value: unknown): value is ForecastView {
     typeof view.horizonEnd === 'string' &&
     DATE.test(view.horizonEnd) &&
     Array.isArray(view.occurrences) &&
-    view.occurrences.every(isOccurrence) &&
+    view.occurrences.every(isForecastOccurrence) &&
     Array.isArray(view.totals) &&
-    view.totals.every(isTotal)
+    view.totals.every(isForecastTotal)
   );
 }
 
