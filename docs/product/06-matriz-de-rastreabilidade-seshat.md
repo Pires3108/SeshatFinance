@@ -67,3 +67,8 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 - As histórias US-001 a US-101 compõem o plano-base do MVP.
 - As histórias US-102 a US-125 pertencem às fases pós-MVP de grupos familiares e atualização automática de investimentos.
 - A alocação em sprint é baseline e deve ser recalibrada com a velocidade real sem remover controles de qualidade.
+
+### Escopo detalhado da S11
+
+- **US-066 / SESHAT-82:** a entrega patrimonial cobre as cinco métricas do RF-064 e a parte correspondente de CA-018. Os indicadores adicionais do RF-065 ficam para outro incremento.
+- **US-069 / SESHAT-85:** RF-071 e CA-018 incluem ordenação por valor dentro de cada grupo de moeda, conforme RII-007, e filtros temporais segundo RII-012.
