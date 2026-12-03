@@ -2,7 +2,8 @@
 /**
  * Targeted mutation check for the Sprint 7 calculations (US-048, ADR-042)
  * the Sprint 8 goals, reserves and budgets (US-053, ADR-043) and the
- * Sprint 9 investment position and net worth (US-058, ADR-044).
+ * Sprint 9 investment position and net worth (US-058, ADR-044) and the
+ * Sprint 10 recurrences, projection and due status (US-064, ADR-045).
  *
  * Each mutant is a deliberate, named defect in a financial algorithm. The
  * check applies one mutant at a time to the Domain sources, runs the specs
@@ -288,6 +289,179 @@ export const mutants = [
     invariant: 'INV-027: the invested total is counted twice in net worth',
     replace: '    total: accountsTotal.add(investedTotal).add(investedTotal),',
     specs: ['src/investments'],
+  },
+  // Sprint 10 (US-064): recurrences, projection, due status and archive.
+  {
+    file: 'src/forecasts/recurrence-schedule.ts',
+    find: '    result.push({ date, index, ruleVersion: version.number });\n  }\n  return result;',
+    id: 'recurrence-anchor-from-previous',
+    invariant:
+      'ADR-045: each monthly date follows the previous one (31/03 → 28/03)',
+    replace:
+      "    result.push({ date, index, ruleVersion: version.number });\n    if (step.unit === 'month') {\n      anchor = CivilDate.of(anchor.year, anchor.month, Math.min(anchor.day, date.day));\n    }\n  }\n  return result;",
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/recurrence-schedule.ts',
+    find: '        : CivilDate.ofClampedDay(year, month, anchor.day),',
+    id: 'recurrence-month-overflow',
+    invariant: 'RF-036: 31/02 overflows to 03/03 like the JavaScript Date',
+    replace: '        : CivilDate.of(year, month, 1).addDays(anchor.day - 1),',
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/recurrence-schedule.ts',
+    find: "      version.missingDayPolicy === 'skip'",
+    id: 'recurrence-omit-policy-ignored',
+    invariant: 'RF-036: the skip policy falls back to the last valid day',
+    replace: '      false',
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/recurrence-schedule.ts',
+    find: '    result.push({ date, index, ruleVersion: version.number });\n  }\n  return result;',
+    id: 'recurrence-leap-day-not-restored',
+    invariant: 'ADR-045: a yearly 29/02 stays on 28/02 after a common year',
+    replace:
+      "    result.push({ date, index, ruleVersion: version.number });\n    if (step.unit === 'month' && step.size === 12) {\n      anchor = CivilDate.of(anchor.year, anchor.month, Math.min(anchor.day, date.day));\n    }\n  }\n  return result;",
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/recurrence-schedule.ts',
+    find: 'if (endOn !== null && date.compare(endOn) > 0) break;',
+    id: 'recurrence-end-date-exclusive',
+    invariant: 'ADR-045: the end date does not count even on an occurrence',
+    replace: 'if (endOn !== null && date.compare(endOn) >= 0) break;',
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/recurrence-schedule.ts',
+    find: 'if (count !== null && index >= count) break;',
+    id: 'recurrence-count-off-by-one',
+    invariant: 'US-059: a count N yields N + 1 occurrences',
+    replace: 'if (count !== null && index > count) break;',
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/recurrence-schedule.ts',
+    find: '    result.push(...series(startOn, version, segmentFrom, segmentTo));',
+    id: 'recurrence-count-skips-paused',
+    invariant: 'RF-036: paused dates do not count and the series is extended',
+    replace:
+      "    const pausedDates = versions\n      .slice(0, position)\n      .reduce(\n        (total, other, at) =>\n          other.status === 'paused'\n            ? total +\n              series(\n                startOn,\n                { ...other, occurrenceCount: null },\n                CivilDate.parse(other.effectiveFrom),\n                CivilDate.parse(versions[at + 1].effectiveFrom),\n              ).length\n            : total,\n        0,\n      );\n    const extended =\n      version.occurrenceCount === null\n        ? version\n        : { ...version, occurrenceCount: version.occurrenceCount + pausedDates };\n    result.push(...series(startOn, extended, segmentFrom, segmentTo));",
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/recurrence-schedule.ts',
+    find: '        : earlier(to, CivilDate.parse(next.effectiveFrom));',
+    id: 'recurrence-version-overlap',
+    invariant: 'RF-036: version v still owns the date D of version v + 1',
+    replace:
+      '        : earlier(to, CivilDate.parse(next.effectiveFrom).addDays(1));',
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/forecast-horizon.ts',
+    find: '    toExclusive: today.addMonthsClamped(FORECAST_HORIZON_MONTHS, today.day),',
+    id: 'projection-horizon-end-inclusive',
+    invariant: 'INV-023: the horizon includes today + 12 months',
+    replace:
+      '    toExclusive: today\n      .addMonthsClamped(FORECAST_HORIZON_MONTHS, today.day)\n      .addDays(1),',
+    specs: ['src/forecasts'],
+  },
+  {
+    // "Today" itself is read by the application (ForecastCalendar); the
+    // domain owns the zoned day boundary of an occurrence, so the defect is
+    // that boundary taken in UTC instead of the rule zone.
+    file: 'src/forecasts/projection.ts',
+    find: '    startOfCivilDay(occurrence.scheduledOn.addDays(1), occurrence.timeZone)',
+    id: 'projection-today-in-utc',
+    invariant:
+      'INV-023 / RNF-005: the civil day of an occurrence ends in UTC, not in its zone',
+    replace: "    startOfCivilDay(occurrence.scheduledOn.addDays(1), 'UTC')",
+    specs: ['src/forecasts'],
+  },
+  {
+    // No weekly grouping exists in the final code; the Sunday week of
+    // ADR-045 only drives weekly rules, which repeat the start weekday.
+    file: 'src/forecasts/recurrence-schedule.ts',
+    find: '    const date = anchor.addDays(offset);',
+    id: 'projection-week-starts-monday',
+    invariant: 'ADR-045: weekly dates aligned to Monday, not to the start day',
+    replace:
+      '    const date = anchor.addDays(\n      offset - (step.size % 7 === 0 ? anchor.isoWeekday - 1 : 0),\n    );',
+    specs: ['src/forecasts'],
+  },
+  {
+    // No domain summary adds the balance to the projection; the closest
+    // defect is a resolved (confirmed) occurrence still projected, counted
+    // again on top of its realized transaction.
+    file: 'src/forecasts/projection.ts',
+    find: '      if (!resolutions.has(resolutionKeyOf(item))) collected.push(item);',
+    id: 'projection-occurrence-in-current-balance',
+    invariant:
+      'INV-020 / INV-021: a confirmed occurrence is projected on top of its entry',
+    replace: '      collected.push(item);',
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/forecast-event.ts',
+    find: '  return due.at ?? startOfCivilDay(due.on.addDays(1), timeZone);',
+    id: 'due-date-at-start-of-same-day',
+    invariant: 'RF-061: a civil due date falls due at the start of that day',
+    replace: '  return due.at ?? startOfCivilDay(due.on, timeZone);',
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/overdue.ts',
+    find: "  return now >= due + OPTIONAL_EXPIRY_MS ? 'expired' : 'overdue';",
+    id: 'due-grace-strict-boundary',
+    invariant: 'RF-061 / RNF-057: the 48 h limit uses > instead of >=',
+    replace: "  return now > due + OPTIONAL_EXPIRY_MS ? 'expired' : 'overdue';",
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/forecast-event.ts',
+    find: '    dueInstant: dueInstant(event),',
+    id: 'due-grace-in-civil-days',
+    invariant: 'RF-061: the 48 h grace is two civil days, not elapsed time',
+    replace:
+      '    dueInstant:\n      event.due !== null && event.due.at === null\n        ? new Date(\n            startOfCivilDay(event.due.on.addDays(3), event.timeZone).getTime() -\n              172_800_000,\n          )\n        : dueInstant(event),',
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/overdue.ts',
+    find: "  if (input.mandatory) return 'overdue';",
+    id: 'obligation-archived-like-optional',
+    invariant: 'INV-024: an overdue obligation expires like an optional one',
+    replace: '',
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/overdue.ts',
+    find: "  if (input.dueInstant === null) return 'undated';",
+    id: 'undated-event-expires',
+    invariant: 'RN-028: an undated event is treated as past due',
+    replace:
+      "  if (input.dueInstant === null) return input.mandatory ? 'overdue' : 'expired';",
+    specs: ['src/forecasts'],
+  },
+  {
+    file: 'src/forecasts/overdue.ts',
+    find: '      input.dueInstant.getTime() + OPTIONAL_ARCHIVE_PERSIST_MS',
+    id: 'archive-persisted-at-grace',
+    invariant: 'RN-028 / RNF-057: the worker persists the archive at 48 h',
+    replace: '      input.dueInstant.getTime() + OPTIONAL_EXPIRY_MS',
+    specs: ['src/forecasts'],
+  },
+  {
+    // Extra: the worker-side twin of obligation-archived-like-optional.
+    file: 'src/forecasts/overdue.ts',
+    find: '    !input.mandatory &&\n',
+    id: 'obligation-archive-persisted',
+    invariant: 'INV-024: the worker persists the archive of an obligation',
+    replace: '',
+    specs: ['src/forecasts'],
   },
 ];
 
