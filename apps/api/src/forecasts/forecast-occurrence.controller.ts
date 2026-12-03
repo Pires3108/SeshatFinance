@@ -129,7 +129,7 @@ export const occurrenceProperties: Record<string, SchemaObject> = {
   subcategoryId: nullableUuid,
   timeZone: { type: 'string' },
 };
-const totalProperties: Record<string, SchemaObject> = {
+export const totalProperties: Record<string, SchemaObject> = {
   currencyCode: { pattern: '^[A-Z]{3}$', type: 'string' },
   currencyMinorUnitScale: { maximum: 18, minimum: 0, type: 'integer' },
   expense: { description: 'Decimal string.', type: 'string' },
@@ -312,7 +312,7 @@ export class ForecastOccurrenceController {
         }),
       );
     } catch (error) {
-      throw mapError(error);
+      throw mapForecastProjectionError(error);
     }
   }
 
@@ -391,7 +391,7 @@ export class ForecastOccurrenceController {
         }),
       );
     } catch (error) {
-      throw mapError(error);
+      throw mapForecastProjectionError(error);
     }
   }
 
@@ -460,7 +460,7 @@ function rescheduledFrom(item: ProjectedOccurrence): string | null {
   return original.equals(item.scheduledOn) ? null : original.toString();
 }
 
-function mapError(error: unknown): Error {
+export function mapForecastProjectionError(error: unknown): Error {
   if (error instanceof InvalidForecastCursorError) {
     return new BadRequestException('Invalid cursor.');
   }

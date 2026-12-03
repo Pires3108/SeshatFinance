@@ -756,3 +756,4 @@ export {
   type ForecastUndoWrite,
   type ResolvedOccurrenceReader,
 } from './forecasts/realize-forecast-occurrence.js';
+export * from './forecasts/manage-forecast-scenario.js';
