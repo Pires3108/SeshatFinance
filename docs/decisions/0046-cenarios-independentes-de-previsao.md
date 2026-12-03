@@ -12,7 +12,7 @@ O RF-062, a RN-029 e o INV-022 exigem que a pessoa possa partir de uma projeçã
 
 O módulo Forecasts copia as ocorrências da projeção-base para um snapshot próprio do titular. Cada cenário registra a janela civil, a versão da base copiada e uma versão própria para impedir que edições concorrentes se sobreponham. Mudanças futuras na fonte ficam fora do snapshot já criado.
 
-A API autoriza a leitura e a alteração pelo titular. A gravação verifica a versão esperada e persiste a revisão do cenário na mesma transação. A auditoria registra autoria e operação sem replicar os valores simulados. Alterações de valor, data, recorrência ou presença recalculam somente as ocorrências do cenário. O cálculo usa os mesmos tipos de data e dinheiro do domínio, preservando moeda e escala, e limita as ocorrências à janela copiada.
+A API autoriza a leitura e a alteração pelo titular. A gravação verifica a versão esperada e persiste a revisão do cenário na mesma transação. A auditoria registra autoria e operação sem replicar os valores simulados. Alterações de valor, data, recorrência ou presença recalculam somente as ocorrências do cenário. Uma recorrência simulada acrescenta repetições a partir da ocorrência selecionada e preserva as demais ocorrências copiadas. O cálculo usa os mesmos tipos de data e dinheiro do domínio, preservando moeda e escala, e limita as ocorrências à janela copiada.
 
 A interface identifica a simulação de forma permanente e oferece a confirmação declarada apenas no fluxo original de previsões. A exclusão do cenário remove suas hipóteses e revisões e preserva as fontes e registros efetivados.
 
