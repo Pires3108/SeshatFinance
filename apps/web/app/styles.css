@@ -670,3 +670,28 @@ button:focus-visible {
   gap: 0.5rem;
   align-items: center;
 }
+
+.scenario-page {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+
+.scenario-fields {
+  display: grid;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid #b8ceca;
+}
+
+.forecast-page .account-form .scenario-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.forecast-page .account-form .scenario-checkbox input {
+  width: 1.25rem;
+  height: 1.25rem;
+  min-height: 0;
+}
