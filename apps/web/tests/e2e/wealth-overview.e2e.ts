@@ -240,7 +240,14 @@ test('shows current wealth with reserve, card debt and missing FX coverage (US-0
   await expect(netWorth).toContainText('480,00 BRL');
   await expect(netWorth).toContainText('Completa');
   await expect(netWorth).toContainText('80,00 USD');
-  await netWorth.getByText('Cotações usadas em patrimônio líquido').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const quoteDetails = netWorth.getByText(
+    'Cotações usadas em patrimônio líquido',
+  );
+  await expect
+    .poll(async () => (await quoteDetails.boundingBox())?.height ?? 0)
+    .toBeGreaterThanOrEqual(24);
+  await quoteDetails.click();
   await expect(
     netWorth.getByText('USD → BRL: 5', { exact: false }),
   ).toBeVisible();
