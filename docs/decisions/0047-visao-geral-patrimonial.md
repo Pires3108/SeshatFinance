@@ -10,7 +10,7 @@ RF-064 e RN-003 a RN-005 exigem cinco métricas distintas e reconciliáveis. Con
 
 ## Decisão
 
-A API calcula a visão geral na leitura para o titular autenticado. O saldo disponível usa o saldo contábil menos a reserva declarada, conforme ADR-043. O dinheiro guardado corresponde à reserva declarada, que permanece dentro do saldo contábil. Metas, fatias vinculadas e contribuições servem ao progresso das metas e não acrescentam ativos à visão geral.
+A API calcula a visão geral na leitura para o titular autenticado. Os leitores públicos participam de uma transação PostgreSQL de somente leitura, com isolamento de leitura repetível. A visão observa os dois lados de transferências, aportes e quitações na mesma versão dos dados. O saldo disponível usa o saldo contábil menos a reserva declarada, conforme ADR-043. O dinheiro guardado corresponde à reserva declarada, que permanece dentro do saldo contábil. Metas, fatias vinculadas e contribuições servem ao progresso das metas e não acrescentam ativos à visão geral.
 
 O saldo investido usa a posição efetiva conforme ADR-044. O patrimônio líquido soma saldo contábil e saldo investido e deduz as obrigações efetivas. A leitura de cartões usa as faturas ainda devidas. Parcelas de ciclos futuros permanecem projetadas, conforme ADR-042. A leitura de empréstimos usa o saldo contratual pendente do módulo, incluindo os encargos que ele calcula. Obrigações entram em dívidas e direitos a receber entram no patrimônio segundo a direção e o sinal do saldo.
 
