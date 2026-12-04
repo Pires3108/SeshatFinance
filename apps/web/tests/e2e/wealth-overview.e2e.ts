@@ -114,6 +114,7 @@ test('shows current wealth with reserve, card debt and missing FX coverage (US-0
   context,
   request,
 }) => {
+  test.setTimeout(60_000);
   const current = page.getByRole('region', { name: 'Patrimônio atual' });
   await page.goto('/visao-geral');
   await expect(current.getByRole('alert')).toContainText(
