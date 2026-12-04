@@ -185,9 +185,9 @@ describe('card installment plans in PostgreSQL (US-044, INV-005, INV-017, INV-01
   }
 
   it('counts only installments in effect through the current cycle for wealth (US-066)', async () => {
-    const currentPurchase = await purchase('90.00', '2026-11-10T12:00:00.000Z');
+    const currentPurchase = await purchase('60.00', '2026-11-10T12:00:00.000Z');
     const futurePurchase = await purchase('60.00', '2026-11-20T12:00:00.000Z');
-    await install(currentPurchase, 3);
+    await install(currentPurchase, 2);
     await install(futurePurchase, 2);
     await purchase('50.00', '2026-11-21T12:00:00.000Z');
 
