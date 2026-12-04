@@ -7,6 +7,7 @@ import {
 } from '@seshat/application';
 import { Currency, InvestmentCurrentValue, Money } from '@seshat/domain';
 
+import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import { insertFinancialAuditEvent } from '../audit/index.js';
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import {
@@ -45,8 +46,9 @@ export class PrismaInvestmentCurrentValueRepository implements InvestmentCurrent
 
   public async listForOwner(
     ownerId: string,
+    readClient: PrismaReadClient = this.client,
   ): Promise<readonly InvestmentCurrentValue[]> {
-    const rows = await this.client.investmentCurrentValue.findMany({
+    const rows = await readClient.investmentCurrentValue.findMany({
       orderBy: { investmentId: 'asc' },
       where: { ownerId },
     });

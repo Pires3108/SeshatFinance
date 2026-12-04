@@ -184,6 +184,25 @@ describe('card installment plans in PostgreSQL (US-044, INV-005, INV-017, INV-01
     )?.purchasesTotal.toDecimal();
   }
 
+  it('counts only installments in effect through the current cycle for wealth (US-066)', async () => {
+    const currentPurchase = await purchase('90.00', '2026-11-10T12:00:00.000Z');
+    const futurePurchase = await purchase('60.00', '2026-11-20T12:00:00.000Z');
+    await install(currentPurchase, 3);
+    await install(futurePurchase, 2);
+    await purchase('50.00', '2026-11-21T12:00:00.000Z');
+
+    const outstanding = await invoices().listOutstanding(
+      cardId,
+      ownerId,
+      '2026-11-28',
+      now,
+    );
+    expect(outstanding.map((amount) => amount.toDecimal())).toEqual(['30.00']);
+    await expect(
+      invoices().listOutstanding(cardId, randomUUID(), '2026-11-28', now),
+    ).resolves.toEqual([]);
+  });
+
   it('moves the obligation to one installment per cycle and keeps the plan reproducible', async () => {
     await purchase('50.00', '2027-01-05T12:00:00.000Z');
     const purchaseId = await purchase('100.00', '2027-01-10T12:00:00.000Z');

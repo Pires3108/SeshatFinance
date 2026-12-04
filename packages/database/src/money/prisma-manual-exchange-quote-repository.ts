@@ -5,6 +5,7 @@ import {
   type FinancialAuditEvent,
 } from '@seshat/domain';
 
+import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import { insertFinancialAuditEvent } from '../audit/index.js';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
 
@@ -78,8 +79,9 @@ export class PrismaManualExchangeQuoteRepository implements ManualExchangeQuoteR
 
   public async listLatestForOwner(
     ownerId: string,
+    readClient: PrismaReadClient = this.client,
   ): Promise<readonly ManualExchangeQuote[]> {
-    const rows = await this.client.manualExchangeQuoteVersion.findMany({
+    const rows = await readClient.manualExchangeQuoteVersion.findMany({
       orderBy: [{ quoteId: 'asc' }, { version: 'desc' }],
       where: { ownerId },
     });

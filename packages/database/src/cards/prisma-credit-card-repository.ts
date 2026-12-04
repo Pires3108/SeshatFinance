@@ -6,6 +6,7 @@ import {
   type FinancialAuditEvent,
 } from '@seshat/domain';
 
+import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import { insertFinancialAuditEvent } from '../audit/index.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 
@@ -80,10 +81,14 @@ export class PrismaCreditCardRepository implements CreditCardRepository {
     });
   }
 
-  public async listForOwner(ownerId: string): Promise<readonly CreditCard[]> {
-    const rows = await this.client.creditCard.findMany({
+  public async listForOwner(
+    ownerId: string,
+    options?: Readonly<{ all?: boolean }>,
+    readClient: PrismaReadClient = this.client,
+  ): Promise<readonly CreditCard[]> {
+    const rows = await readClient.creditCard.findMany({
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: 100,
+      ...(options?.all === true ? {} : { take: 100 }),
       where: { ownerId },
     });
     return rows.map(restoreCard);

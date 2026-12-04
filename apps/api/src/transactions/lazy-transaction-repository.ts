@@ -74,6 +74,7 @@ export class LazyTransactionRepository
     return this.getRepository().sumBalanceEffectsForAccountOwner(
       accountId,
       ownerId,
+      this.prisma.readSnapshot,
     );
   }
 

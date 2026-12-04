@@ -1,5 +1,6 @@
 import type {
   CardInvoiceRepository,
+  CardObligationReader,
   CardInvoiceView,
 } from '@seshat/application';
 import {
@@ -12,7 +13,7 @@ import {
 
 import { insertFinancialAuditEvent } from '../audit/index.js';
 import { cycleChargeSums, type CycleChargeSum } from './card-cycle-charges.js';
-import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
+import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
 import { PrismaTransactionRunner } from '../prisma/prisma-transaction-runner.js';
 import {
   civilDateToDate,
@@ -51,7 +52,9 @@ export async function lockOrFormInvoice(
   return row.status === 'closed' ? 'closed' : 'open';
 }
 
-export class PrismaCardInvoiceRepository implements CardInvoiceRepository {
+export class PrismaCardInvoiceRepository
+  implements CardInvoiceRepository, CardObligationReader
+{
   private readonly transactions: PrismaTransactionRunner;
 
   public constructor(
@@ -73,6 +76,45 @@ export class PrismaCardInvoiceRepository implements CardInvoiceRepository {
     const sums = await purchaseSums(this.client, cardId, ownerId);
     const settled = await settlementSums(this.client, cardId, ownerId);
     return rows.map((row) => view(row, sums, settled));
+  }
+
+  public async listOutstanding(
+    cardId: string,
+    ownerId: string,
+    currentCycleClosesOn: string,
+    asOf: Date,
+    snapshot?: Prisma.TransactionClient,
+  ): Promise<readonly Money[]> {
+    const read = async (
+      client: Prisma.TransactionClient,
+    ): Promise<readonly Money[]> => {
+      const charges = await cycleChargeSums(
+        client,
+        cardId,
+        ownerId,
+        undefined,
+        civilDateToDate(currentCycleClosesOn),
+        asOf,
+      );
+      const settlements = await settlementSums(
+        client,
+        cardId,
+        ownerId,
+        undefined,
+        asOf,
+      );
+      return [...charges].flatMap(([cycle, { total }]) => {
+        const remaining = total.toMinorUnits() - (settlements.get(cycle) ?? 0n);
+        return remaining > 0n
+          ? [Money.fromMinorUnits(remaining, total.currency)]
+          : [];
+      });
+    };
+    return snapshot === undefined
+      ? this.client.$transaction(read, {
+          isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+        })
+      : read(snapshot);
   }
 
   public async findForCard(
@@ -162,6 +204,7 @@ async function settlementSums(
   cardId: string,
   ownerId: string,
   closesOn?: string,
+  asOf?: Date,
 ): Promise<ReadonlyMap<string, bigint>> {
   const groups = await client.invoiceSettlement.groupBy({
     _sum: { amountMinorUnits: true },
@@ -169,6 +212,7 @@ async function settlementSums(
     where: {
       cardId,
       ownerId,
+      ...(asOf === undefined ? {} : { paidAt: { lte: asOf } }),
       ...(closesOn === undefined
         ? {}
         : { invoiceClosesOn: civilDateToDate(closesOn) }),

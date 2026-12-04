@@ -1,9 +1,26 @@
-import { createPrismaClient } from '@seshat/database';
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+import { createPrismaClient, type PrismaReadClient } from '@seshat/database';
 import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
 
 @Injectable()
 export class LazyPrismaClient implements OnApplicationShutdown {
   private client: ReturnType<typeof createPrismaClient> | undefined;
+  private readonly snapshot = new AsyncLocalStorage<PrismaReadClient>();
+
+  public get readSnapshot(): PrismaReadClient | undefined {
+    return this.snapshot.getStore();
+  }
+
+  public withReadSnapshot<T>(work: () => Promise<T>): Promise<T> {
+    return this.get().$transaction(
+      async (client) => {
+        await client.$executeRaw`SET TRANSACTION READ ONLY`;
+        return this.snapshot.run(client, work);
+      },
+      { isolationLevel: 'RepeatableRead', timeout: 15_000 },
+    );
+  }
 
   public get(): ReturnType<typeof createPrismaClient> {
     if (this.client !== undefined) return this.client;

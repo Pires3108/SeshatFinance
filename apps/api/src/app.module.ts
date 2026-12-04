@@ -131,6 +131,9 @@ import {
   ReadInvestmentPositionUseCase,
   ReportInvestmentCurrentValueUseCase,
   GetNetWorthUseCase,
+  GetWealthOverviewUseCase,
+  ListInvestmentPositionsUseCase,
+  ListCardObligationsUseCase,
   type InvestmentCurrentValueRepository,
   CreateInvestmentUseCase,
   GetInvestmentUseCase,
@@ -285,6 +288,7 @@ import { InvestmentController } from './investments/investment.controller.js';
 import { InvestmentEventController } from './investments/investment-event.controller.js';
 import { InvestmentPositionController } from './investments/investment-position.controller.js';
 import { NetWorthController } from './investments/net-worth.controller.js';
+import { WealthOverviewController } from './wealth/wealth-overview.controller.js';
 import { LazyInvestmentCurrentValueRepository } from './investments/lazy-investment-current-value-repository.js';
 import { LazyInvestmentEventRepository } from './investments/lazy-investment-event-repository.js';
 import { LazyInvestmentRepository } from './investments/lazy-investment-repository.js';
@@ -354,6 +358,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     InvestmentEventController,
     InvestmentPositionController,
     NetWorthController,
+    WealthOverviewController,
     RecurrenceRuleController,
     ForecastOccurrenceController,
     ForecastScenarioController,
@@ -815,6 +820,75 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     LazyInvestmentRepository,
     LazyInvestmentEventRepository,
     LazyInvestmentCurrentValueRepository,
+    {
+      inject: [
+        LazyInvestmentRepository,
+        LazyInvestmentEventRepository,
+        LazyInvestmentCurrentValueRepository,
+        LazyUserProfileRepository,
+      ],
+      provide: ListInvestmentPositionsUseCase,
+      useFactory: (
+        investments: InvestmentRepository,
+        events: InvestmentEventRepository,
+        values: InvestmentCurrentValueRepository,
+        profiles: UserProfileRepository,
+      ): ListInvestmentPositionsUseCase =>
+        new ListInvestmentPositionsUseCase(
+          investments,
+          events,
+          values,
+          new InvestmentCalendar(profiles, new SystemClock()),
+        ),
+    },
+    {
+      inject: [
+        ListOwnedCreditCardsUseCase,
+        LazyUserProfileRepository,
+        LazyHolidaySettingsRepository,
+        LazyCardInvoiceRepository,
+      ],
+      provide: ListCardObligationsUseCase,
+      useFactory: (
+        cards: ListOwnedCreditCardsUseCase,
+        profiles: UserProfileRepository,
+        holidays: HolidaySettingsRepository,
+        obligations: LazyCardInvoiceRepository,
+      ): ListCardObligationsUseCase =>
+        new ListCardObligationsUseCase(
+          cards,
+          new CardCycleResolver(profiles, holidays),
+          obligations,
+        ),
+    },
+    {
+      inject: [
+        GetOwnedAvailabilitySummaryUseCase,
+        ListCardObligationsUseCase,
+        ListInvestmentPositionsUseCase,
+        ListLoansUseCase,
+        ListOwnedManualExchangeQuotesUseCase,
+        LazyPrismaClient,
+      ],
+      provide: GetWealthOverviewUseCase,
+      useFactory: (
+        availability: GetOwnedAvailabilitySummaryUseCase,
+        cards: ListCardObligationsUseCase,
+        investments: ListInvestmentPositionsUseCase,
+        loans: ListLoansUseCase,
+        quotes: ListOwnedManualExchangeQuotesUseCase,
+        prisma: LazyPrismaClient,
+      ): GetWealthOverviewUseCase =>
+        new GetWealthOverviewUseCase(
+          availability,
+          cards,
+          investments,
+          loans,
+          quotes,
+          new SystemClock(),
+          (work) => prisma.withReadSnapshot(work),
+        ),
+    },
     {
       inject: [
         GetOwnedBalanceSummaryUseCase,

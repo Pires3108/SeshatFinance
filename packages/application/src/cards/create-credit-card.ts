@@ -27,7 +27,10 @@ export type CreateCreditCardCommand = Readonly<{
 export interface CreditCardRepository {
   insert(card: CreditCard, auditEvent: FinancialAuditEvent): Promise<void>;
   findByIdForOwner(id: string, ownerId: string): Promise<CreditCard | null>;
-  listForOwner(ownerId: string): Promise<readonly CreditCard[]>;
+  listForOwner(
+    ownerId: string,
+    options?: Readonly<{ all?: boolean }>,
+  ): Promise<readonly CreditCard[]>;
   /** Returns false when the stored version no longer matches. */
   update(
     card: CreditCard,
@@ -47,8 +50,11 @@ export class GetOwnedCreditCardUseCase {
 export class ListOwnedCreditCardsUseCase {
   public constructor(private readonly cards: CreditCardRepository) {}
 
-  public execute(actorId: string): Promise<readonly CreditCard[]> {
-    return this.cards.listForOwner(actorId);
+  public execute(
+    actorId: string,
+    options?: Readonly<{ all?: boolean }>,
+  ): Promise<readonly CreditCard[]> {
+    return this.cards.listForOwner(actorId, options);
   }
 }
 

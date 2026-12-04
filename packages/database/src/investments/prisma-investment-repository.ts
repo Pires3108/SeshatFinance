@@ -12,6 +12,7 @@ import {
   type InvestmentTypeKey,
 } from '@seshat/domain';
 
+import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import { insertFinancialAuditEvent } from '../audit/index.js';
 import type {
   Investment as PersistedInvestment,
@@ -52,10 +53,14 @@ export class PrismaInvestmentRepository implements InvestmentRepository {
     return row === null ? null : restore(row);
   }
 
-  public async listForOwner(ownerId: string): Promise<readonly Investment[]> {
-    const rows = await this.client.investment.findMany({
+  public async listForOwner(
+    ownerId: string,
+    options?: Readonly<{ all?: boolean }>,
+    readClient: PrismaReadClient = this.client,
+  ): Promise<readonly Investment[]> {
+    const rows = await readClient.investment.findMany({
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: MAX_INVESTMENTS,
+      ...(options?.all === true ? {} : { take: MAX_INVESTMENTS }),
       where: { ownerId },
     });
     return rows.map(restore);

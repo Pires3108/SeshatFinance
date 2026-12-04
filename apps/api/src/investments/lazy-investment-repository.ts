@@ -28,8 +28,15 @@ export class LazyInvestmentRepository implements InvestmentRepository {
     return this.getRepository().findByIdForOwner(id, ownerId);
   }
 
-  public listForOwner(ownerId: string): Promise<readonly Investment[]> {
-    return this.getRepository().listForOwner(ownerId);
+  public listForOwner(
+    ownerId: string,
+    options?: Readonly<{ all?: boolean }>,
+  ): Promise<readonly Investment[]> {
+    return this.getRepository().listForOwner(
+      ownerId,
+      options,
+      this.prisma.readSnapshot,
+    );
   }
 
   public insertAtomically(

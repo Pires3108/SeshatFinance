@@ -18,11 +18,21 @@ export async function cycleChargeSums(
   cardId: string,
   ownerId: string,
   closesOn?: Date,
+  installmentsThrough?: Date,
+  asOf?: Date,
 ): Promise<ReadonlyMap<string, CycleChargeSum>> {
   const cycleFilter =
     closesOn === undefined
       ? Prisma.empty
       : Prisma.sql`AND charges."cycle_closes_on" = ${closesOn}::date`;
+  const installmentFilter =
+    installmentsThrough === undefined
+      ? Prisma.empty
+      : Prisma.sql`AND i."cycle_closes_on" <= ${installmentsThrough}::date`;
+  const purchaseDateFilter =
+    asOf === undefined
+      ? Prisma.empty
+      : Prisma.sql`AND p."occurred_at" <= ${asOf}`;
   const rows = await client.$queryRaw<
     {
       cycle_closes_on: Date;
@@ -42,7 +52,7 @@ export async function cycleChargeSums(
              p."currency_minor_unit_scale", p."amount_minor_units"
       FROM "card_purchases" p
       WHERE p."owner_id" = ${ownerId}::uuid
-        AND p."card_id" = ${cardId}::uuid
+        AND p."card_id" = ${cardId}::uuid ${purchaseDateFilter}
         AND NOT EXISTS (
           SELECT 1 FROM "card_installment_plans" plan
           WHERE plan."purchase_id" = p."id" AND plan."owner_id" = p."owner_id"
@@ -51,8 +61,12 @@ export async function cycleChargeSums(
       SELECT i."cycle_closes_on", i."currency_code",
              i."currency_minor_unit_scale", i."amount_minor_units"
       FROM "card_installments" i
+      JOIN "card_installment_plans" plan
+        ON plan."id" = i."plan_id" AND plan."owner_id" = i."owner_id"
+      JOIN "card_purchases" p
+        ON p."id" = plan."purchase_id" AND p."owner_id" = plan."owner_id"
       WHERE i."owner_id" = ${ownerId}::uuid
-        AND i."card_id" = ${cardId}::uuid
+        AND i."card_id" = ${cardId}::uuid ${installmentFilter} ${purchaseDateFilter}
         AND NOT EXISTS (
           SELECT 1 FROM "card_installment_plan_changes" c
           WHERE c."plan_id" = i."plan_id"
@@ -70,8 +84,10 @@ export async function cycleChargeSums(
       FROM "card_installment_plan_changes" c
       JOIN "card_installment_plans" plan
         ON plan."id" = c."plan_id" AND plan."owner_id" = c."owner_id"
+      JOIN "card_purchases" p
+        ON p."id" = plan."purchase_id" AND p."owner_id" = plan."owner_id"
       WHERE c."owner_id" = ${ownerId}::uuid
-        AND plan."card_id" = ${cardId}::uuid
+        AND plan."card_id" = ${cardId}::uuid ${purchaseDateFilter}
         AND c."kind" = 'prepayment'
         AND NOT EXISTS (
           SELECT 1 FROM "card_installment_plan_changes" r

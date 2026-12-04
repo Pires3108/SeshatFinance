@@ -60,7 +60,10 @@ export type LoanRenegotiationWrite = Readonly<{
 export interface LoanRepository {
   findIdempotentResponse(request: IdempotencyRequest): Promise<string | null>;
   findByIdForOwner(id: string, ownerId: string): Promise<LoanRecord | null>;
-  listForOwner(ownerId: string): Promise<readonly LoanRecord[]>;
+  listForOwner(
+    ownerId: string,
+    options?: Readonly<{ all?: boolean }>,
+  ): Promise<readonly LoanRecord[]>;
   /** Claims the key and writes the loan, its audit and the stored response. */
   insertAtomically(
     request: IdempotencyRequest,
@@ -267,9 +270,12 @@ export class ListLoansUseCase {
     private readonly calendar: LoanCalendar,
   ) {}
 
-  public async execute(actorId: string): Promise<readonly LoanView[]> {
+  public async execute(
+    actorId: string,
+    options?: Readonly<{ all?: boolean }>,
+  ): Promise<readonly LoanView[]> {
     const today = await this.calendar.today(actorId);
-    return (await this.loans.listForOwner(actorId)).map((record) =>
+    return (await this.loans.listForOwner(actorId, options)).map((record) =>
       withState(record, today),
     );
   }

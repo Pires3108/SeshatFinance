@@ -16,7 +16,7 @@ export class LazyHolidaySettingsRepository implements HolidaySettingsRepository 
   public constructor(private readonly prisma: LazyPrismaClient) {}
 
   public findForOwner(ownerId: string): Promise<HolidaySettings> {
-    return this.getRepository().findForOwner(ownerId);
+    return this.getRepository().findForOwner(ownerId, this.prisma.readSnapshot);
   }
 
   public saveLocation(

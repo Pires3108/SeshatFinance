@@ -5,6 +5,7 @@ import type {
 } from '@seshat/application';
 import type { HolidayLocation } from '@seshat/domain';
 
+import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 
 const MAX_DECLARED_HOLIDAYS = 200;
@@ -12,10 +13,13 @@ const MAX_DECLARED_HOLIDAYS = 200;
 export class PrismaHolidaySettingsRepository implements HolidaySettingsRepository {
   public constructor(private readonly client: PrismaClient) {}
 
-  public async findForOwner(ownerId: string): Promise<HolidaySettings> {
+  public async findForOwner(
+    ownerId: string,
+    readClient: PrismaReadClient = this.client,
+  ): Promise<HolidaySettings> {
     const [settings, declared] = await Promise.all([
-      this.client.userHolidaySettings.findUnique({ where: { ownerId } }),
-      this.client.userDeclaredHoliday.findMany({
+      readClient.userHolidaySettings.findUnique({ where: { ownerId } }),
+      readClient.userDeclaredHoliday.findMany({
         orderBy: [{ month: 'asc' }, { day: 'asc' }, { id: 'asc' }],
         take: MAX_DECLARED_HOLIDAYS,
         where: { ownerId },

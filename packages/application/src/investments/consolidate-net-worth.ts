@@ -34,6 +34,46 @@ export type NetWorthView = Readonly<{
  * count with their book balance, investments with their effective value;
  * trashed investments drop out. Conversions are presentation only.
  */
+export class ListInvestmentPositionsUseCase {
+  public constructor(
+    private readonly investments: Pick<InvestmentRepository, 'listForOwner'>,
+    private readonly events: Pick<
+      InvestmentEventRepository,
+      'listForInvestment'
+    >,
+    private readonly values: Pick<
+      InvestmentCurrentValueRepository,
+      'listForOwner'
+    >,
+    private readonly calendar: InvestmentCalendar,
+  ) {}
+
+  public async execute(
+    actorId: string,
+    options?: Readonly<{ all?: boolean }>,
+  ): Promise<readonly NetWorthInvestment[]> {
+    const [investments, values, today] = await Promise.all([
+      this.investments.listForOwner(actorId, options),
+      this.values.listForOwner(actorId),
+      this.calendar.today(actorId),
+    ]);
+    const valueOf = new Map(values.map((value) => [value.investmentId, value]));
+    return Promise.all(
+      investments
+        .filter((investment) => investment.lifecycle !== 'trashed')
+        .map(async (investment) => ({
+          investment,
+          position: calculateInvestmentPosition({
+            currentValue: valueOf.get(investment.id) ?? null,
+            events: await this.events.listForInvestment(investment.id, actorId),
+            investment,
+            today,
+          }),
+        })),
+    );
+  }
+}
+
 export class GetNetWorthUseCase {
   public constructor(
     private readonly balances: Readonly<{
@@ -57,31 +97,16 @@ export class GetNetWorthUseCase {
 
   public async execute(actorId: string): Promise<NetWorthView> {
     const at = this.clock.now();
-    const [summary, investments, values, quotes, today] = await Promise.all([
+    const [summary, counted, quotes] = await Promise.all([
       this.balances.execute(actorId),
-      this.investments.listForOwner(actorId),
-      this.values.listForOwner(actorId),
+      new ListInvestmentPositionsUseCase(
+        this.investments,
+        this.events,
+        this.values,
+        this.calendar,
+      ).execute(actorId),
       this.quotes.execute(actorId),
-      this.calendar.today(actorId),
     ]);
-    const valueOf = new Map(values.map((value) => [value.investmentId, value]));
-    const counted: NetWorthInvestment[] = [];
-    for (const investment of investments) {
-      if (investment.lifecycle === 'trashed') continue;
-      const events = await this.events.listForInvestment(
-        investment.id,
-        actorId,
-      );
-      counted.push({
-        investment,
-        position: calculateInvestmentPosition({
-          currentValue: valueOf.get(investment.id) ?? null,
-          events,
-          investment,
-          today,
-        }),
-      });
-    }
     return {
       at,
       investments: counted,
