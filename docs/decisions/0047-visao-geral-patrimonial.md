@@ -14,7 +14,7 @@ A API calcula a visão geral na leitura para o titular autenticado. O saldo disp
 
 O saldo investido usa a posição efetiva conforme ADR-044. O patrimônio líquido soma saldo contábil e saldo investido e deduz as obrigações efetivas. A leitura de cartões usa as faturas ainda devidas. Parcelas de ciclos futuros permanecem projetadas, conforme ADR-042. A leitura de empréstimos usa o saldo contratual pendente do módulo, incluindo os encargos que ele calcula. Obrigações entram em dívidas e direitos a receber entram no patrimônio segundo a direção e o sinal do saldo.
 
-A apresentação em BRL usa as cotações manuais aplicáveis à data de referência e inclui sua proveniência. A cobertura informa indisponibilidade de cotação ou de avaliação. A posição baseada apenas nos fluxos é identificada como parcial enquanto não houver valor atual declarado. Dados arquivados preservam seu efeito e itens na lixeira ficam fora, conforme as regras de origem.
+Cada métrica agrega os valores na moeda de origem antes de converter o subtotal uma única vez. A apresentação em BRL usa as cotações manuais aplicáveis à data de referência e inclui sua proveniência. Os subtotais originais permanecem consultáveis quando a conversão estiver indisponível. A cobertura informa indisponibilidade de cotação ou de avaliação. A posição baseada apenas nos fluxos é identificada como parcial enquanto não houver valor atual declarado. Dados arquivados preservam seu efeito e itens na lixeira ficam fora, conforme as regras de origem.
 
 ## Consequências
 
