@@ -90,6 +90,9 @@ export function LoginForm(): ReactNode {
           <strong>Sessão ativa.</strong>
           <p>Você entrou na Seshat Finance.</p>
           <p>
+            <Link href="/visao-geral">Ver visão geral patrimonial</Link>
+          </p>
+          <p>
             <Link href="/contas">Ver minhas contas</Link>
           </p>
           <button

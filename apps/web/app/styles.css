@@ -695,3 +695,20 @@ button:focus-visible {
   height: 1.25rem;
   min-height: 0;
 }
+
+.wealth-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+.wealth-metrics li > article {
+  height: 100%;
+  overflow-wrap: anywhere;
+}
+
+.wealth-metrics dd {
+  margin: 0 0 0.5rem;
+}
+
+.wealth-metrics summary {
+  cursor: pointer;
+}
