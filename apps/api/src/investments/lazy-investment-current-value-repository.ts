@@ -31,7 +31,7 @@ export class LazyInvestmentCurrentValueRepository implements InvestmentCurrentVa
   public listForOwner(
     ownerId: string,
   ): Promise<readonly InvestmentCurrentValue[]> {
-    return this.getRepository().listForOwner(ownerId);
+    return this.getRepository().listForOwner(ownerId, this.prisma.readSnapshot);
   }
 
   public saveAtomically(

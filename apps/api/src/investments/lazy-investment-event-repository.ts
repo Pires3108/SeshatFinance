@@ -32,7 +32,11 @@ export class LazyInvestmentEventRepository implements InvestmentEventRepository 
     investmentId: string,
     ownerId: string,
   ): Promise<readonly InvestmentEvent[]> {
-    return this.getRepository().listForInvestment(investmentId, ownerId);
+    return this.getRepository().listForInvestment(
+      investmentId,
+      ownerId,
+      this.prisma.readSnapshot,
+    );
   }
 
   public recordAtomically(

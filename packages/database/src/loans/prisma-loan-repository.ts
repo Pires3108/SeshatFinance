@@ -19,6 +19,7 @@ import {
   type MoneySnapshot,
 } from '@seshat/domain';
 
+import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import { insertFinancialAuditEvent } from '../audit/index.js';
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import {
@@ -66,11 +67,15 @@ export class PrismaLoanRepository implements LoanRepository {
     return row === null ? null : restore(row);
   }
 
-  public async listForOwner(ownerId: string): Promise<readonly LoanRecord[]> {
-    const rows = await this.client.loan.findMany({
+  public async listForOwner(
+    ownerId: string,
+    options?: Readonly<{ all?: boolean }>,
+    readClient: PrismaReadClient = this.client,
+  ): Promise<readonly LoanRecord[]> {
+    const rows = await readClient.loan.findMany({
       include: loanInclude,
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-      take: MAX_LOANS,
+      ...(options?.all === true ? {} : { take: MAX_LOANS }),
       where: { ownerId },
     });
     return rows.map(restore);

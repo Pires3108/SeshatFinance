@@ -28,7 +28,10 @@ export type InvestmentWrite = Readonly<{
 export interface InvestmentRepository {
   findIdempotentResponse(request: IdempotencyRequest): Promise<string | null>;
   findByIdForOwner(id: string, ownerId: string): Promise<Investment | null>;
-  listForOwner(ownerId: string): Promise<readonly Investment[]>;
+  listForOwner(
+    ownerId: string,
+    options?: Readonly<{ all?: boolean }>,
+  ): Promise<readonly Investment[]>;
   /** Claims the key and inserts the investment, its audit and the response. */
   insertAtomically(
     request: IdempotencyRequest,

@@ -20,6 +20,7 @@ import {
   type FinancialAuditEvent,
 } from '@seshat/domain';
 
+import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { insertFinancialAuditEvent } from '../audit/index.js';
@@ -176,8 +177,9 @@ export class PrismaTransactionRepository
   public async sumBalanceEffectsForAccountOwner(
     accountId: string,
     ownerId: string,
+    readClient: PrismaReadClient = this.client,
   ): Promise<readonly Money[]> {
-    const groups = await this.client.transaction.groupBy({
+    const groups = await readClient.transaction.groupBy({
       _sum: { amountMinorUnits: true },
       by: ['kind', 'currencyCode', 'currencyMinorUnitScale'],
       where: {

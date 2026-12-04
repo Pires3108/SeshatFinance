@@ -25,8 +25,15 @@ export class LazyCreditCardRepository implements CreditCardRepository {
     return this.getRepository().findByIdForOwner(id, ownerId);
   }
 
-  public listForOwner(ownerId: string): Promise<readonly CreditCard[]> {
-    return this.getRepository().listForOwner(ownerId);
+  public listForOwner(
+    ownerId: string,
+    options?: Readonly<{ all?: boolean }>,
+  ): Promise<readonly CreditCard[]> {
+    return this.getRepository().listForOwner(
+      ownerId,
+      options,
+      this.prisma.readSnapshot,
+    );
   }
 
   public update(

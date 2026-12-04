@@ -502,3 +502,9 @@ export {
   startOfCivilDay,
 } from './calendar/zoned-time.js';
 export * from './forecasts/forecast-scenario.js';
+export {
+  calculateWealthOverview,
+  wealthMetricNames,
+  type WealthMetric,
+  type WealthOverview,
+} from './wealth/wealth-overview.js';

@@ -29,7 +29,7 @@ export class LazyAccountReserveRepository implements AccountReserveRepository {
   }
 
   public listForOwner(ownerId: string): Promise<readonly AccountReserve[]> {
-    return this.getRepository().listForOwner(ownerId);
+    return this.getRepository().listForOwner(ownerId, this.prisma.readSnapshot);
   }
 
   public saveAtomically(

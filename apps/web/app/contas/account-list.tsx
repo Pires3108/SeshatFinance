@@ -184,6 +184,7 @@ export function AccountList(): ReactNode {
         <Link className="brand" href="/">
           Seshat Finance
         </Link>
+        <Link href="/visao-geral">Visão geral</Link>
         <Link href="/cartoes">Cartões</Link>
         <Link href="/emprestimos">Empréstimos</Link>
         <Link href="/entrar">Minha sessão</Link>

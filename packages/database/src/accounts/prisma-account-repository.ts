@@ -1,6 +1,7 @@
 import type { AccountRepository } from '@seshat/application';
 import { Account, type FinancialAuditEvent } from '@seshat/domain';
 
+import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import { insertFinancialAuditEvent } from '../audit/index.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 
@@ -45,8 +46,9 @@ export class PrismaAccountRepository implements AccountRepository {
   public async findByIdForOwner(
     id: string,
     ownerId: string,
+    readClient: PrismaReadClient = this.client,
   ): Promise<Account | null> {
-    const persisted = await this.client.account.findFirst({
+    const persisted = await readClient.account.findFirst({
       where: { id, ownerId },
     });
     if (persisted === null) return null;
@@ -66,8 +68,9 @@ export class PrismaAccountRepository implements AccountRepository {
 
   public async listForOwnedBalanceSummary(
     ownerId: string,
+    readClient: PrismaReadClient = this.client,
   ): Promise<readonly Account[]> {
-    const persisted = await this.client.account.findMany({
+    const persisted = await readClient.account.findMany({
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       where: { ownerId, lifecycle: { in: ['active', 'archived'] } },
     });

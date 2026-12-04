@@ -22,7 +22,11 @@ export class LazyAccountRepository implements AccountRepository {
     id: string,
     ownerId: string,
   ): Promise<Account | null> {
-    return this.getRepository().findByIdForOwner(id, ownerId);
+    return this.getRepository().findByIdForOwner(
+      id,
+      ownerId,
+      this.prisma.readSnapshot,
+    );
   }
 
   public listForOwner(
@@ -35,7 +39,10 @@ export class LazyAccountRepository implements AccountRepository {
   public listForOwnedBalanceSummary(
     ownerId: string,
   ): Promise<readonly Account[]> {
-    return this.getRepository().listForOwnedBalanceSummary(ownerId);
+    return this.getRepository().listForOwnedBalanceSummary(
+      ownerId,
+      this.prisma.readSnapshot,
+    );
   }
 
   public save(

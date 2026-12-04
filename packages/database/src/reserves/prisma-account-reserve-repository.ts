@@ -7,6 +7,7 @@ import {
 } from '@seshat/application';
 import { AccountReserve, Currency, Money } from '@seshat/domain';
 
+import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import { insertFinancialAuditEvent } from '../audit/index.js';
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import {
@@ -45,8 +46,9 @@ export class PrismaAccountReserveRepository implements AccountReserveRepository 
 
   public async listForOwner(
     ownerId: string,
+    readClient: PrismaReadClient = this.client,
   ): Promise<readonly AccountReserve[]> {
-    const rows = await this.client.accountReserve.findMany({
+    const rows = await readClient.accountReserve.findMany({
       orderBy: { accountId: 'asc' },
       where: { ownerId },
     });

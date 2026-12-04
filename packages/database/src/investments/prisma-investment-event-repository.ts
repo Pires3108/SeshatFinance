@@ -13,6 +13,7 @@ import {
   type InvestmentEventLifecycle,
 } from '@seshat/domain';
 
+import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import { insertFinancialAuditEvent } from '../audit/index.js';
 import type {
   InvestmentEvent as PersistedEvent,
@@ -56,8 +57,9 @@ export class PrismaInvestmentEventRepository implements InvestmentEventRepositor
   public async listForInvestment(
     investmentId: string,
     ownerId: string,
+    readClient: PrismaReadClient = this.client,
   ): Promise<readonly InvestmentEvent[]> {
-    const rows = await this.client.investmentEvent.findMany({
+    const rows = await readClient.investmentEvent.findMany({
       // No page limit: the position is derived from every event.
       orderBy: [{ occurredOn: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       where: { investmentId, ownerId },

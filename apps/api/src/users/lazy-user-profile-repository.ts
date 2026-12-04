@@ -15,7 +15,7 @@ export class LazyUserProfileRepository implements UserProfileRepository {
   public constructor(private readonly prisma: LazyPrismaClient) {}
 
   public findById(id: string): Promise<UserProfile | null> {
-    return this.getRepository().findById(id);
+    return this.getRepository().findById(id, this.prisma.readSnapshot);
   }
 
   public upsert(profile: UserProfile): Promise<UserProfile> {

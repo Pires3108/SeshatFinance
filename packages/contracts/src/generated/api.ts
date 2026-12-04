@@ -1193,6 +1193,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/wealth-overview": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Read the five current wealth metrics in BRL for the authenticated owner */
+        readonly get: operations["WealthOverviewController_read"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/recurrences": {
         readonly parameters: {
             readonly query?: never;
@@ -9219,6 +9236,191 @@ export interface operations {
                         readonly total: string;
                         /** @description Items left out of the totals because no quote is in force (never counted as zero). */
                         readonly unconvertedCount: number;
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly WealthOverviewController_read: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        readonly empty: boolean;
+                        readonly metrics: {
+                            readonly available: {
+                                readonly amount: string | null;
+                                /** Format: date-time */
+                                readonly asOf: string;
+                                /** @enum {string} */
+                                readonly coverage: "complete" | "partial" | "unavailable";
+                                /** @enum {string} */
+                                readonly currencyCode: "BRL";
+                                readonly missingQuoteCount: number;
+                                readonly missingValuationCount: number;
+                                readonly nativeTotals: readonly {
+                                    readonly amount: string;
+                                    readonly currencyCode: string;
+                                    readonly currencyMinorUnitScale: number;
+                                    /** @enum {string} */
+                                    readonly conversionStatus: "same-currency" | "available" | "unavailable";
+                                    /** Format: uuid */
+                                    readonly quoteId: string | null;
+                                }[];
+                                readonly quotes: readonly {
+                                    /** Format: date-time */
+                                    readonly effectiveAt: string;
+                                    /** Format: uuid */
+                                    readonly id: string;
+                                    readonly inverted: boolean;
+                                    readonly rate: string;
+                                    readonly source: string;
+                                    readonly sourceCurrencyCode: string;
+                                    readonly targetCurrencyCode: string;
+                                }[];
+                            };
+                            readonly saved: {
+                                readonly amount: string | null;
+                                /** Format: date-time */
+                                readonly asOf: string;
+                                /** @enum {string} */
+                                readonly coverage: "complete" | "partial" | "unavailable";
+                                /** @enum {string} */
+                                readonly currencyCode: "BRL";
+                                readonly missingQuoteCount: number;
+                                readonly missingValuationCount: number;
+                                readonly nativeTotals: readonly {
+                                    readonly amount: string;
+                                    readonly currencyCode: string;
+                                    readonly currencyMinorUnitScale: number;
+                                    /** @enum {string} */
+                                    readonly conversionStatus: "same-currency" | "available" | "unavailable";
+                                    /** Format: uuid */
+                                    readonly quoteId: string | null;
+                                }[];
+                                readonly quotes: readonly {
+                                    /** Format: date-time */
+                                    readonly effectiveAt: string;
+                                    /** Format: uuid */
+                                    readonly id: string;
+                                    readonly inverted: boolean;
+                                    readonly rate: string;
+                                    readonly source: string;
+                                    readonly sourceCurrencyCode: string;
+                                    readonly targetCurrencyCode: string;
+                                }[];
+                            };
+                            readonly invested: {
+                                readonly amount: string | null;
+                                /** Format: date-time */
+                                readonly asOf: string;
+                                /** @enum {string} */
+                                readonly coverage: "complete" | "partial" | "unavailable";
+                                /** @enum {string} */
+                                readonly currencyCode: "BRL";
+                                readonly missingQuoteCount: number;
+                                readonly missingValuationCount: number;
+                                readonly nativeTotals: readonly {
+                                    readonly amount: string;
+                                    readonly currencyCode: string;
+                                    readonly currencyMinorUnitScale: number;
+                                    /** @enum {string} */
+                                    readonly conversionStatus: "same-currency" | "available" | "unavailable";
+                                    /** Format: uuid */
+                                    readonly quoteId: string | null;
+                                }[];
+                                readonly quotes: readonly {
+                                    /** Format: date-time */
+                                    readonly effectiveAt: string;
+                                    /** Format: uuid */
+                                    readonly id: string;
+                                    readonly inverted: boolean;
+                                    readonly rate: string;
+                                    readonly source: string;
+                                    readonly sourceCurrencyCode: string;
+                                    readonly targetCurrencyCode: string;
+                                }[];
+                            };
+                            readonly debts: {
+                                readonly amount: string | null;
+                                /** Format: date-time */
+                                readonly asOf: string;
+                                /** @enum {string} */
+                                readonly coverage: "complete" | "partial" | "unavailable";
+                                /** @enum {string} */
+                                readonly currencyCode: "BRL";
+                                readonly missingQuoteCount: number;
+                                readonly missingValuationCount: number;
+                                readonly nativeTotals: readonly {
+                                    readonly amount: string;
+                                    readonly currencyCode: string;
+                                    readonly currencyMinorUnitScale: number;
+                                    /** @enum {string} */
+                                    readonly conversionStatus: "same-currency" | "available" | "unavailable";
+                                    /** Format: uuid */
+                                    readonly quoteId: string | null;
+                                }[];
+                                readonly quotes: readonly {
+                                    /** Format: date-time */
+                                    readonly effectiveAt: string;
+                                    /** Format: uuid */
+                                    readonly id: string;
+                                    readonly inverted: boolean;
+                                    readonly rate: string;
+                                    readonly source: string;
+                                    readonly sourceCurrencyCode: string;
+                                    readonly targetCurrencyCode: string;
+                                }[];
+                            };
+                            readonly netWorth: {
+                                readonly amount: string | null;
+                                /** Format: date-time */
+                                readonly asOf: string;
+                                /** @enum {string} */
+                                readonly coverage: "complete" | "partial" | "unavailable";
+                                /** @enum {string} */
+                                readonly currencyCode: "BRL";
+                                readonly missingQuoteCount: number;
+                                readonly missingValuationCount: number;
+                                readonly nativeTotals: readonly {
+                                    readonly amount: string;
+                                    readonly currencyCode: string;
+                                    readonly currencyMinorUnitScale: number;
+                                    /** @enum {string} */
+                                    readonly conversionStatus: "same-currency" | "available" | "unavailable";
+                                    /** Format: uuid */
+                                    readonly quoteId: string | null;
+                                }[];
+                                readonly quotes: readonly {
+                                    /** Format: date-time */
+                                    readonly effectiveAt: string;
+                                    /** Format: uuid */
+                                    readonly id: string;
+                                    readonly inverted: boolean;
+                                    readonly rate: string;
+                                    readonly source: string;
+                                    readonly sourceCurrencyCode: string;
+                                    readonly targetCurrencyCode: string;
+                                }[];
+                            };
+                        };
                     };
                 };
             };

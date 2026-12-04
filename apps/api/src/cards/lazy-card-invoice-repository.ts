@@ -1,5 +1,6 @@
 import type {
   CardInvoiceRepository,
+  CardObligationReader,
   CardInvoiceView,
 } from '@seshat/application';
 import type { CardInvoice, FinancialAuditEvent, Money } from '@seshat/domain';
@@ -9,7 +10,9 @@ import { Injectable } from '@nestjs/common';
 import { LazyPrismaClient } from '../platform/lazy-prisma-client.js';
 
 @Injectable()
-export class LazyCardInvoiceRepository implements CardInvoiceRepository {
+export class LazyCardInvoiceRepository
+  implements CardInvoiceRepository, CardObligationReader
+{
   private repository: PrismaCardInvoiceRepository | undefined;
 
   public constructor(private readonly prisma: LazyPrismaClient) {}
@@ -19,6 +22,21 @@ export class LazyCardInvoiceRepository implements CardInvoiceRepository {
     ownerId: string,
   ): Promise<readonly CardInvoiceView[]> {
     return this.getRepository().listForCard(cardId, ownerId);
+  }
+
+  public listOutstanding(
+    cardId: string,
+    ownerId: string,
+    currentCycleClosesOn: string,
+    asOf: Date,
+  ): Promise<readonly Money[]> {
+    return this.getRepository().listOutstanding(
+      cardId,
+      ownerId,
+      currentCycleClosesOn,
+      asOf,
+      this.prisma.readSnapshot,
+    );
   }
 
   public findForCard(

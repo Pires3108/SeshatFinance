@@ -45,7 +45,10 @@ export class LazyManualExchangeQuoteRepository implements ManualExchangeQuoteRep
   public listLatestForOwner(
     ownerId: string,
   ): Promise<readonly ManualExchangeQuote[]> {
-    return this.getRepository().listLatestForOwner(ownerId);
+    return this.getRepository().listLatestForOwner(
+      ownerId,
+      this.prisma.readSnapshot,
+    );
   }
 
   private getRepository(): PrismaManualExchangeQuoteRepository {

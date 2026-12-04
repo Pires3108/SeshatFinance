@@ -4,13 +4,17 @@ import type {
   UserTimeZoneChange,
 } from '@seshat/application';
 
+import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 
 export class PrismaUserProfileRepository implements UserProfileRepository {
   public constructor(private readonly client: PrismaClient) {}
 
-  public async findById(id: string): Promise<UserProfile | null> {
-    const persisted = await this.client.userProfile.findUnique({
+  public async findById(
+    id: string,
+    readClient: PrismaReadClient = this.client,
+  ): Promise<UserProfile | null> {
+    const persisted = await readClient.userProfile.findUnique({
       where: { id },
     });
     return persisted === null ? null : mapProfile(persisted);

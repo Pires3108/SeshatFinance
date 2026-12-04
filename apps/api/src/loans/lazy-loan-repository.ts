@@ -30,8 +30,15 @@ export class LazyLoanRepository implements LoanRepository {
     return this.getRepository().findByIdForOwner(id, ownerId);
   }
 
-  public listForOwner(ownerId: string): Promise<readonly LoanRecord[]> {
-    return this.getRepository().listForOwner(ownerId);
+  public listForOwner(
+    ownerId: string,
+    options?: Readonly<{ all?: boolean }>,
+  ): Promise<readonly LoanRecord[]> {
+    return this.getRepository().listForOwner(
+      ownerId,
+      options,
+      this.prisma.readSnapshot,
+    );
   }
 
   public insertAtomically(

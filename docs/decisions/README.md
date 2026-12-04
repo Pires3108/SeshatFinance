@@ -27,3 +27,4 @@ O status de uma decisão não comprova a conclusão da implementação. As evid�
 - [ADR-044 — Investimentos manuais: posição, eventos e consolidação](0044-investimentos-manuais.md)
 - [ADR-045 — Recorrências, eventos futuros e confirmação declarada](0045-recorrencias-e-eventos-futuros.md)
 - [ADR-046 — Cenários independentes de previsão](0046-cenarios-independentes-de-previsao.md)
+- [ADR-047 — Visão geral patrimonial](0047-visao-geral-patrimonial.md)
