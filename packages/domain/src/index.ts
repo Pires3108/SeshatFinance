@@ -508,3 +508,8 @@ export {
   type WealthMetric,
   type WealthOverview,
 } from './wealth/wealth-overview.js';
+export {
+  SEARCH_FOLD_FROM,
+  SEARCH_FOLD_TO,
+  foldSearchText,
+} from './search/search-text.js';
