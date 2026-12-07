@@ -111,7 +111,7 @@ const itemProperties: Record<string, SchemaObject> = {
   },
   route: {
     description:
-      'Web route of the record: /contas/{id}, /contas/{accountId}/movimentacoes#{id}, /entidades#{id}, /metas#{id} or /investimentos#{id}. The destination is authorized again when opened.',
+      'Web route of the record: /contas/{id}, /contas/{accountId}/movimentacoes#{id}, /entidades#{id}, /metas#{id} or /investimentos#{id}. Transactions and counterparties in the trash add ?lifecycle=trashed before the fragment to open the trash view. The destination is authorized again when opened.',
     type: 'string',
   },
   subtitle: {
@@ -237,14 +237,23 @@ function routeOf(item: OwnedRecordSummary): string {
       if (item.accountId === null) {
         throw new Error('A transaction result needs its account.');
       }
-      return `/contas/${item.accountId}/movimentacoes#${item.id}`;
+      return `/contas/${item.accountId}/movimentacoes${trashView(item)}#${item.id}`;
     case 'counterparty':
-      return `/entidades#${item.id}`;
+      return `/entidades${trashView(item)}#${item.id}`;
     case 'goal':
       return `/metas#${item.id}`;
     case 'investment':
       return `/investimentos#${item.id}`;
   }
+}
+
+/**
+ * The journal and the Entidades list hide their trash by default, so a
+ * record in the trash opens that view. The hint names only the view.
+ * Account details, goals and investments show every lifecycle.
+ */
+function trashView(item: OwnedRecordSummary): string {
+  return item.inTrash ? '?lifecycle=trashed' : '';
 }
 
 function mapError(error: unknown): Error {

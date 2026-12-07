@@ -7,6 +7,7 @@ const base = {
   document: '000',
   type: 'person',
   status: 'active',
+  anonymizedAt: null,
 };
 
 it('keeps only the displayed fields, hides merged ones and sorts by name', () => {
@@ -22,6 +23,24 @@ it('keeps only the displayed fields, hides merged ones and sorts by name', () =>
   ]);
 });
 
+it('lists eliminated ones only in the trash view and never anonymized ones', () => {
+  const body = [
+    { ...base, id: 'a', name: 'Ativa' },
+    { ...base, id: 'e', name: 'Na lixeira', status: 'eliminated' },
+    {
+      ...base,
+      id: 'x',
+      name: 'Entidade anonimizada',
+      status: 'eliminated',
+      anonymizedAt: '2026-12-01T00:00:00.000Z',
+    },
+  ];
+  expect(parseCounterparties(body)?.map((item) => item.id)).toEqual(['a']);
+  expect(parseCounterparties(body, 'trashed')?.map((item) => item.id)).toEqual([
+    'e',
+  ]);
+});
+
 it('rejects bodies that are not a list of counterparties', () => {
   expect(parseCounterparties({ items: [] })).toBeNull();
   expect(
@@ -30,5 +49,13 @@ it('rejects bodies that are not a list of counterparties', () => {
   expect(parseCounterparties([{ ...base, id: 'a', name: 1 }])).toBeNull();
   expect(
     parseCounterparties([{ ...base, id: 'a', name: 'X', status: 'other' }]),
+  ).toBeNull();
+  expect(
+    parseCounterparties([{ ...base, id: 'a', name: 'X', anonymizedAt: 1 }]),
+  ).toBeNull();
+  expect(
+    parseCounterparties([
+      { ...base, id: 'a', name: 'X', anonymizedAt: undefined },
+    ]),
   ).toBeNull();
 });

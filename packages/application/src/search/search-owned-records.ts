@@ -51,6 +51,12 @@ export type OwnedRecordSummary = Readonly<{
   matchKind: SearchMatchKind;
   /** Account of a transaction, for its route; null for other types. */
   accountId: string | null;
+  /**
+   * Whether the record itself is in its module's trash, so its route opens
+   * the trash view. A transaction of a trashed account is labeled `trashed`
+   * but is not in the trash itself: its journal lists it in the ordinary view.
+   */
+  inTrash: boolean;
 }>;
 
 /** Rows strictly after (rank, id); a null id starts at the whole rank. */

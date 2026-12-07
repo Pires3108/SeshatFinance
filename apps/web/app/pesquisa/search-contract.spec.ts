@@ -39,11 +39,29 @@ describe('search response', () => {
       'https://evil.test/',
       '//evil.test',
       'javascript:alert(1)',
+      '/entidades?next=//evil.test',
+      '/entidades?lifecycle=archived',
     ])
       expect(
         isSearchPage({ items: [{ ...goal, route }], nextCursor: null }),
       ).toBe(false);
     expect(isSearchPage({ items: [goal] })).toBe(false);
+  });
+
+  it('accepts the trash view hint before the record fragment', () => {
+    expect(
+      isSearchPage({
+        items: [
+          {
+            ...goal,
+            lifecycle: 'trashed',
+            route: `/entidades?lifecycle=trashed#${goal.id}`,
+            type: 'counterparty',
+          },
+        ],
+        nextCursor: null,
+      }),
+    ).toBe(true);
   });
 });
 

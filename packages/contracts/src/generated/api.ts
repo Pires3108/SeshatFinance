@@ -15958,7 +15958,7 @@ export interface operations {
                              * @enum {string}
                              */
                             readonly matchKind: "exact" | "prefix" | "substring";
-                            /** @description Web route of the record: /contas/{id}, /contas/{accountId}/movimentacoes#{id}, /entidades#{id}, /metas#{id} or /investimentos#{id}. The destination is authorized again when opened. */
+                            /** @description Web route of the record: /contas/{id}, /contas/{accountId}/movimentacoes#{id}, /entidades#{id}, /metas#{id} or /investimentos#{id}. Transactions and counterparties in the trash add ?lifecycle=trashed before the fragment to open the trash view. The destination is authorized again when opened. */
                             readonly route: string;
                             /** @description Institution of an account or investment; otherwise null. */
                             readonly subtitle: string | null;

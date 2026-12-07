@@ -280,6 +280,56 @@ test('trashed records appear only when the trash is included', async ({
   await expect(trashed).toHaveCount(0);
 });
 
+test('a trashed transaction opens the journal trash focused on it', async ({
+  page,
+  request,
+}) => {
+  const accountId = await createAccount(
+    request,
+    'Conta do recibo sintético',
+    '10.00',
+    'BRL',
+  );
+  const created = await request.post(
+    `${apiUrl}/api/v1/accounts/${accountId}/transactions`,
+    {
+      headers: { Cookie: cookie },
+      data: {
+        amount: '1.00',
+        currencyCode: 'BRL',
+        currencyMinorUnitScale: 2,
+        description: 'Recibo descartado sintético',
+        kind: 'expense',
+        observations: null,
+        occurredAt: '2026-01-05T12:00:00.000Z',
+      },
+    },
+  );
+  expect(created.status()).toBe(201);
+  const transactionId = ((await created.json()) as { id: string }).id;
+  const trashed = await request.patch(
+    `${apiUrl}/api/v1/transactions/${transactionId}/lifecycle`,
+    { headers: { Cookie: cookie }, data: { action: 'move-to-trash' } },
+  );
+  expect(trashed.status()).toBe(200);
+
+  await page.goto('/pesquisa');
+  await page.getByLabel('Incluir itens da lixeira').check();
+  await page.getByLabel('Termo da pesquisa').fill('recibo descartado');
+  await page.getByLabel('Termo da pesquisa').press('Enter');
+  const result = page.getByRole('link', {
+    name: /Recibo descartado sintético/u,
+  });
+  await expect(result).toHaveAttribute(
+    'href',
+    `/contas/${accountId}/movimentacoes?lifecycle=trashed#${transactionId}`,
+  );
+
+  await result.click();
+  await expect(page.getByLabel('Mostrar')).toHaveValue('trashed');
+  await expect(page.locator(`[id="${transactionId}"]`)).toBeFocused();
+});
+
 test('arrow keys move focus between results without leaving the list', async ({
   page,
   request,

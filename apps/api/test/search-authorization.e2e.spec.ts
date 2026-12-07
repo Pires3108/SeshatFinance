@@ -30,6 +30,10 @@ const authB = { authorization: 'Bearer owner-b-token' };
 const goalId = '0b7f1d0e-3f6a-4a39-9d2c-0d6b2e1f0a01';
 const accountId = '0b7f1d0e-3f6a-4a39-9d2c-0d6b2e1f0a02';
 const otherAccountId = '0b7f1d0e-3f6a-4a39-9d2c-0d6b2e1f0a03';
+const trashedTransactionId = '0b7f1d0e-3f6a-4a39-9d2c-0d6b2e1f0a04';
+const transactionOfTrashedAccountId = '0b7f1d0e-3f6a-4a39-9d2c-0d6b2e1f0a05';
+const trashedCounterpartyId = '0b7f1d0e-3f6a-4a39-9d2c-0d6b2e1f0a06';
+const trashedAccountId = '0b7f1d0e-3f6a-4a39-9d2c-0d6b2e1f0a07';
 
 type Stored = Readonly<{ ownerId: string; summary: OwnedRecordSummary }>;
 
@@ -45,6 +49,7 @@ function stored(
     summary: {
       accountId: null,
       id,
+      inTrash: false,
       lifecycle: 'active',
       matchKind: 'substring',
       subtitle: null,
@@ -64,6 +69,22 @@ const records: readonly Stored[] = [
   stored(ownerA, 'account', accountId, 'Conta Japão', {
     subtitle: 'Banco Exemplo',
   }),
+  stored(ownerA, 'transaction', trashedTransactionId, 'Aluguel apagado', {
+    accountId,
+    inTrash: true,
+    lifecycle: 'trashed',
+  }),
+  stored(
+    ownerA,
+    'transaction',
+    transactionOfTrashedAccountId,
+    'Aluguel da conta velha',
+    { accountId: trashedAccountId, lifecycle: 'trashed' },
+  ),
+  stored(ownerA, 'counterparty', trashedCounterpartyId, 'Aluguel Ltda', {
+    inTrash: true,
+    lifecycle: 'trashed',
+  }),
   ...Array.from({ length: 25 }, (_, index) =>
     stored(ownerB, 'transaction', otherTransactionId(index), 'Japão', {
       accountId: otherAccountId,
@@ -82,7 +103,9 @@ function reader(type: SearchRecordType): OwnedRecordSearchReader {
       const rows = records
         .filter(
           (record) =>
-            record.ownerId === ownerId && record.summary.type === type,
+            record.ownerId === ownerId &&
+            record.summary.type === type &&
+            (options.includeTrash || record.summary.lifecycle !== 'trashed'),
         )
         .flatMap((record): OwnedRecordSummary[] => {
           const text = foldSearchText(record.summary.title);
@@ -234,6 +257,36 @@ describe('Global search HTTP authorization (US-068, INV-036)', () => {
     expect(
       replay.json<{ items: { id: string }[] }>().items.map((item) => item.id),
     ).toEqual([accountId, goalId]);
+  });
+
+  it('opens the trash view for records in the trash, only with the trash', async () => {
+    const ordinary = await post({ term: 'aluguel' });
+    expect(ordinary.json()).toEqual({ items: [], nextCursor: null });
+
+    const response = await post({ includeTrash: true, term: 'aluguel' });
+    expect(response.statusCode).toBe(200);
+    expect(
+      response
+        .json<{ items: { id: string; lifecycle: string; route: string }[] }>()
+        .items.map(({ id, lifecycle, route }) => ({ id, lifecycle, route })),
+    ).toEqual([
+      {
+        id: trashedTransactionId,
+        lifecycle: 'trashed',
+        route: `/contas/${accountId}/movimentacoes?lifecycle=trashed#${trashedTransactionId}`,
+      },
+      {
+        // Labeled trashed by its account, but not in the journal's trash.
+        id: transactionOfTrashedAccountId,
+        lifecycle: 'trashed',
+        route: `/contas/${trashedAccountId}/movimentacoes#${transactionOfTrashedAccountId}`,
+      },
+      {
+        id: trashedCounterpartyId,
+        lifecycle: 'trashed',
+        route: `/entidades?lifecycle=trashed#${trashedCounterpartyId}`,
+      },
+    ]);
   });
 
   it('returns an empty result when nothing matches', async () => {

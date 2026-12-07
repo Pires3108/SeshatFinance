@@ -32,7 +32,7 @@ export class PrismaCounterpartySearchReader implements OwnedRecordSearchReader {
       this.type,
       Prisma.sql`
         SELECT id, title, NULL::text AS subtitle, lifecycle,
-          NULL::uuid AS account_id, folded
+          NULL::uuid AS account_id, lifecycle = 'trashed' AS in_trash, folded
         FROM (
           SELECT id, name AS title,
             CASE status::text WHEN 'eliminated' THEN 'trashed' ELSE status::text END

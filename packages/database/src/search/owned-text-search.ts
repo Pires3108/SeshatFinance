@@ -28,13 +28,15 @@ type SearchRow = Readonly<{
   subtitle: string | null;
   lifecycle: string;
   account_id: string | null;
+  in_trash: boolean;
   rank: number;
 }>;
 
 /**
  * Ranks and pages the rows of one module's owner-scoped candidate query.
  * `candidates` must select `id` (uuid), `title`, `subtitle`, `lifecycle`,
- * `account_id` (uuid or NULL) and `folded` (see {@link foldedColumn}), already
+ * `account_id` (uuid or NULL), `in_trash` (boolean: the record itself is in its
+ * module's trash) and `folded` (see {@link foldedColumn}), already
  * restricted to the owner and to the lifecycles the search may show. The term
  * is a bound parameter compared with `=` and `strpos()`, so `%`, `_` and `\`
  * are literal.
@@ -63,7 +65,7 @@ export async function searchOwnedText(
   const rows = await client.$queryRaw<SearchRow[]>`
     WITH candidates AS (${candidates}),
     ranked AS (
-      SELECT id, title, subtitle, lifecycle, account_id,
+      SELECT id, title, subtitle, lifecycle, account_id, in_trash,
         CASE
           WHEN folded = ${folded} THEN 0
           WHEN strpos(folded, ${folded}) = 1 THEN 1
@@ -73,7 +75,7 @@ export async function searchOwnedText(
       WHERE strpos(folded, ${folded}) > 0
     )
     SELECT id::text AS id, title, subtitle, lifecycle,
-      account_id::text AS account_id, rank::int AS rank
+      account_id::text AS account_id, in_trash, rank::int AS rank
     FROM ranked
     WHERE ${position}
     ORDER BY rank, id
@@ -82,6 +84,7 @@ export async function searchOwnedText(
   return rows.map((row) => ({
     accountId: row.account_id,
     id: row.id,
+    inTrash: row.in_trash,
     lifecycle: lifecycleOf(row.lifecycle),
     matchKind: matchKindOf(row.rank),
     subtitle: row.subtitle,

@@ -68,6 +68,7 @@ class MemoryReader implements OwnedRecordSearchReader {
       rows.map(({ rank, record }) => ({
         accountId: this.type === 'transaction' ? 'account-1' : null,
         id: record.id,
+        inTrash: record.lifecycle === 'trashed',
         lifecycle: record.lifecycle,
         matchKind: searchMatchKinds[rank] ?? 'substring',
         subtitle: null,

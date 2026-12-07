@@ -67,8 +67,12 @@ const types = new Set<string>(groupOrder.filter((key) => key !== 'page'));
 const lifecycles = new Set<string>(Object.keys(lifecycleLabels));
 const matchKinds = new Set<string>(['exact', 'prefix', 'substring']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-/** Only same-origin app paths: never an absolute or protocol-relative URL. */
-const APP_ROUTE = /^\/(?!\/)[A-Za-z0-9\-/]*(?:#[0-9a-f-]{36})?$/u;
+/**
+ * Only same-origin app paths: never an absolute or protocol-relative URL.
+ * The only query allowed is the trash view hint.
+ */
+const APP_ROUTE =
+  /^\/(?!\/)[A-Za-z0-9\-/]*(?:\?lifecycle=trashed)?(?:#[0-9a-f-]{36})?$/u;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

@@ -6,7 +6,13 @@ import { CounterpartyList } from './counterparty-list';
 
 export const metadata: Metadata = { title: 'Entidades | Seshat Finance' };
 
-export default function CounterpartiesPage(): ReactNode {
+/** `?lifecycle=trashed` opens the trash (linked from the global search). */
+export default async function CounterpartiesPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<ReactNode> {
+  const { lifecycle } = await searchParams;
   return (
     <div className="site-shell">
       <a className="skip-link" href="#main-content">
@@ -30,7 +36,9 @@ export default function CounterpartiesPage(): ReactNode {
             </p>
           </div>
         </div>
-        <CounterpartyList />
+        <CounterpartyList
+          initialView={lifecycle === 'trashed' ? 'trashed' : 'ordinary'}
+        />
       </main>
     </div>
   );

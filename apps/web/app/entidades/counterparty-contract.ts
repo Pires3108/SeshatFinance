@@ -5,6 +5,8 @@
 export type CounterpartyStatus =
   'active' | 'inactive' | 'merged' | 'eliminated';
 export type CounterpartyType = 'person' | 'company' | 'institution';
+/** `ordinary`: active and inactive; `trashed`: eliminated, not anonymized. */
+export type CounterpartyView = 'ordinary' | 'trashed';
 
 export type CounterpartySummary = Readonly<{
   id: string;
@@ -34,7 +36,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function toSummary(value: unknown): CounterpartySummary | null {
+function toSummary(
+  value: unknown,
+): Readonly<{ summary: CounterpartySummary; anonymized: boolean }> | null {
   if (
     !isRecord(value) ||
     typeof value.id !== 'string' ||
@@ -42,28 +46,45 @@ function toSummary(value: unknown): CounterpartySummary | null {
     typeof value.type !== 'string' ||
     !Object.hasOwn(counterpartyTypeLabels, value.type) ||
     typeof value.status !== 'string' ||
-    !Object.hasOwn(counterpartyStatusLabels, value.status)
+    !Object.hasOwn(counterpartyStatusLabels, value.status) ||
+    (value.anonymizedAt !== null && typeof value.anonymizedAt !== 'string')
   )
     return null;
   return {
-    id: value.id,
-    name: value.name,
-    type: value.type as CounterpartyType,
-    status: value.status as CounterpartyStatus,
+    summary: {
+      id: value.id,
+      name: value.name,
+      type: value.type as CounterpartyType,
+      status: value.status as CounterpartyStatus,
+    },
+    anonymized: value.anonymizedAt !== null,
   };
 }
 
+const viewStatuses: Readonly<
+  Record<CounterpartyView, ReadonlySet<CounterpartyStatus>>
+> = {
+  ordinary: new Set(['active', 'inactive']),
+  trashed: new Set(['eliminated']),
+};
+
 /**
  * Only the fields the page needs; null when the body is not a list of
- * counterparties. Merged ones resolve to their target and are not listed.
+ * counterparties. Merged ones resolve to their target and are not listed;
+ * anonymized ones keep no name and are never listed; eliminated ones only in
+ * the trash view.
  */
 export function parseCounterparties(
   value: unknown,
+  view: CounterpartyView = 'ordinary',
 ): readonly CounterpartySummary[] | null {
   if (!Array.isArray(value)) return null;
-  const summaries = value.map(toSummary);
-  if (summaries.some((summary) => summary === null)) return null;
-  return (summaries as CounterpartySummary[])
-    .filter((summary) => summary.status !== 'merged')
+  const parsed = value.map(toSummary);
+  if (parsed.some((item) => item === null)) return null;
+  return (parsed as NonNullable<(typeof parsed)[number]>[])
+    .filter(
+      (item) => !item.anonymized && viewStatuses[view].has(item.summary.status),
+    )
+    .map((item) => item.summary)
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }

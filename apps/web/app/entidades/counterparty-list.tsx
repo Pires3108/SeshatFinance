@@ -10,6 +10,7 @@ import {
   counterpartyTypeLabels,
   parseCounterparties,
   type CounterpartySummary,
+  type CounterpartyView,
 } from './counterparty-contract';
 
 type State =
@@ -18,20 +19,33 @@ type State =
   | { kind: 'error' }
   | { kind: 'ready'; items: readonly CounterpartySummary[] };
 
-/** Read-only list of the owner's counterparties; `#id` lands on one. */
-export function CounterpartyList(): ReactNode {
+/**
+ * Read-only list of the owner's counterparties; `#id` lands on one. The trash
+ * is shown only on request (`initialView` comes from `?lifecycle=trashed`).
+ */
+export function CounterpartyList({
+  initialView = 'ordinary',
+}: {
+  initialView?: CounterpartyView;
+}): ReactNode {
   const [state, setState] = useState<State>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const [view, setView] = useState<CounterpartyView>(initialView);
   useHashTarget(state.kind === 'ready');
 
   useEffect(() => {
     const controller = new AbortController();
     async function load(): Promise<void> {
       try {
-        const response = await fetch('/api/counterparties', {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
+        const response = await fetch(
+          view === 'trashed'
+            ? '/api/counterparties?status=eliminated'
+            : '/api/counterparties',
+          {
+            cache: 'no-store',
+            signal: controller.signal,
+          },
+        );
         if (controller.signal.aborted) return;
         if (response.status === 401) {
           setState({ kind: 'unauthorized' });
@@ -39,6 +53,7 @@ export function CounterpartyList(): ReactNode {
         }
         const items = parseCounterparties(
           response.ok ? await response.json() : null,
+          view,
         );
         setState(items === null ? { kind: 'error' } : { kind: 'ready', items });
       } catch {
@@ -49,8 +64,44 @@ export function CounterpartyList(): ReactNode {
     return () => {
       controller.abort();
     };
-  }, [attempt]);
+  }, [attempt, view]);
 
+  return (
+    <>
+      <p>
+        <label className="search-trash">
+          <input
+            checked={view === 'trashed'}
+            onChange={(event) => {
+              setState({ kind: 'loading' });
+              setView(event.target.checked ? 'trashed' : 'ordinary');
+            }}
+            type="checkbox"
+          />{' '}
+          Mostrar lixeira
+        </label>
+      </p>
+      <CounterpartyListBody
+        onRetry={() => {
+          setState({ kind: 'loading' });
+          setAttempt((previous) => previous + 1);
+        }}
+        state={state}
+        view={view}
+      />
+    </>
+  );
+}
+
+function CounterpartyListBody({
+  onRetry,
+  state,
+  view,
+}: {
+  onRetry: () => void;
+  state: State;
+  view: CounterpartyView;
+}): ReactNode {
   if (state.kind === 'loading')
     return <p role="status">Carregando entidades…</p>;
   if (state.kind === 'unauthorized')
@@ -65,20 +116,20 @@ export function CounterpartyList(): ReactNode {
       <>
         <p role="alert">Não foi possível carregar suas entidades.</p>
         <p>
-          <button
-            onClick={() => {
-              setState({ kind: 'loading' });
-              setAttempt((previous) => previous + 1);
-            }}
-            type="button"
-          >
+          <button onClick={onRetry} type="button">
             Tentar novamente
           </button>
         </p>
       </>
     );
   if (state.items.length === 0)
-    return <p role="status">Nenhuma entidade registrada.</p>;
+    return (
+      <p role="status">
+        {view === 'trashed'
+          ? 'Nenhuma entidade na lixeira.'
+          : 'Nenhuma entidade registrada.'}
+      </p>
+    );
   return (
     <ul aria-label="Entidades" className="account-list">
       {state.items.map((item) => (

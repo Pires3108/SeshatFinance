@@ -28,6 +28,7 @@ export class PrismaAccountSearchReader implements OwnedRecordSearchReader {
       Prisma.sql`
         SELECT id, name AS title, institution AS subtitle,
           lifecycle::text AS lifecycle, NULL::uuid AS account_id,
+          lifecycle::text = 'trashed' AS in_trash,
           ${foldedColumn(Prisma.sql`name`)} AS folded
         FROM accounts
         WHERE owner_id = ${ownerId}::uuid

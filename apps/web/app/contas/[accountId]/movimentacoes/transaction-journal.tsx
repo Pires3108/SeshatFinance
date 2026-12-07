@@ -115,8 +115,10 @@ function money(item: Transaction): string {
 
 export function TransactionJournal({
   accountId,
+  initialView = 'ordinary',
 }: {
   accountId: string;
+  initialView?: 'ordinary' | 'trashed';
 }): ReactNode {
   const [account, setAccount] = useState<AccountWithBalance | null>(null);
   const [items, setItems] = useState<readonly Transaction[]>([]);
@@ -138,7 +140,7 @@ export function TransactionJournal({
   const [openDetails, setOpenDetails] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [view, setView] = useState<'ordinary' | 'trashed'>('ordinary');
+  const [view, setView] = useState<'ordinary' | 'trashed'>(initialView);
   const [lifecycleBusyId, setLifecycleBusyId] = useState<string | null>(null);
 
   const load = useCallback(async (): Promise<void> => {

@@ -233,6 +233,7 @@ describe('Authorized global search in PostgreSQL (INV-036)', () => {
       {
         accountId: null,
         id: goalId,
+        inTrash: false,
         lifecycle: 'active',
         matchKind: 'substring',
         subtitle: null,
@@ -363,6 +364,71 @@ describe('Authorized global search in PostgreSQL (INV-036)', () => {
         `${trashedTransaction}:trashed`,
       ].sort(),
     );
+  });
+
+  it('treats transactions of a trashed account as trashed, but keeps their own state', async () => {
+    const owner = randomUUID();
+    const trashedAccount = await account(owner, 'Conta velha', 'trashed');
+    const activeAccount = await account(owner, 'Conta nova');
+    const ofTrashedAccount = await transaction(
+      owner,
+      trashedAccount,
+      'Aluguel antigo',
+    );
+    const trashedOfTrashedAccount = await transaction(
+      owner,
+      trashedAccount,
+      'Aluguel descartado',
+      'trashed',
+    );
+    const trashedOfActiveAccount = await transaction(
+      owner,
+      activeAccount,
+      'Aluguel apagado',
+      'trashed',
+    );
+    const active = await transaction(owner, activeAccount, 'Aluguel atual');
+
+    const states = (items: readonly OwnedRecordSummary[]): string[] =>
+      items
+        .map((item) => `${item.id}:${item.lifecycle}:${String(item.inTrash)}`)
+        .sort();
+    expect(states(await allPages(owner, 'aluguel'))).toEqual([
+      `${active}:active:false`,
+    ]);
+    expect(states(await allPages(owner, 'aluguel', true))).toEqual(
+      [
+        `${active}:active:false`,
+        `${ofTrashedAccount}:trashed:false`,
+        `${trashedOfTrashedAccount}:trashed:true`,
+        `${trashedOfActiveAccount}:trashed:true`,
+      ].sort(),
+    );
+  });
+
+  it('never lists anonymized counterparties, not even with the trash', async () => {
+    const owner = randomUUID();
+    const eliminated = await counterparty(
+      owner,
+      'Fulano lixeira',
+      'eliminated',
+    );
+    const anonymized = await counterparty(
+      owner,
+      'Fulano anônimo',
+      'eliminated',
+    );
+    await db().query(
+      `UPDATE counterparties
+       SET eliminated_at = $1, anonymized_at = $2
+       WHERE id = $3`,
+      [new Date(now.getTime() - 31 * 86_400_000), now, anonymized],
+    );
+
+    const items = await allPages(owner, 'fulano', true);
+    expect(items.map((item) => [item.id, item.inTrash])).toEqual([
+      [eliminated, true],
+    ]);
   });
 
   it('ranks exact, prefix and substring and pages stably across modules', async () => {
