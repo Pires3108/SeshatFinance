@@ -188,7 +188,7 @@ export type paths = {
         };
         /**
          * List purchases of an owned credit card
-         * @description Filters combine with AND (ADR-049). At most 500 purchases, by date then id; use the totals endpoint for the whole selection.
+         * @description Filters combine with AND (ADR-049). The cycle filters (cycleClosesOn, cycleFrom/cycleTo, invoiceStatus, settlementDeclared) apply to the cycles where the purchase is charged: its own cycle without an installment plan, otherwise the cycles of its installments not removed by a prepayment or renegotiation, and of a prepayment (ADR-042). A purchase matches when one such cycle meets all of them. At most 500 purchases, by date then id; use the totals endpoint for the whole selection.
          */
         readonly get: operations["CardPurchaseController_list"];
         readonly put?: never;
@@ -209,7 +209,7 @@ export type paths = {
         };
         /**
          * Totals of the purchases of an owned credit card
-         * @description Per currency, over every purchase that matches the same filters as the list. Separate from the journal totals: a purchase is a card obligation, not an account entry.
+         * @description Per currency, over every purchase that matches the same filters as the list; count is the number of purchases. Without a cycle filter, amount is the sum of the purchase amounts. With a cycle filter, amount is the sum of the charges of those purchases in the matching cycles (installments and prepayments), so the total of one cycle agrees with the invoice composition (ADR-042, ADR-049). Separate from the journal totals: a purchase is a card obligation, not an account entry.
          */
         readonly get: operations["CardPurchaseController_totals"];
         readonly put?: never;
@@ -332,7 +332,7 @@ export type paths = {
         };
         /**
          * List owned loans with their pending balance
-         * @description Filters combine with AND (ADR-049).
+         * @description Filters combine with AND (ADR-049). Without a filter, at most the 200 most recent loans; with a filter, every matching loan. The totals endpoint always covers every matching loan.
          */
         readonly get: operations["LoanController_list"];
         readonly put?: never;
@@ -353,7 +353,7 @@ export type paths = {
         };
         /**
          * Totals of owned loans
-         * @description Per currency, over every owned loan that matches the same filters as the list. Separate from the journal totals: declared loan events are not account entries.
+         * @description Per currency, over every owned loan that matches the same filters as the list, including those beyond the 200 most recent an unfiltered list returns. Separate from the journal totals: declared loan events are not account entries.
          */
         readonly get: operations["LoanController_totals"];
         readonly put?: never;
@@ -3089,17 +3089,17 @@ export interface operations {
     readonly CardPurchaseController_list: {
         readonly parameters: {
             readonly query?: {
-                /** @description Only purchases of the cycle closing on this date */
+                /** @description Only purchases charged in the cycle closing on this date (the purchase cycle, or the cycle of an installment) */
                 readonly cycleClosesOn?: string;
-                /** @description Cycles closing on or after this date */
+                /** @description Charged in cycles closing on or after this date */
                 readonly cycleFrom?: string;
-                /** @description Cycles closing before this date (exclusive) */
+                /** @description Charged in cycles closing before this date (exclusive) */
                 readonly cycleTo?: string;
                 /** @description true: purchases with an installment plan; false: without */
                 readonly installment?: "true" | "false";
-                /** @description State of the invoice of the purchase cycle; a cycle without invoice is open */
+                /** @description State of the invoice of a cycle where the purchase is charged; a cycle without invoice is open */
                 readonly invoiceStatus?: "open" | "closed";
-                /** @description true: a settlement (linked account entry) was declared for the invoice of the cycle */
+                /** @description true: a settlement (linked account entry) was declared for the invoice of a cycle where the purchase is charged; false: for a cycle without one */
                 readonly settlementDeclared?: "true" | "false";
             };
             readonly header?: never;
@@ -3263,17 +3263,17 @@ export interface operations {
     readonly CardPurchaseController_totals: {
         readonly parameters: {
             readonly query?: {
-                /** @description Only purchases of the cycle closing on this date */
+                /** @description Only purchases charged in the cycle closing on this date (the purchase cycle, or the cycle of an installment) */
                 readonly cycleClosesOn?: string;
-                /** @description Cycles closing on or after this date */
+                /** @description Charged in cycles closing on or after this date */
                 readonly cycleFrom?: string;
-                /** @description Cycles closing before this date (exclusive) */
+                /** @description Charged in cycles closing before this date (exclusive) */
                 readonly cycleTo?: string;
                 /** @description true: purchases with an installment plan; false: without */
                 readonly installment?: "true" | "false";
-                /** @description State of the invoice of the purchase cycle; a cycle without invoice is open */
+                /** @description State of the invoice of a cycle where the purchase is charged; a cycle without invoice is open */
                 readonly invoiceStatus?: "open" | "closed";
-                /** @description true: a settlement (linked account entry) was declared for the invoice of the cycle */
+                /** @description true: a settlement (linked account entry) was declared for the invoice of a cycle where the purchase is charged; false: for a cycle without one */
                 readonly settlementDeclared?: "true" | "false";
             };
             readonly header?: never;
