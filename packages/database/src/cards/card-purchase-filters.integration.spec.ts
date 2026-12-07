@@ -329,10 +329,7 @@ describe('card purchase filters in PostgreSQL (US-069)', () => {
       await ten({ cycleFrom: '2027-04-01', cycleTo: '2027-07-01' }),
     ).toEqual([]);
     expect(await ten({ invoiceStatus: 'closed' })).toEqual(['tenPlan']);
-    expect(await ten({ invoiceStatus: 'open' })).toEqual([
-      'tenPlan',
-      'single',
-    ]);
+    expect(await ten({ invoiceStatus: 'open' })).toEqual(['tenPlan', 'single']);
     expect(await ten({ settlementDeclared: true })).toEqual(['tenPlan']);
     expect(
       await ten({ installment: false, settlementDeclared: false }),

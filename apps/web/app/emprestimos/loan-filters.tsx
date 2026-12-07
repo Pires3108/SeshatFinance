@@ -47,7 +47,7 @@ export function LoanTotals({
         <ul>
           {totals.map((total) => (
             <li
-              key={`${total.currencyCode}-${total.currencyMinorUnitScale}`}
+              key={`${total.currencyCode}-${String(total.currencyMinorUnitScale)}`}
             >
               <strong>{total.currencyCode}</strong>
               <span>Principal: {money(total, total.principal)}</span>

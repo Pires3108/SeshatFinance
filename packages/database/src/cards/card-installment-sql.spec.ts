@@ -22,7 +22,9 @@ describe('card installment SQL', () => {
     const sql = installmentNotRemoved('i').sql;
     expect(sql).toMatch(REMOVAL);
     expect(sql).toContain('c."plan_id" = "i"."plan_id"');
-    expect(sql).toContain('c."effective_cycle_closes_on" < "i"."cycle_closes_on"');
+    expect(sql).toContain(
+      'c."effective_cycle_closes_on" < "i"."cycle_closes_on"',
+    );
     expect(sql).toContain(changeNotReversed('c').sql);
   });
 
