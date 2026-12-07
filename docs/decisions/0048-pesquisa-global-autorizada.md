@@ -14,7 +14,7 @@ A web consulta o catálogo de navegação localmente. Os registros são consulta
 
 Cada módulo pesquisa seus próprios registros e usa a titularidade e o ciclo de vida como parte da consulta. A busca distingue o histórico arquivado da lixeira. A lixeira só é consultada quando selecionada explicitamente.
 
-A busca trata maiúsculas e diacríticos na comparação e interpreta o termo como texto literal. Coincidência exata, prefixo e trecho determinam a ordem, com desempate estável por tipo e identificador. As rotas de destino continuam sujeitas à autorização. A resposta inclui o resumo necessário à navegação e um cursor quando há mais resultados.
+A busca trata maiúsculas e diacríticos na comparação e interpreta o termo como texto literal. O termo tem as bordas aparadas e cada sequência de espaços reduzida a um espaço, da mesma forma no servidor e no catálogo de páginas; o texto armazenado é comparado como está. Coincidência exata, prefixo e trecho determinam a ordem, com desempate estável por tipo e identificador. As rotas de destino continuam sujeitas à autorização. A resposta inclui o resumo necessário à navegação e um cursor quando há mais resultados.
 
 ## Consequências
 
