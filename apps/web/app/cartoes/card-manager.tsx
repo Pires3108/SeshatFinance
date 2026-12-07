@@ -12,6 +12,7 @@ import {
 
 import type { AccountWithBalance } from '../accounts/account-contract';
 import { CardInvoices } from './card-invoices';
+import { CardPurchaseSearch } from './card-purchase-search';
 import { CardPurchases } from './card-purchases';
 import {
   boundaryLabels,
@@ -453,6 +454,7 @@ export function CardManager(): ReactNode {
                       }));
                     }}
                   />
+                  <CardPurchaseSearch card={card} />
                   <CardInvoices
                     card={card}
                     refreshToken={refreshTokens[card.id] ?? 0}

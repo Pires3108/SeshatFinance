@@ -5,10 +5,9 @@ import {
   forwardToApi,
   isUuid,
 } from '../../../../../lib/forward-to-api';
+import { purchaseQuery } from './purchase-query';
 
 type Context = Readonly<{ params: Promise<{ cardId: string }> }>;
-
-const CIVIL_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
 export async function GET(
   request: Request,
@@ -16,10 +15,8 @@ export async function GET(
 ): Promise<NextResponse> {
   const { cardId } = await context.params;
   if (!isUuid(cardId)) return errorResponse('not_found');
-  const cycle = new URL(request.url).searchParams.get('cycleClosesOn');
-  if (cycle !== null && !CIVIL_DATE.test(cycle))
-    return errorResponse('invalid_input');
-  const query = cycle === null ? '' : `?cycleClosesOn=${cycle}`;
+  const query = purchaseQuery(request);
+  if (query === null) return errorResponse('invalid_input');
   return forwardToApi(
     request,
     `/api/v1/credit-cards/${cardId}/purchases${query}`,
