@@ -250,6 +250,16 @@ export function addDays(date: string, days: number): string {
   return value.toISOString().slice(0, 10);
 }
 
+/**
+ * Noon UTC of the first day of a month. `Date.UTC` maps years 0-99 to
+ * 1900-1999, so the year is set apart with `setUTCFullYear`.
+ */
+function monthStart(year: number, index: number): Date {
+  const value = new Date(Date.UTC(2000, 0, 1, 12));
+  value.setUTCFullYear(year, index, 1);
+  return value;
+}
+
 /** `[first day, first day of next month)` of a `YYYY-MM` month. */
 export function monthPeriod(
   month: string,
@@ -259,8 +269,8 @@ export function monthPeriod(
   const year = Number(match[1]);
   const index = Number(match[2]) - 1;
   if (index < 0 || index > 11 || year < 2 || year > 9997) return null;
-  const from = new Date(Date.UTC(year, index, 1, 12));
-  const to = new Date(Date.UTC(year, index + 1, 1, 12));
+  const from = monthStart(year, index);
+  const to = monthStart(year, index + 1);
   return {
     from: from.toISOString().slice(0, 10),
     to: to.toISOString().slice(0, 10),
@@ -279,8 +289,9 @@ export function periodMonth(filters: JournalFilters): string | null {
 
 export function shiftMonth(month: string, direction: -1 | 1): string {
   const [year = 0, index = 1] = month.split('-').map(Number);
-  const value = new Date(Date.UTC(year, index - 1 + direction, 1, 12));
-  return value.toISOString().slice(0, 7);
+  return monthStart(year, index - 1 + direction)
+    .toISOString()
+    .slice(0, 7);
 }
 
 /** Today's `YYYY-MM-DD` in the holder's IANA time zone. */
@@ -398,7 +409,7 @@ export function filterChips(
   if (filters.trashed)
     chips.push({
       key: 'lifecycle',
-      label: 'Lixeira',
+      label: 'Ver lixeira',
       remove: (current) => ({ ...current, trashed: false }),
     });
   return chips;
@@ -449,10 +460,18 @@ export function totalLines(
 }
 
 /** Polite announcement: only counts, never descriptions or amounts. */
-export function countMessage(shown: number, matching: number): string {
-  if (matching === 0) return 'Nenhuma movimentação encontrada.';
+/** `trashed`: the list shows only the trash, and the message says so. */
+export function countMessage(
+  shown: number,
+  matching: number,
+  trashed = false,
+): string {
+  const where = trashed ? ' na lixeira' : '';
+  if (matching === 0) return `Nenhuma movimentação${where} encontrada.`;
   const of =
-    matching === 1 ? '1 movimentação' : `${String(matching)} movimentações`;
+    matching === 1
+      ? `1 movimentação${where}`
+      : `${String(matching)} movimentações${where}`;
   return shown >= matching
     ? `${of} encontrada${matching === 1 ? '' : 's'}.`
     : `Exibindo ${String(shown)} de ${of}.`;

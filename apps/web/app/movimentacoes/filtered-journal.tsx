@@ -611,7 +611,7 @@ export function FilteredJournal({
               }}
               type="checkbox"
             />{' '}
-            Incluir lixeira
+            Ver lixeira
           </label>
           <span className="account-note">
             Com esta opção, a lista mostra somente as movimentações na lixeira.
@@ -692,7 +692,7 @@ export function FilteredJournal({
       </div>
       <p aria-live="polite" className="account-note" role="status">
         {listing.kind === 'ready'
-          ? countMessage(listing.items.length, matching)
+          ? countMessage(listing.items.length, matching, filters.trashed)
           : listing.kind === 'loading' && filters.from !== null
             ? 'Carregando movimentações…'
             : ''}

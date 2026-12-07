@@ -167,7 +167,7 @@ describe('filter changes', () => {
       'Conta: Conta corrente',
       'Tipo: Receitas',
       'Somente pagamentos de dívida',
-      'Lixeira',
+      'Ver lixeira',
     ]);
     const withoutAccount = chips[0]?.remove(base);
     expect(withoutAccount?.ids.accountId).toEqual([]);
@@ -206,6 +206,19 @@ describe('periods', () => {
     expect(shiftMonth('2026-01', -1)).toBe('2025-12');
     expect(shiftMonth('2026-12', 1)).toBe('2027-01');
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+  });
+
+  it('keeps years below 100 instead of mapping them to the 1900s', () => {
+    expect(monthPeriod('0050-03')).toEqual({
+      from: '0050-03-01',
+      to: '0050-04-01',
+    });
+    expect(monthPeriod('0099-12')).toEqual({
+      from: '0099-12-01',
+      to: '0100-01-01',
+    });
+    expect(shiftMonth('0050-01', -1)).toBe('0049-12');
+    expect(shiftMonth('0099-12', 1)).toBe('0100-01');
   });
 
   it('labels a custom period with its inclusive last day', () => {
@@ -265,6 +278,16 @@ describe('totals', () => {
     expect(countMessage(1, 1)).toBe('1 movimentação encontrada.');
     expect(countMessage(50, 120)).toBe('Exibindo 50 de 120 movimentações.');
     expect(countMessage(120, 120)).toBe('120 movimentações encontradas.');
+    // With "Ver lixeira" the list holds only the trash.
+    expect(countMessage(0, 0, true)).toBe(
+      'Nenhuma movimentação na lixeira encontrada.',
+    );
+    expect(countMessage(1, 1, true)).toBe(
+      '1 movimentação na lixeira encontrada.',
+    );
+    expect(countMessage(50, 120, true)).toBe(
+      'Exibindo 50 de 120 movimentações na lixeira.',
+    );
   });
 });
 
