@@ -5,6 +5,7 @@ import {
   ListCardPurchasesUseCase,
   RegisterCardPurchaseUseCase,
   ResolveAuthenticatedActorUseCase,
+  SummarizeCardPurchasesUseCase,
 } from '@seshat/application';
 import { CardPurchase, CivilDate, Currency, Money } from '@seshat/domain';
 import { Test } from '@nestjs/testing';
@@ -47,10 +48,14 @@ describe('Card purchase HTTP boundary', () => {
       .fn<ListCardPurchasesUseCase['execute']>()
       .mockRejectedValue(new CreditCardNotFoundError()),
   };
+  const summarize = {
+    execute: vi.fn<SummarizeCardPurchasesUseCase['execute']>(),
+  };
 
   beforeEach(async (): Promise<void> => {
     register.execute.mockReset();
     list.execute.mockClear();
+    summarize.execute.mockReset();
     const testingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
@@ -60,6 +65,8 @@ describe('Card purchase HTTP boundary', () => {
       .useValue(register)
       .overrideProvider(ListCardPurchasesUseCase)
       .useValue(list)
+      .overrideProvider(SummarizeCardPurchasesUseCase)
+      .useValue(summarize)
       .compile();
     application = testingModule.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
@@ -149,5 +156,54 @@ describe('Card purchase HTTP boundary', () => {
       cardId,
       cycleClosesOn: '2026-10-28',
     });
+  });
+
+  it('passes the debt filters and totals per currency (US-069)', async () => {
+    summarize.execute.mockResolvedValue([
+      {
+        amount: Money.fromDecimal('335.00', Currency.create('BRL', 2)),
+        count: 3,
+      },
+    ]);
+    const response = await application.inject({
+      headers: { authorization: headers.authorization },
+      method: 'GET',
+      url: `/api/v1/credit-cards/${cardId}/purchases/totals?cycleFrom=2026-09-01&cycleTo=2026-11-01&installment=true&invoiceStatus=closed&settlementDeclared=false`,
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([
+      {
+        amount: '335.00',
+        count: 3,
+        currencyCode: 'BRL',
+        currencyMinorUnitScale: 2,
+      },
+    ]);
+    expect(summarize.execute).toHaveBeenCalledWith({
+      actorId,
+      cardId,
+      cycleFrom: '2026-09-01',
+      cycleTo: '2026-11-01',
+      installment: true,
+      invoiceStatus: 'closed',
+      settlementDeclared: false,
+    });
+  });
+
+  it('does not total purchases of another actor card and validates filters', async () => {
+    summarize.execute.mockRejectedValue(new CreditCardNotFoundError());
+    const foreign = await application.inject({
+      headers: { authorization: headers.authorization },
+      method: 'GET',
+      url: `/api/v1/credit-cards/${cardId}/purchases/totals`,
+    });
+    expect(foreign.statusCode).toBe(404);
+    const invalid = await application.inject({
+      headers: { authorization: headers.authorization },
+      method: 'GET',
+      url: `/api/v1/credit-cards/${cardId}/purchases/totals?invoiceStatus=paid`,
+    });
+    expect(invalid.statusCode).toBe(400);
   });
 });

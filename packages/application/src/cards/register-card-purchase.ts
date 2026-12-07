@@ -1,6 +1,7 @@
 import {
   CardInvoice,
   CardPurchase,
+  CivilDate,
   Currency,
   FinancialAuditEvent,
   Money,
@@ -209,27 +210,108 @@ export class RegisterCardPurchaseUseCase {
   }
 }
 
+/**
+ * Debt and installment filters of a card's purchases (US-069, RF-071,
+ * ADR-049). They combine with AND; an absent filter does not restrict.
+ */
+export type CardPurchaseFilters = Readonly<{
+  /** Exactly this cycle (closing date). */
+  cycleClosesOn?: string | undefined;
+  /** Cycle closing date in `[cycleFrom, cycleTo)`, civil dates. */
+  cycleFrom?: string | undefined;
+  cycleTo?: string | undefined;
+  /** True: the purchase has an installment plan. */
+  installment?: boolean | undefined;
+  /** State of the invoice of its cycle; a cycle without invoice is open. */
+  invoiceStatus?: 'open' | 'closed' | undefined;
+  /** True: a settlement was declared for the invoice of its cycle. */
+  settlementDeclared?: boolean | undefined;
+}>;
+
+/** Per-currency totals of a purchase selection; currencies never mix. */
+export type CardPurchaseTotal = Readonly<{ amount: Money; count: number }>;
+
+export interface CardPurchaseQueryRepository {
+  /** Owner-scoped; at most the first 500 purchases by date then id. */
+  listForCardFiltered(
+    cardId: string,
+    ownerId: string,
+    filters: CardPurchaseFilters,
+  ): Promise<readonly CardPurchase[]>;
+  /** Over every matching purchase, without the list cap. */
+  totalsForCard(
+    cardId: string,
+    ownerId: string,
+    filters: CardPurchaseFilters,
+  ): Promise<readonly CardPurchaseTotal[]>;
+}
+
+export class InvalidCardPurchaseFilterError extends Error {
+  public constructor() {
+    super('Invalid card purchase filter.');
+    this.name = 'InvalidCardPurchaseFilterError';
+  }
+}
+
 export class ListCardPurchasesUseCase {
   public constructor(
     private readonly cards: CreditCardRepository,
-    private readonly purchases: CardPurchaseRepository,
+    private readonly purchases: CardPurchaseQueryRepository,
   ) {}
 
   public async execute(
     query: Readonly<{
       actorId: string;
       cardId: string;
-      cycleClosesOn?: string;
-    }>,
+    }> &
+      CardPurchaseFilters,
   ): Promise<readonly CardPurchase[]> {
-    const card = await this.cards.findByIdForOwner(query.cardId, query.actorId);
+    const { actorId, cardId, ...filters } = query;
+    assertCardPurchaseFilters(filters);
+    const card = await this.cards.findByIdForOwner(cardId, actorId);
     if (card === null) throw new CreditCardNotFoundError();
-    return this.purchases.listForCard(
-      card.id,
-      query.actorId,
-      query.cycleClosesOn,
-    );
+    return this.purchases.listForCardFiltered(card.id, actorId, filters);
   }
+}
+
+/** Totals of a card's purchases under the same filters as the list. */
+export class SummarizeCardPurchasesUseCase {
+  public constructor(
+    private readonly cards: CreditCardRepository,
+    private readonly purchases: CardPurchaseQueryRepository,
+  ) {}
+
+  public async execute(
+    query: Readonly<{ actorId: string; cardId: string }> & CardPurchaseFilters,
+  ): Promise<readonly CardPurchaseTotal[]> {
+    const { actorId, cardId, ...filters } = query;
+    assertCardPurchaseFilters(filters);
+    const card = await this.cards.findByIdForOwner(cardId, actorId);
+    if (card === null) throw new CreditCardNotFoundError();
+    return this.purchases.totalsForCard(card.id, actorId, filters);
+  }
+}
+
+function assertCardPurchaseFilters(filters: CardPurchaseFilters): void {
+  try {
+    for (const value of [
+      filters.cycleClosesOn,
+      filters.cycleFrom,
+      filters.cycleTo,
+    ]) {
+      if (value !== undefined) CivilDate.parse(value);
+    }
+  } catch {
+    throw new InvalidCardPurchaseFilterError();
+  }
+  if (
+    filters.cycleFrom !== undefined &&
+    filters.cycleTo !== undefined &&
+    CivilDate.parse(filters.cycleFrom).compare(
+      CivilDate.parse(filters.cycleTo),
+    ) >= 0
+  )
+    throw new InvalidCardPurchaseFilterError();
 }
 
 const dateFields = new Set(['createdAt', 'occurredAt']);

@@ -14,6 +14,7 @@ import {
   type LoanExcessClassification,
   type LoanSnapshot,
   type LoanState,
+  type LoanStatus,
 } from '@seshat/domain';
 
 import {
@@ -264,6 +265,39 @@ export class CreateLoanUseCase {
   }
 }
 
+/**
+ * Debt filters of the loan context (US-069, RF-071, ADR-049). They combine
+ * with AND; an absent filter does not restrict.
+ */
+export type LoanFilters = Readonly<{
+  status?: LoanStatus | undefined;
+  direction?: LoanDirection | undefined;
+  counterpartyId?: string | undefined;
+  /** Contract date in `[contractedFrom, contractedTo)`, civil dates. */
+  contractedFrom?: string | undefined;
+  contractedTo?: string | undefined;
+  /** True: more than one installment (parcelado); false: a single one. */
+  installment?: boolean | undefined;
+  /** True: a non-reversed payment or prepayment was declared. */
+  paymentDeclared?: boolean | undefined;
+}>;
+
+/** Per-currency totals of a loan selection; currencies never mix. */
+export type LoanTotal = Readonly<{
+  count: number;
+  principal: Money;
+  total: Money;
+  paidTotal: Money;
+  pending: Money;
+}>;
+
+export class InvalidLoanFilterError extends Error {
+  public constructor() {
+    super('Invalid loan filter.');
+    this.name = 'InvalidLoanFilterError';
+  }
+}
+
 export class ListLoansUseCase {
   public constructor(
     private readonly loans: LoanRepository,
@@ -272,13 +306,118 @@ export class ListLoansUseCase {
 
   public async execute(
     actorId: string,
-    options?: Readonly<{ all?: boolean }>,
+    options?: Readonly<{ all?: boolean; filters?: LoanFilters }>,
   ): Promise<readonly LoanView[]> {
+    const filters = options?.filters;
+    if (filters === undefined || !hasLoanFilter(filters)) {
+      const today = await this.calendar.today(actorId);
+      return (await this.loans.listForOwner(actorId, options)).map((record) =>
+        withState(record, today),
+      );
+    }
+    assertLoanFilters(filters);
     const today = await this.calendar.today(actorId);
-    return (await this.loans.listForOwner(actorId, options)).map((record) =>
-      withState(record, today),
+    // A filter reads every owned loan, so the selection is never cut short.
+    return (await this.loans.listForOwner(actorId, { all: true }))
+      .map((record) => withState(record, today))
+      .filter((view) => matchesLoanFilters(view, filters));
+  }
+}
+
+/** Totals of every owned loan that matches the filters (US-069). */
+export class SummarizeLoansUseCase {
+  public constructor(private readonly list: ListLoansUseCase) {}
+
+  public async execute(
+    actorId: string,
+    filters: LoanFilters = {},
+  ): Promise<readonly LoanTotal[]> {
+    assertLoanFilters(filters);
+    const views = await this.list.execute(actorId, { all: true, filters });
+    return summarizeLoans(views);
+  }
+}
+
+function hasLoanFilter(filters: LoanFilters): boolean {
+  return Object.values(filters).some((value) => value !== undefined);
+}
+
+function assertLoanFilters(filters: LoanFilters): void {
+  try {
+    const from =
+      filters.contractedFrom === undefined
+        ? null
+        : CivilDate.parse(filters.contractedFrom);
+    const to =
+      filters.contractedTo === undefined
+        ? null
+        : CivilDate.parse(filters.contractedTo);
+    if (from !== null && to !== null && from.compare(to) >= 0)
+      throw new InvalidLoanFilterError();
+  } catch {
+    throw new InvalidLoanFilterError();
+  }
+}
+
+export function matchesLoanFilters(
+  view: LoanView,
+  filters: LoanFilters,
+): boolean {
+  const value = view.loan.toSnapshot();
+  const contracted = CivilDate.parse(value.contractedOn);
+  return (
+    (filters.status === undefined || view.state.status === filters.status) &&
+    (filters.direction === undefined ||
+      value.direction === filters.direction) &&
+    (filters.counterpartyId === undefined ||
+      value.counterpartyId === filters.counterpartyId.toLowerCase()) &&
+    (filters.contractedFrom === undefined ||
+      contracted.compare(CivilDate.parse(filters.contractedFrom)) >= 0) &&
+    (filters.contractedTo === undefined ||
+      contracted.compare(CivilDate.parse(filters.contractedTo)) < 0) &&
+    (filters.installment === undefined ||
+      value.count > 1 === filters.installment) &&
+    (filters.paymentDeclared === undefined ||
+      !view.state.paidTotal.isZero() === filters.paymentDeclared)
+  );
+}
+
+/** Sums each currency on its own, ordered by currency code. */
+export function summarizeLoans(
+  views: readonly LoanView[],
+): readonly LoanTotal[] {
+  const totals = new Map<string, LoanTotal>();
+  for (const view of views) {
+    const value = view.loan.toSnapshot();
+    const principal = Money.restore(value.principal);
+    const total = value.installments.reduce(
+      (sum, item) => sum.add(Money.restore(item.amount)),
+      Money.fromMinorUnits(0n, principal.currency),
+    );
+    const key = `${principal.currency.code}:${String(principal.currency.minorUnitScale)}`;
+    const current = totals.get(key);
+    totals.set(
+      key,
+      current === undefined
+        ? {
+            count: 1,
+            paidTotal: view.state.paidTotal,
+            pending: view.state.pending,
+            principal,
+            total,
+          }
+        : {
+            count: current.count + 1,
+            paidTotal: current.paidTotal.add(view.state.paidTotal),
+            pending: current.pending.add(view.state.pending),
+            principal: current.principal.add(principal),
+            total: current.total.add(total),
+          },
     );
   }
+  return [...totals.entries()]
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([, total]) => total);
 }
 
 export class GetLoanUseCase {

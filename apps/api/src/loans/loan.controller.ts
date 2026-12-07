@@ -1,7 +1,11 @@
 import {
   CreateLoanUseCase,
   GetLoanUseCase,
+  InvalidLoanFilterError,
   ListLoansUseCase,
+  SummarizeLoansUseCase,
+  type LoanFilters,
+  type LoanTotal,
   LoanCounterpartyUnavailableError,
   LoanEventInFutureError,
   LoanNotFoundError,
@@ -26,6 +30,7 @@ import {
   type LoanEvent,
 } from '@seshat/domain';
 import {
+  applyDecorators,
   BadRequestException,
   Body,
   Controller,
@@ -35,6 +40,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   UnauthorizedException,
   UnprocessableEntityException,
@@ -51,6 +57,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiTags,
   ApiUnauthorizedResponse,
   ApiUnprocessableEntityResponse,
@@ -271,6 +278,43 @@ const loanSchema: SchemaObject = {
   type: 'object',
 };
 
+const listFlag = z
+  .enum(['true', 'false'])
+  .transform((value) => value === 'true')
+  .optional();
+const listQuerySchema = z.object({
+  contractedFrom: z.iso.date().optional(),
+  contractedTo: z.iso.date().optional(),
+  counterpartyId: z.uuid().optional(),
+  direction: z.enum(['payable', 'receivable']).optional(),
+  installment: listFlag,
+  paymentDeclared: listFlag,
+  status: z.enum(['active', 'settled', 'renegotiated']).optional(),
+});
+type ListQuery = z.infer<typeof listQuerySchema>;
+
+type LoanTotalResponse = Readonly<{
+  count: number;
+  currencyCode: string;
+  currencyMinorUnitScale: number;
+  paidTotal: string;
+  pending: string;
+  principal: string;
+  total: string;
+}>;
+const loanTotalProperties: Record<string, SchemaObject> = {
+  count: { minimum: 0, type: 'integer' },
+  currencyCode: { pattern: '^[A-Z]{3}$', type: 'string' },
+  currencyMinorUnitScale: { maximum: 18, minimum: 0, type: 'integer' },
+  paidTotal: decimal,
+  pending: {
+    ...decimal,
+    description: 'Negative when a declared credit exceeds what is owed.',
+  },
+  principal: decimal,
+  total: decimal,
+};
+
 @Controller('loans')
 @ApiTags('loans')
 @ApiBearerAuth()
@@ -280,6 +324,8 @@ export class LoanController {
   public constructor(
     @Inject(CreateLoanUseCase) private readonly createLoan: CreateLoanUseCase,
     @Inject(ListLoansUseCase) private readonly listLoans: ListLoansUseCase,
+    @Inject(SummarizeLoansUseCase)
+    private readonly summarizeLoans: SummarizeLoansUseCase,
     @Inject(GetLoanUseCase) private readonly getLoan: GetLoanUseCase,
     @Inject(RecordLoanEventUseCase)
     private readonly recordEvent: RecordLoanEventUseCase,
@@ -334,12 +380,62 @@ export class LoanController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'List owned loans with their pending balance' })
+  @ApiOperation({
+    description: 'Filters combine with AND (ADR-049).',
+    summary: 'List owned loans with their pending balance',
+  })
+  @LoanFilterQueries()
   @ApiOkResponse({ schema: { items: loanSchema, type: 'array' } })
+  @ApiBadRequestResponse({ description: 'Invalid filter' })
   public async list(
     @Req() request: FastifyRequest,
+    @Query(new ZodValidationPipe(listQuerySchema)) query: ListQuery,
   ): Promise<readonly LoanResponse[]> {
-    return (await this.listLoans.execute(this.actorId(request))).map(mapLoan);
+    try {
+      const filters = loanFiltersOf(query);
+      return (
+        await this.listLoans.execute(
+          this.actorId(request),
+          filters === undefined ? undefined : { filters },
+        )
+      ).map(mapLoan);
+    } catch (error) {
+      throw mapError(error);
+    }
+  }
+
+  @Get('totals')
+  @ApiOperation({
+    description:
+      'Per currency, over every owned loan that matches the same filters as the list. Separate from the journal totals: declared loan events are not account entries.',
+    summary: 'Totals of owned loans',
+  })
+  @LoanFilterQueries()
+  @ApiOkResponse({
+    schema: {
+      items: {
+        properties: loanTotalProperties,
+        required: Object.keys(loanTotalProperties),
+        type: 'object',
+      },
+      type: 'array',
+    },
+  })
+  @ApiBadRequestResponse({ description: 'Invalid filter' })
+  public async totals(
+    @Req() request: FastifyRequest,
+    @Query(new ZodValidationPipe(listQuerySchema)) query: ListQuery,
+  ): Promise<readonly LoanTotalResponse[]> {
+    try {
+      return (
+        await this.summarizeLoans.execute(
+          this.actorId(request),
+          loanFiltersOf(query) ?? {},
+        )
+      ).map(mapLoanTotal);
+    } catch (error) {
+      throw mapError(error);
+    }
   }
 
   @Get(':loanId')
@@ -607,9 +703,95 @@ function mapEvent(
   };
 }
 
+function LoanFilterQueries(): MethodDecorator {
+  return applyDecorators(
+    ApiQuery({
+      enum: ['active', 'settled', 'renegotiated'],
+      name: 'status',
+      required: false,
+    }),
+    ApiQuery({
+      enum: ['payable', 'receivable'],
+      name: 'direction',
+      required: false,
+    }),
+    ApiQuery({
+      format: 'uuid',
+      name: 'counterpartyId',
+      required: false,
+      type: 'string',
+    }),
+    ApiQuery({
+      description: 'Contract date on or after (civil date)',
+      format: 'date',
+      name: 'contractedFrom',
+      required: false,
+      type: 'string',
+    }),
+    ApiQuery({
+      description: 'Contract date before (exclusive civil date)',
+      format: 'date',
+      name: 'contractedTo',
+      required: false,
+      type: 'string',
+    }),
+    ApiQuery({
+      description: 'true: more than one installment; false: a single one',
+      enum: ['true', 'false'],
+      name: 'installment',
+      required: false,
+    }),
+    ApiQuery({
+      description:
+        'true: a non-reversed payment or prepayment was declared (paidTotal is not zero)',
+      enum: ['true', 'false'],
+      name: 'paymentDeclared',
+      required: false,
+    }),
+  );
+}
+
+function loanFiltersOf(query: ListQuery): LoanFilters | undefined {
+  const filters: LoanFilters = {
+    ...(query.status === undefined ? {} : { status: query.status }),
+    ...(query.direction === undefined ? {} : { direction: query.direction }),
+    ...(query.counterpartyId === undefined
+      ? {}
+      : { counterpartyId: query.counterpartyId }),
+    ...(query.contractedFrom === undefined
+      ? {}
+      : { contractedFrom: query.contractedFrom }),
+    ...(query.contractedTo === undefined
+      ? {}
+      : { contractedTo: query.contractedTo }),
+    ...(query.installment === undefined
+      ? {}
+      : { installment: query.installment }),
+    ...(query.paymentDeclared === undefined
+      ? {}
+      : { paymentDeclared: query.paymentDeclared }),
+  };
+  return Object.keys(filters).length === 0 ? undefined : filters;
+}
+
+function mapLoanTotal(total: LoanTotal): LoanTotalResponse {
+  return {
+    count: total.count,
+    currencyCode: total.principal.currency.code,
+    currencyMinorUnitScale: total.principal.currency.minorUnitScale,
+    paidTotal: total.paidTotal.toDecimal(),
+    pending: total.pending.toDecimal(),
+    principal: total.principal.toDecimal(),
+    total: total.total.toDecimal(),
+  };
+}
+
 function mapError(error: unknown): Error {
   const idempotencyError = mapIdempotencyError(error);
   if (idempotencyError !== undefined) return idempotencyError;
+  if (error instanceof InvalidLoanFilterError) {
+    return new BadRequestException('Invalid loan filter.');
+  }
   if (error instanceof LoanNotFoundError) {
     return new NotFoundException('Loan not found.');
   }

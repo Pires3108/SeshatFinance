@@ -2,8 +2,12 @@ import {
   CardPurchaseCategoryUnavailableError,
   CardPurchaseCurrencyMismatchError,
   CreditCardNotFoundError,
+  InvalidCardPurchaseFilterError,
   ListCardPurchasesUseCase,
   RegisterCardPurchaseUseCase,
+  SummarizeCardPurchasesUseCase,
+  type CardPurchaseFilters,
+  type CardPurchaseTotal,
 } from '@seshat/application';
 import {
   InvalidCardPurchaseError,
@@ -12,6 +16,7 @@ import {
   type CardPurchase,
 } from '@seshat/domain';
 import {
+  applyDecorators,
   BadRequestException,
   Body,
   Controller,
@@ -69,12 +74,27 @@ const createSchema = z.object({
   externalId: z.string().max(255).nullable().optional(),
   occurredAt: z.iso.datetime({ offset: true }),
 });
+const flag = z
+  .enum(['true', 'false'])
+  .transform((value) => value === 'true')
+  .optional();
 const listSchema = z.object({
   cycleClosesOn: z.iso.date().optional(),
+  cycleFrom: z.iso.date().optional(),
+  cycleTo: z.iso.date().optional(),
+  installment: flag,
+  invoiceStatus: z.enum(['open', 'closed']).optional(),
+  settlementDeclared: flag,
 });
 
 type CreateRequest = z.infer<typeof createSchema>;
 type ListRequest = z.infer<typeof listSchema>;
+export type PurchaseTotalResponse = Readonly<{
+  amount: string;
+  count: number;
+  currencyCode: string;
+  currencyMinorUnitScale: number;
+}>;
 export type PurchaseResponse = Readonly<{
   amount: string;
   cardId: string;
@@ -147,6 +167,8 @@ export class CardPurchaseController {
     private readonly registerPurchase: RegisterCardPurchaseUseCase,
     @Inject(ListCardPurchasesUseCase)
     private readonly listPurchases: ListCardPurchasesUseCase,
+    @Inject(SummarizeCardPurchasesUseCase)
+    private readonly summarizePurchases: SummarizeCardPurchasesUseCase,
     @Inject(AuthenticatedActorContext)
     private readonly actors: AuthenticatedActorContext,
   ) {}
@@ -212,16 +234,15 @@ export class CardPurchaseController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'List purchases of an owned credit card' })
-  @ApiParam({ format: 'uuid', name: 'cardId', type: 'string' })
-  @ApiQuery({
-    description: 'Only purchases of the cycle closing on this date',
-    format: 'date',
-    name: 'cycleClosesOn',
-    required: false,
-    type: 'string',
+  @ApiOperation({
+    description:
+      'Filters combine with AND (ADR-049). At most 500 purchases, by date then id; use the totals endpoint for the whole selection.',
+    summary: 'List purchases of an owned credit card',
   })
+  @ApiParam({ format: 'uuid', name: 'cardId', type: 'string' })
+  @PurchaseFilterQueries()
   @ApiOkResponse({ schema: { items: purchaseSchema, type: 'array' } })
+  @ApiBadRequestResponse({ description: 'Invalid filter' })
   @ApiNotFoundResponse({ description: 'Owned card not found' })
   public async list(
     @Req() request: FastifyRequest,
@@ -232,11 +253,51 @@ export class CardPurchaseController {
       const purchases = await this.listPurchases.execute({
         actorId: this.actorId(request),
         cardId,
-        ...(query.cycleClosesOn === undefined
-          ? {}
-          : { cycleClosesOn: query.cycleClosesOn }),
+        ...filtersOf(query),
       });
       return purchases.map(mapPurchase);
+    } catch (error) {
+      throw mapError(error);
+    }
+  }
+
+  @Get('totals')
+  @ApiOperation({
+    description:
+      'Per currency, over every purchase that matches the same filters as the list. Separate from the journal totals: a purchase is a card obligation, not an account entry.',
+    summary: 'Totals of the purchases of an owned credit card',
+  })
+  @ApiParam({ format: 'uuid', name: 'cardId', type: 'string' })
+  @PurchaseFilterQueries()
+  @ApiOkResponse({
+    schema: {
+      items: {
+        properties: {
+          amount: decimal,
+          count: { minimum: 0, type: 'integer' },
+          currencyCode: { pattern: '^[A-Z]{3}$', type: 'string' },
+          currencyMinorUnitScale: { maximum: 18, minimum: 0, type: 'integer' },
+        },
+        required: ['amount', 'count', 'currencyCode', 'currencyMinorUnitScale'],
+        type: 'object',
+      },
+      type: 'array',
+    },
+  })
+  @ApiBadRequestResponse({ description: 'Invalid filter' })
+  @ApiNotFoundResponse({ description: 'Owned card not found' })
+  public async totals(
+    @Req() request: FastifyRequest,
+    @Param('cardId', new ZodValidationPipe(cardIdSchema)) cardId: string,
+    @Query(new ZodValidationPipe(listSchema)) query: ListRequest,
+  ): Promise<readonly PurchaseTotalResponse[]> {
+    try {
+      const totals = await this.summarizePurchases.execute({
+        actorId: this.actorId(request),
+        cardId,
+        ...filtersOf(query),
+      });
+      return totals.map(mapTotal);
     } catch (error) {
       throw mapError(error);
     }
@@ -247,6 +308,80 @@ export class CardPurchaseController {
     if (actor === undefined) throw new UnauthorizedException();
     return actor.id;
   }
+}
+
+function PurchaseFilterQueries(): MethodDecorator {
+  return applyDecorators(
+    ApiQuery({
+      description: 'Only purchases of the cycle closing on this date',
+      format: 'date',
+      name: 'cycleClosesOn',
+      required: false,
+      type: 'string',
+    }),
+    ApiQuery({
+      description: 'Cycles closing on or after this date',
+      format: 'date',
+      name: 'cycleFrom',
+      required: false,
+      type: 'string',
+    }),
+    ApiQuery({
+      description: 'Cycles closing before this date (exclusive)',
+      format: 'date',
+      name: 'cycleTo',
+      required: false,
+      type: 'string',
+    }),
+    ApiQuery({
+      description: 'true: purchases with an installment plan; false: without',
+      enum: ['true', 'false'],
+      name: 'installment',
+      required: false,
+    }),
+    ApiQuery({
+      description:
+        'State of the invoice of the purchase cycle; a cycle without invoice is open',
+      enum: ['open', 'closed'],
+      name: 'invoiceStatus',
+      required: false,
+    }),
+    ApiQuery({
+      description:
+        'true: a settlement (linked account entry) was declared for the invoice of the cycle',
+      enum: ['true', 'false'],
+      name: 'settlementDeclared',
+      required: false,
+    }),
+  );
+}
+
+function filtersOf(query: ListRequest): CardPurchaseFilters {
+  return {
+    ...(query.cycleClosesOn === undefined
+      ? {}
+      : { cycleClosesOn: query.cycleClosesOn }),
+    ...(query.cycleFrom === undefined ? {} : { cycleFrom: query.cycleFrom }),
+    ...(query.cycleTo === undefined ? {} : { cycleTo: query.cycleTo }),
+    ...(query.installment === undefined
+      ? {}
+      : { installment: query.installment }),
+    ...(query.invoiceStatus === undefined
+      ? {}
+      : { invoiceStatus: query.invoiceStatus }),
+    ...(query.settlementDeclared === undefined
+      ? {}
+      : { settlementDeclared: query.settlementDeclared }),
+  };
+}
+
+function mapTotal(total: CardPurchaseTotal): PurchaseTotalResponse {
+  return {
+    amount: total.amount.toDecimal(),
+    count: total.count,
+    currencyCode: total.amount.currency.code,
+    currencyMinorUnitScale: total.amount.currency.minorUnitScale,
+  };
 }
 
 export function mapPurchase(purchase: CardPurchase): PurchaseResponse {
@@ -283,6 +418,7 @@ function mapError(error: unknown): Error {
   }
   if (
     error instanceof InvalidCardPurchaseError ||
+    error instanceof InvalidCardPurchaseFilterError ||
     error instanceof InvalidCurrencyError ||
     error instanceof InvalidMoneyAmountError
   ) {

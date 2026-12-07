@@ -57,6 +57,7 @@ import {
   CardCycleResolver,
   RegisterCardPurchaseUseCase,
   ListCardPurchasesUseCase,
+  SummarizeCardPurchasesUseCase,
   PreviewCardInstallmentPlanUseCase,
   RegisterCardInstallmentPlanUseCase,
   GetCardInstallmentPlanUseCase,
@@ -67,6 +68,7 @@ import {
   type CardInstallmentPlanRepository,
   CreateLoanUseCase,
   ListLoansUseCase,
+  SummarizeLoansUseCase,
   GetLoanUseCase,
   RecordLoanEventUseCase,
   RenegotiateLoanUseCase,
@@ -116,6 +118,7 @@ import {
   GetOwnedTransactionClassificationUseCase,
   ListOwnedTransactionTagsUseCase,
   ListOwnedTransactionsBetweenUseCase,
+  ListTransactionJournalUseCase,
   ListTemporalTransactionsUseCase,
   ListOwnedCategoriesUseCase,
   ListOwnedCostCentersUseCase,
@@ -179,6 +182,8 @@ import {
   type TransactionFinancialLinkRepository,
   type TemporalTransactionRepository,
   type TransactionTimelineRepository,
+  type TransactionJournalRepository,
+  type CardPurchaseQueryRepository,
   type TransactionTagRepository,
   type TransactionClassificationRepository,
   type TransferRepository,
@@ -319,8 +324,10 @@ import { LazyLinkedRefundRepository } from './refunds/lazy-linked-refund-reposit
 import { LinkedRefundController } from './refunds/linked-refund.controller.js';
 import { LazyTransactionClassificationRepository } from './transactions/lazy-transaction-classification-repository.js';
 import { LazyTransactionTagRepository } from './transactions/lazy-transaction-tag-repository.js';
+import { LazyTransactionJournalReader } from './transactions/lazy-transaction-journal-reader.js';
 import { TransactionController } from './transactions/transaction.controller.js';
 import { TemporalTransactionController } from './transactions/temporal-transaction.controller.js';
+import { TransactionJournalController } from './transactions/transaction-journal.controller.js';
 import { TransactionTagController } from './transactions/transaction-tag.controller.js';
 import { TransactionClassificationController } from './transactions/transaction-classification.controller.js';
 import { FinancialAuditController } from './audit/financial-audit.controller.js';
@@ -376,6 +383,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     SessionController,
     TagController,
     TemporalTransactionController,
+    TransactionJournalController,
     TransactionController,
     TransactionClassificationController,
     TransactionTagController,
@@ -1584,6 +1592,12 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
         ),
     },
     {
+      inject: [ListLoansUseCase],
+      provide: SummarizeLoansUseCase,
+      useFactory: (list: ListLoansUseCase): SummarizeLoansUseCase =>
+        new SummarizeLoansUseCase(list),
+    },
+    {
       inject: [
         LazyLoanRepository,
         LazyUserProfileRepository,
@@ -1745,6 +1759,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     },
     LazyTransactionClassificationRepository,
     LazyTransactionTagRepository,
+    LazyTransactionJournalReader,
     LazyTransferRepository,
     LazyUserProfileRepository,
     LazyHolidaySettingsRepository,
@@ -1976,9 +1991,18 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
       provide: ListCardPurchasesUseCase,
       useFactory: (
         cards: CreditCardRepository,
-        purchases: CardPurchaseRepository,
+        purchases: CardPurchaseQueryRepository,
       ): ListCardPurchasesUseCase =>
         new ListCardPurchasesUseCase(cards, purchases),
+    },
+    {
+      inject: [LazyCreditCardRepository, LazyCardPurchaseRepository],
+      provide: SummarizeCardPurchasesUseCase,
+      useFactory: (
+        cards: CreditCardRepository,
+        purchases: CardPurchaseQueryRepository,
+      ): SummarizeCardPurchasesUseCase =>
+        new SummarizeCardPurchasesUseCase(cards, purchases),
     },
     {
       inject: [
@@ -2416,6 +2440,14 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
         transactions: TransactionTimelineRepository,
       ): ListOwnedTransactionsBetweenUseCase =>
         new ListOwnedTransactionsBetweenUseCase(transactions),
+    },
+    {
+      inject: [LazyTransactionJournalReader],
+      provide: ListTransactionJournalUseCase,
+      useFactory: (
+        journal: TransactionJournalRepository,
+      ): ListTransactionJournalUseCase =>
+        new ListTransactionJournalUseCase(journal),
     },
     {
       inject: [LazyTransactionRepository, LazyUserProfileRepository],

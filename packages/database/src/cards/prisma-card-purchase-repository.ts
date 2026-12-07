@@ -1,9 +1,17 @@
 import type {
+  CardPurchaseFilters,
+  CardPurchaseQueryRepository,
   CardPurchaseRepository,
+  CardPurchaseTotal,
   CardPurchaseWrite,
   IdempotencyRequest,
 } from '@seshat/application';
-import { CardPurchase, type CardInvoice } from '@seshat/domain';
+import {
+  CardPurchase,
+  Currency,
+  Money,
+  type CardInvoice,
+} from '@seshat/domain';
 
 import { insertFinancialAuditEvent } from '../audit/index.js';
 import {
@@ -11,13 +19,15 @@ import {
   findActiveIdempotentResponse,
   storeIdempotentResponse,
 } from '../idempotency/idempotency-records.js';
-import type { PrismaClient } from '../generated/prisma/client.js';
+import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import { PrismaTransactionRunner } from '../prisma/prisma-transaction-runner.js';
 import { lockOrFormInvoice } from './prisma-card-invoice-repository.js';
 
 const MAX_PURCHASES = 500;
 
-export class PrismaCardPurchaseRepository implements CardPurchaseRepository {
+export class PrismaCardPurchaseRepository
+  implements CardPurchaseRepository, CardPurchaseQueryRepository
+{
   private readonly transactions: PrismaTransactionRunner;
 
   public constructor(
@@ -98,6 +108,86 @@ export class PrismaCardPurchaseRepository implements CardPurchaseRepository {
       },
     });
     return rows.map(restorePurchase);
+  }
+
+  public async listForCardFiltered(
+    cardId: string,
+    ownerId: string,
+    filters: CardPurchaseFilters,
+  ): Promise<readonly CardPurchase[]> {
+    const rows = await this.client.cardPurchase.findMany({
+      orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+      take: MAX_PURCHASES,
+      where: await this.purchaseWhere(cardId, ownerId, filters),
+    });
+    return rows.map(restorePurchase);
+  }
+
+  public async totalsForCard(
+    cardId: string,
+    ownerId: string,
+    filters: CardPurchaseFilters,
+  ): Promise<readonly CardPurchaseTotal[]> {
+    const groups = await this.client.cardPurchase.groupBy({
+      _count: { _all: true },
+      _sum: { amountMinorUnits: true },
+      by: ['currencyCode', 'currencyMinorUnitScale'],
+      orderBy: [{ currencyCode: 'asc' }, { currencyMinorUnitScale: 'asc' }],
+      where: await this.purchaseWhere(cardId, ownerId, filters),
+    });
+    return groups.map((group) => ({
+      amount: Money.fromMinorUnits(
+        BigInt(group._sum.amountMinorUnits?.toFixed(0) ?? '0'),
+        Currency.create(group.currencyCode, group.currencyMinorUnitScale),
+      ),
+      count: group._count._all,
+    }));
+  }
+
+  /** Owner and card always; each filter narrows with AND (ADR-049). */
+  private async purchaseWhere(
+    cardId: string,
+    ownerId: string,
+    filters: CardPurchaseFilters,
+  ): Promise<Prisma.CardPurchaseWhereInput> {
+    const and: Prisma.CardPurchaseWhereInput[] = [{ cardId, ownerId }];
+    if (filters.cycleClosesOn !== undefined)
+      and.push({ cycleClosesOn: civilDateToDate(filters.cycleClosesOn) });
+    if (filters.cycleFrom !== undefined)
+      and.push({ cycleClosesOn: { gte: civilDateToDate(filters.cycleFrom) } });
+    if (filters.cycleTo !== undefined)
+      and.push({ cycleClosesOn: { lt: civilDateToDate(filters.cycleTo) } });
+    if (filters.installment !== undefined)
+      and.push({
+        installmentPlans: filters.installment
+          ? { some: { ownerId } }
+          : { none: { ownerId } },
+      });
+    if (filters.invoiceStatus !== undefined) {
+      const closed = await this.client.cardInvoice.findMany({
+        select: { closesOn: true },
+        where: { cardId, ownerId, status: 'closed' },
+      });
+      const dates = closed.map((invoice) => invoice.closesOn);
+      and.push({
+        cycleClosesOn:
+          filters.invoiceStatus === 'closed' ? { in: dates } : { notIn: dates },
+      });
+    }
+    if (filters.settlementDeclared !== undefined) {
+      const settled = await this.client.invoiceSettlement.findMany({
+        distinct: ['invoiceClosesOn'],
+        select: { invoiceClosesOn: true },
+        where: { cardId, ownerId },
+      });
+      const dates = settled.map((settlement) => settlement.invoiceClosesOn);
+      and.push({
+        cycleClosesOn: filters.settlementDeclared
+          ? { in: dates }
+          : { notIn: dates },
+      });
+    }
+    return { AND: and };
   }
 }
 

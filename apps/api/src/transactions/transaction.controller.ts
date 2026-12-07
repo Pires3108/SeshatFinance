@@ -193,6 +193,7 @@ const responseSchema: SchemaObject = {
   ],
   type: 'object',
 };
+export const transactionResponseSchema: SchemaObject = responseSchema;
 
 @Controller()
 @ApiTags('transactions')
