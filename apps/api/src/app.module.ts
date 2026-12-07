@@ -25,6 +25,7 @@ import {
   GoalCalendar,
   GoalProgressReader,
   ListGoalsUseCase,
+  SearchOwnedRecordsUseCase,
   OwnedGoalAccountDirectory,
   UnlinkGoalAccountUseCase,
   UpdateGoalUseCase,
@@ -307,6 +308,11 @@ import { CorrelationContext } from './platform/correlation-context.js';
 import { PrivacySafeLogger } from './platform/privacy-safe-logger.js';
 import { LazyPrismaClient } from './platform/lazy-prisma-client.js';
 import { SystemClock } from './platform/system-clock.js';
+import {
+  LazySearchRateLimiter,
+  OwnedRecordSearchReaders,
+} from './search/lazy-owned-record-search.js';
+import { SearchController } from './search/search.controller.js';
 import { SystemIdentifierGenerator } from './platform/system-identifier-generator.js';
 import { LazyTransactionRepository } from './transactions/lazy-transaction-repository.js';
 import { LazyLinkedRefundRepository } from './refunds/lazy-linked-refund-repository.js';
@@ -378,8 +384,20 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     HolidaySettingsController,
     FinancialAuditController,
     TrashEliminationController,
+    SearchController,
   ],
   providers: [
+    OwnedRecordSearchReaders,
+    LazySearchRateLimiter,
+    {
+      inject: [OwnedRecordSearchReaders, LazySearchRateLimiter],
+      provide: SearchOwnedRecordsUseCase,
+      useFactory: (
+        readers: OwnedRecordSearchReaders,
+        limiter: LazySearchRateLimiter,
+      ): SearchOwnedRecordsUseCase =>
+        new SearchOwnedRecordsUseCase(readers.all, limiter, new SystemClock()),
+    },
     LazyRecurrenceRuleRepository,
     {
       inject: [

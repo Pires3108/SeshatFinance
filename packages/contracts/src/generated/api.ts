@@ -2092,6 +2092,26 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/search": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /**
+         * Search the holder's own accounts, transactions, counterparties, goals and investments
+         * @description Read-only (RF-070, ADR-048). Every module searches only the holder's records, so records of other holders never affect the items, their order or the cursor. Ordered by match kind, then type, then id; pages of 20 results. At most 30 searches per minute per holder.
+         */
+        readonly post: operations["SearchController_search"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
 };
 export type webhooks = Record<string, never>;
 export type components = {
@@ -15892,6 +15912,85 @@ export interface operations {
             };
             /** @description Not in the trash or changed concurrently */
             readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly SearchController_search: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** @description nextCursor of the previous page; absent for the first page. */
+                    readonly cursor?: string;
+                    /** @description Also search the trash. Default false: the trash is searched only when selected. Archived and inactive records are always included and labeled. */
+                    readonly includeTrash?: boolean;
+                    /** @description Literal text (%, _ and \ have no wildcard meaning), compared without case and diacritics. Trimmed and NFC-normalized, then 2 to 100 characters. Sent in the body so it stays out of URLs and logs. */
+                    readonly term: string;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        readonly items: readonly {
+                            /** Format: uuid */
+                            readonly id: string;
+                            /**
+                             * @description active, paused (goal), inactive (counterparty), archived, or trashed (only with includeTrash).
+                             * @enum {string}
+                             */
+                            readonly lifecycle: "active" | "paused" | "inactive" | "archived" | "trashed";
+                            /**
+                             * @description exact > prefix > substring; the first ordering key.
+                             * @enum {string}
+                             */
+                            readonly matchKind: "exact" | "prefix" | "substring";
+                            /** @description Web route of the record: /contas/{id}, /contas/{accountId}/movimentacoes#{id}, /entidades#{id}, /metas#{id} or /investimentos#{id}. The destination is authorized again when opened. */
+                            readonly route: string;
+                            /** @description Institution of an account or investment; otherwise null. */
+                            readonly subtitle: string | null;
+                            /** @description Account, counterparty, goal or investment name, or transaction description. */
+                            readonly title: string;
+                            /**
+                             * @description Record type; ties within a match kind follow this order, then id.
+                             * @enum {string}
+                             */
+                            readonly type: "account" | "transaction" | "counterparty" | "goal" | "investment";
+                        }[];
+                        /** @description Opaque cursor of the next page; null on the last page. */
+                        readonly nextCursor: string | null;
+                    };
+                };
+            };
+            /** @description Term shorter than 2 or longer than 100 characters, malformed cursor or unknown field */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description RATE_LIMITED: too many searches; try again in a minute. */
+            readonly 429: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
