@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../src/app.module.js';
 import { configureApplication } from '../src/platform/configure-application.js';
+import { PrivacySafeLogger } from '../src/platform/privacy-safe-logger.js';
 import {
   LazySearchRateLimiter,
   OwnedRecordSearchReaders,
@@ -268,6 +269,27 @@ describe('Global search HTTP authorization (US-068, INV-036)', () => {
       error: { code: 'INVALID_REQUEST' },
     });
     expect(response.body).not.toContain('japao');
+  });
+
+  it('never hands the term to the logger, on success or on error', async () => {
+    const logger = application.get(PrivacySafeLogger);
+    const spies = (
+      ['record', 'log', 'error', 'warn', 'debug', 'verbose'] as const
+    ).map((method) => vi.spyOn(logger, method));
+    const term = 'Sigiloso Japão';
+
+    expect((await post({ term })).statusCode).toBe(200);
+    expect((await post({ term, unknown: true })).statusCode).toBe(400);
+    for (let index = 0; index < SEARCH_RATE_LIMIT; index += 1) {
+      await post({ term });
+    }
+    expect((await post({ term })).statusCode).toBe(429);
+
+    const logged = JSON.stringify(spies.flatMap((spy) => spy.mock.calls));
+    expect(spies[0]?.mock.calls.length).toBeGreaterThan(0);
+    for (const fragment of ['sigiloso', 'Sigiloso', 'Japão', 'japao']) {
+      expect(logged).not.toContain(fragment);
+    }
   });
 
   it('answers 429 after the per-owner limit, without affecting others', async () => {

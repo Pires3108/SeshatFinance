@@ -279,3 +279,27 @@ test('trashed records appear only when the trash is included', async ({
   );
   await expect(trashed).toHaveCount(0);
 });
+
+test('arrow keys move focus between results without leaving the list', async ({
+  page,
+  request,
+}) => {
+  await createGoal(request, 'Teclado alfa');
+  await createGoal(request, 'Teclado beta');
+  await page.goto('/pesquisa');
+  const term = page.getByLabel('Termo da pesquisa');
+  await term.fill('teclado');
+  await term.press('Enter');
+  await expect(page.locator('main').getByRole('status')).toHaveText(
+    '2 resultados encontrados.',
+  );
+
+  const results = page.getByRole('region', { name: 'Metas' }).getByRole('link');
+  await results.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(results.nth(1)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(results.nth(1)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(results.first()).toBeFocused();
+});
