@@ -181,6 +181,7 @@ export function TemporalJournal(): ReactNode {
           Seshat Finance
         </Link>
         <Link href="/contas">Contas</Link>
+        <Link href="/pesquisa">Pesquisar</Link>
       </header>
       <main
         className="accounts-page temporal-page"

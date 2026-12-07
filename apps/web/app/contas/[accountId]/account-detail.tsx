@@ -200,6 +200,7 @@ export function AccountDetail({ accountId }: { accountId: string }): ReactNode {
           Seshat Finance
         </Link>
         <Link href="/contas">Todas as contas</Link>
+        <Link href="/pesquisa">Pesquisar</Link>
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <Link href="/contas">← Voltar às contas</Link>
