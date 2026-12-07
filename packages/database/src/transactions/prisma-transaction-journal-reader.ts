@@ -9,6 +9,7 @@ import type {
 } from '@seshat/application';
 import { Currency, Money } from '@seshat/domain';
 
+import { installmentNotRemoved } from '../cards/card-installment-sql.js';
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
 import { restoreTransaction } from './prisma-transaction-repository.js';
 
@@ -37,6 +38,8 @@ const SIGNED_AMOUNT = Prisma.sql`(CASE WHEN t."kind"::text = 'income'
   THEN t."amount_minor_units" ELSE -t."amount_minor_units" END)`;
 const CURRENCY = Prisma.sql`t."currency_code"::text COLLATE "C"`;
 const DAY_MS = 86_400_000;
+/** Bounded wait and run time of the journal snapshot transaction. */
+const JOURNAL_TRANSACTION_MS = 15_000;
 
 /**
  * The journal in PostgreSQL (US-069, ADR-049). The period, the filters and
@@ -90,7 +93,11 @@ export class PrismaTransactionJournalReader implements TransactionJournalReposit
           totals: totals.map(totalOf),
         };
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+        maxWait: JOURNAL_TRANSACTION_MS,
+        timeout: JOURNAL_TRANSACTION_MS,
+      },
     );
   }
 }
@@ -217,7 +224,8 @@ function lifecyclePredicate(
 /**
  * The entry settles an invoice whose cycle has an installment charge of the
  * same card: an installment not removed by a non-reversed prepayment or
- * renegotiation of an earlier cycle (INV-017, ADR-042).
+ * renegotiation of an earlier cycle, the same rule as the card module
+ * (INV-017, ADR-042).
  */
 function settlesInstallment(): Prisma.Sql {
   return Prisma.sql`EXISTS (
@@ -226,16 +234,7 @@ function settlesInstallment(): Prisma.Sql {
       ON i."owner_id" = s."owner_id" AND i."card_id" = s."card_id"
       AND i."cycle_closes_on" = s."invoice_closes_on"
     WHERE s."transaction_id" = t."id" AND s."owner_id" = t."owner_id"
-      AND NOT EXISTS (
-        SELECT 1 FROM "card_installment_plan_changes" c
-        WHERE c."plan_id" = i."plan_id" AND c."owner_id" = i."owner_id"
-          AND c."kind" IN ('prepayment', 'renegotiation')
-          AND c."effective_cycle_closes_on" < i."cycle_closes_on"
-          AND NOT EXISTS (
-            SELECT 1 FROM "card_installment_plan_changes" r
-            WHERE r."kind" = 'reversal' AND r."reversed_change_id" = c."id"
-          )
-      ))`;
+      AND ${installmentNotRemoved('i')})`;
 }
 
 function negate(wanted: boolean, condition: Prisma.Sql): Prisma.Sql {

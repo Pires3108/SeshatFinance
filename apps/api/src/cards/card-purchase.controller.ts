@@ -236,7 +236,7 @@ export class CardPurchaseController {
   @Get()
   @ApiOperation({
     description:
-      'Filters combine with AND (ADR-049). At most 500 purchases, by date then id; use the totals endpoint for the whole selection.',
+      'Filters combine with AND (ADR-049). The cycle filters (cycleClosesOn, cycleFrom/cycleTo, invoiceStatus, settlementDeclared) apply to the cycles where the purchase is charged: its own cycle without an installment plan, otherwise the cycles of its installments not removed by a prepayment or renegotiation, and of a prepayment (ADR-042). A purchase matches when one such cycle meets all of them. At most 500 purchases, by date then id; use the totals endpoint for the whole selection.',
     summary: 'List purchases of an owned credit card',
   })
   @ApiParam({ format: 'uuid', name: 'cardId', type: 'string' })
@@ -264,7 +264,7 @@ export class CardPurchaseController {
   @Get('totals')
   @ApiOperation({
     description:
-      'Per currency, over every purchase that matches the same filters as the list. Separate from the journal totals: a purchase is a card obligation, not an account entry.',
+      'Per currency, over every purchase that matches the same filters as the list; count is the number of purchases. Without a cycle filter, amount is the sum of the purchase amounts. With a cycle filter, amount is the sum of the charges of those purchases in the matching cycles (installments and prepayments), so the total of one cycle agrees with the invoice composition (ADR-042, ADR-049). Separate from the journal totals: a purchase is a card obligation, not an account entry.',
     summary: 'Totals of the purchases of an owned credit card',
   })
   @ApiParam({ format: 'uuid', name: 'cardId', type: 'string' })
@@ -313,21 +313,22 @@ export class CardPurchaseController {
 function PurchaseFilterQueries(): MethodDecorator {
   return applyDecorators(
     ApiQuery({
-      description: 'Only purchases of the cycle closing on this date',
+      description:
+        'Only purchases charged in the cycle closing on this date (the purchase cycle, or the cycle of an installment)',
       format: 'date',
       name: 'cycleClosesOn',
       required: false,
       type: 'string',
     }),
     ApiQuery({
-      description: 'Cycles closing on or after this date',
+      description: 'Charged in cycles closing on or after this date',
       format: 'date',
       name: 'cycleFrom',
       required: false,
       type: 'string',
     }),
     ApiQuery({
-      description: 'Cycles closing before this date (exclusive)',
+      description: 'Charged in cycles closing before this date (exclusive)',
       format: 'date',
       name: 'cycleTo',
       required: false,
@@ -341,14 +342,14 @@ function PurchaseFilterQueries(): MethodDecorator {
     }),
     ApiQuery({
       description:
-        'State of the invoice of the purchase cycle; a cycle without invoice is open',
+        'State of the invoice of a cycle where the purchase is charged; a cycle without invoice is open',
       enum: ['open', 'closed'],
       name: 'invoiceStatus',
       required: false,
     }),
     ApiQuery({
       description:
-        'true: a settlement (linked account entry) was declared for the invoice of the cycle',
+        'true: a settlement (linked account entry) was declared for the invoice of a cycle where the purchase is charged; false: for a cycle without one',
       enum: ['true', 'false'],
       name: 'settlementDeclared',
       required: false,
