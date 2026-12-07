@@ -14,6 +14,7 @@ import {
   isAccountWithBalance,
   type Account,
 } from '../accounts/account-contract';
+import { useHashTarget } from '../../lib/use-hash-target';
 import { formatCivilDate } from '../cartoes/card-presentation';
 import {
   conversionText,
@@ -63,6 +64,7 @@ const errorTexts: Record<number, string> = {
 /** Goals declared by the holder (US-049). Nothing here moves money. */
 export function GoalManager(): ReactNode {
   const [state, setState] = useState<LoadState>('loading');
+  useHashTarget(state === 'ready');
   const [goals, setGoals] = useState<readonly GoalView[]>([]);
   const [accounts, setAccounts] = useState<readonly Account[]>([]);
   const [editing, setEditing] = useState<GoalView | 'new' | null>(null);
@@ -288,6 +290,7 @@ export function GoalManager(): ReactNode {
         <Link href="/contas">Contas</Link>
         <Link href="/emprestimos">Empréstimos</Link>
         <Link href="/preferencias">Preferências</Link>
+        <Link href="/pesquisa">Pesquisar</Link>
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <div className="accounts-heading">
@@ -499,7 +502,7 @@ export function GoalManager(): ReactNode {
         {state === 'ready' && goals.length > 0 && (
           <ul className="loan-list">
             {goals.map((goal) => (
-              <li key={goal.id}>
+              <li id={goal.id} key={goal.id} tabIndex={-1}>
                 <h2>{goal.name}</h2>
                 <p>
                   <strong>{statusLabels[goal.progress.status]}</strong> · Alvo{' '}

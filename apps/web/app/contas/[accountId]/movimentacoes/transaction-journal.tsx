@@ -23,6 +23,8 @@ import {
   FORECAST_CONFLICT_HINT,
   FORECAST_RESTORE_HINT,
 } from '../../../previsoes/realization-presentation';
+import { useHashTarget } from '../../../../lib/use-hash-target';
+
 import { EliminationControl } from './elimination-control';
 import { RefundPanel } from './refund-panel';
 
@@ -121,6 +123,7 @@ export function TransactionJournal({
   const [state, setState] = useState<
     'loading' | 'ready' | 'unauthorized' | 'forbidden' | 'error'
   >('loading');
+  useHashTarget(state === 'ready');
   const [form, setForm] = useState<Form>(initial);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [busy, setBusy] = useState(false);
@@ -351,6 +354,7 @@ export function TransactionJournal({
           Seshat Finance
         </Link>
         <Link href={`/contas/${accountId}`}>Voltar à conta</Link>
+        <Link href="/pesquisa">Pesquisar</Link>
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <span className="section-label">Registros financeiros</span>
@@ -566,7 +570,12 @@ export function TransactionJournal({
             </p>
             <ul className="account-list">
               {items.map((item) => (
-                <li className="account-card" key={item.id}>
+                <li
+                  className="account-card"
+                  id={item.id}
+                  key={item.id}
+                  tabIndex={-1}
+                >
                   <h3>
                     {item.kind === 'income' ? 'Receita' : 'Despesa'} ·{' '}
                     {money(item)}
