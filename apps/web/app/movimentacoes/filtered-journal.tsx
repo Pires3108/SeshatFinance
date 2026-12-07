@@ -440,7 +440,7 @@ export function FilteredJournal({
                 }}
                 type="radio"
               />{' '}
-              Mês
+              Por mês
             </label>
             <label>
               <input
