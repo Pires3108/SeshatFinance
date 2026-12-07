@@ -71,4 +71,4 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 ### Escopo detalhado da S11
 
 - **US-066 / SESHAT-82:** a entrega patrimonial cobre as cinco métricas do RF-064 e a parte correspondente de CA-018. Os indicadores adicionais do RF-065 ficam para outro incremento.
-- **US-069 / SESHAT-85:** RF-071 e CA-018 incluem ordenação por valor dentro de cada grupo de moeda, conforme RII-007, e filtros temporais segundo RII-012.
+- **US-069 / SESHAT-85:** RF-071 e CA-018 incluem ordenação por valor dentro de cada grupo de moeda, conforme RII-007, e filtros temporais segundo RII-012. A ADR-049 registra o diário combinável (`GET /transactions/journal`), o cursor de chave, os totais por moeda sobre toda a seleção, a resposta vazia para ids de outro titular, o marcador de assinatura nas recorrências e os filtros de dívida e parcela nos contextos de cartão e empréstimo.
