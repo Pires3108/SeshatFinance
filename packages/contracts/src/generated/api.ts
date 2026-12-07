@@ -186,11 +186,34 @@ export type paths = {
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** List purchases of an owned credit card */
+        /**
+         * List purchases of an owned credit card
+         * @description Filters combine with AND (ADR-049). At most 500 purchases, by date then id; use the totals endpoint for the whole selection.
+         */
         readonly get: operations["CardPurchaseController_list"];
         readonly put?: never;
         /** Record a purchase already made with an owned credit card */
         readonly post: operations["CardPurchaseController_create"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/credit-cards/{cardId}/purchases/totals": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Totals of the purchases of an owned credit card
+         * @description Per currency, over every purchase that matches the same filters as the list. Separate from the journal totals: a purchase is a card obligation, not an account entry.
+         */
+        readonly get: operations["CardPurchaseController_totals"];
+        readonly put?: never;
+        readonly post?: never;
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -307,11 +330,34 @@ export type paths = {
             readonly path?: never;
             readonly cookie?: never;
         };
-        /** List owned loans with their pending balance */
+        /**
+         * List owned loans with their pending balance
+         * @description Filters combine with AND (ADR-049).
+         */
         readonly get: operations["LoanController_list"];
         readonly put?: never;
         /** Record a loan already agreed outside Seshat Finance */
         readonly post: operations["LoanController_create"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/loans/totals": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Totals of owned loans
+         * @description Per currency, over every owned loan that matches the same filters as the list. Separate from the journal totals: declared loan events are not account entries.
+         */
+        readonly get: operations["LoanController_totals"];
+        readonly put?: never;
+        readonly post?: never;
         readonly delete?: never;
         readonly options?: never;
         readonly head?: never;
@@ -1763,6 +1809,26 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/transactions/journal": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Owned journal with combinable filters, date or amount ordering, keyset pages and per-currency totals
+         * @description Filters combine with AND; ids of one filter combine with OR. The period [from, to) is read in the time zone stored on each transaction (ADR-034). Ids that are not the holder’s match nothing: the page and the totals are empty, as for an id that does not exist (ADR-049).
+         */
+        readonly get: operations["TransactionJournalController_list"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/accounts/{accountId}/transactions": {
         readonly parameters: {
             readonly query?: never;
@@ -3025,6 +3091,16 @@ export interface operations {
             readonly query?: {
                 /** @description Only purchases of the cycle closing on this date */
                 readonly cycleClosesOn?: string;
+                /** @description Cycles closing on or after this date */
+                readonly cycleFrom?: string;
+                /** @description Cycles closing before this date (exclusive) */
+                readonly cycleTo?: string;
+                /** @description true: purchases with an installment plan; false: without */
+                readonly installment?: "true" | "false";
+                /** @description State of the invoice of the purchase cycle; a cycle without invoice is open */
+                readonly invoiceStatus?: "open" | "closed";
+                /** @description true: a settlement (linked account entry) was declared for the invoice of the cycle */
+                readonly settlementDeclared?: "true" | "false";
             };
             readonly header?: never;
             readonly path: {
@@ -3064,6 +3140,13 @@ export interface operations {
                         readonly postedAfterClose: boolean;
                     }[];
                 };
+            };
+            /** @description Invalid filter */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bearer token missing or invalid */
             readonly 401: {
@@ -3170,6 +3253,66 @@ export interface operations {
             };
             /** @description Purchase currency differs from the card currency */
             readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly CardPurchaseController_totals: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Only purchases of the cycle closing on this date */
+                readonly cycleClosesOn?: string;
+                /** @description Cycles closing on or after this date */
+                readonly cycleFrom?: string;
+                /** @description Cycles closing before this date (exclusive) */
+                readonly cycleTo?: string;
+                /** @description true: purchases with an installment plan; false: without */
+                readonly installment?: "true" | "false";
+                /** @description State of the invoice of the purchase cycle; a cycle without invoice is open */
+                readonly invoiceStatus?: "open" | "closed";
+                /** @description true: a settlement (linked account entry) was declared for the invoice of the cycle */
+                readonly settlementDeclared?: "true" | "false";
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly cardId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly {
+                        readonly amount: string;
+                        readonly count: number;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                    }[];
+                };
+            };
+            /** @description Invalid filter */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned card not found */
+            readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
@@ -4019,7 +4162,19 @@ export interface operations {
     };
     readonly LoanController_list: {
         readonly parameters: {
-            readonly query?: never;
+            readonly query?: {
+                readonly status?: "active" | "settled" | "renegotiated";
+                readonly direction?: "payable" | "receivable";
+                readonly counterpartyId?: string;
+                /** @description Contract date on or after (civil date) */
+                readonly contractedFrom?: string;
+                /** @description Contract date before (exclusive civil date) */
+                readonly contractedTo?: string;
+                /** @description true: more than one installment; false: a single one */
+                readonly installment?: "true" | "false";
+                /** @description true: a non-reversed payment or prepayment was declared (paidTotal is not zero) */
+                readonly paymentDeclared?: "true" | "false";
+            };
             readonly header?: never;
             readonly path?: never;
             readonly cookie?: never;
@@ -4117,6 +4272,13 @@ export interface operations {
                         readonly total: string;
                     }[];
                 };
+            };
+            /** @description Invalid filter */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bearer token missing or invalid */
             readonly 401: {
@@ -4286,6 +4448,60 @@ export interface operations {
             };
             /** @description Idempotency key reused with a different payload */
             readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly LoanController_totals: {
+        readonly parameters: {
+            readonly query?: {
+                readonly status?: "active" | "settled" | "renegotiated";
+                readonly direction?: "payable" | "receivable";
+                readonly counterpartyId?: string;
+                /** @description Contract date on or after (civil date) */
+                readonly contractedFrom?: string;
+                /** @description Contract date before (exclusive civil date) */
+                readonly contractedTo?: string;
+                /** @description true: more than one installment; false: a single one */
+                readonly installment?: "true" | "false";
+                /** @description true: a non-reversed payment or prepayment was declared (paidTotal is not zero) */
+                readonly paymentDeclared?: "true" | "false";
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": readonly {
+                        readonly count: number;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        readonly paidTotal: string;
+                        /** @description Negative when a declared credit exceeds what is owed. */
+                        readonly pending: string;
+                        readonly principal: string;
+                        readonly total: string;
+                    }[];
+                };
+            };
+            /** @description Invalid filter */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
@@ -9517,6 +9733,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -9583,6 +9801,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -9664,6 +9884,8 @@ export interface operations {
                     readonly occurrenceCount?: number | null;
                     /** Format: uuid */
                     readonly subcategoryId?: string | null;
+                    /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                    readonly subscription?: boolean;
                     /**
                      * Format: date
                      * @description Anchor and first occurrence; fixed after creation.
@@ -9725,6 +9947,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -9791,6 +10015,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -9883,6 +10109,8 @@ export interface operations {
                     readonly occurrenceCount?: number | null;
                     /** Format: uuid */
                     readonly subcategoryId?: string | null;
+                    /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                    readonly subscription?: boolean;
                     /**
                      * Format: date
                      * @description Anchor and first occurrence; fixed after creation.
@@ -9994,6 +10222,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -10060,6 +10290,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -10143,6 +10375,8 @@ export interface operations {
                     readonly occurrenceCount?: number | null;
                     /** Format: uuid */
                     readonly subcategoryId?: string | null;
+                    /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                    readonly subscription?: boolean;
                     /** Format: date */
                     readonly effectiveFrom: string;
                 };
@@ -10201,6 +10435,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -10267,6 +10503,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -10393,6 +10631,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -10459,6 +10699,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -10578,6 +10820,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -10644,6 +10888,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -10763,6 +11009,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -10829,6 +11077,8 @@ export interface operations {
                             readonly occurrenceCount: number | null;
                             /** Format: uuid */
                             readonly subcategoryId: string | null;
+                            /** @description Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization. */
+                            readonly subscription: boolean;
                             /** Format: date */
                             readonly effectiveFrom: string;
                             readonly number: number;
@@ -14447,6 +14697,143 @@ export interface operations {
                         readonly totals: readonly Record<string, never>[];
                     };
                 };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly TransactionJournalController_list: {
+        readonly parameters: {
+            readonly query: {
+                /** @description nextCursor of the previous page, with the same sort. */
+                readonly cursor?: string;
+                /** @description Page size from 1 to 200; default 50. */
+                readonly limit?: number;
+                /** @description asc (default) or desc. */
+                readonly direction?: "asc" | "desc";
+                /** @description date (default) or amount. Amount groups by currency code ascending, then orders the signed amount (income +, expense -) in the direction; ties by id. */
+                readonly sort?: "date" | "amount";
+                /** @description Without it: active and archived. The trash only with lifecycle=trashed. */
+                readonly lifecycle?: "active" | "archived" | "trashed";
+                /** @description true: realizations of a recurrence marked as a subscription. */
+                readonly subscription?: "true" | "false";
+                /** @description true: settlements of an invoice cycle with an installment charge; false: every other entry. */
+                readonly installment?: "true" | "false";
+                /** @description true: account effects of declared card invoice settlements; false: every other entry. */
+                readonly debt?: "true" | "false";
+                /** @description Owned tags. Repeat the key for several ids (OR). */
+                readonly tagId?: readonly string[];
+                /** @description Owned cost centers. Repeat the key for several ids (OR). */
+                readonly costCenterId?: readonly string[];
+                /** @description Owned counterparties (entidades). Repeat the key for several ids (OR). */
+                readonly counterpartyId?: readonly string[];
+                /** @description Owned categories; a category also matches its subcategories. Repeat the key for several ids (OR). */
+                readonly categoryId?: readonly string[];
+                readonly kind?: "income" | "expense";
+                /** @description Owned accounts. Repeat the key for several ids (OR). */
+                readonly accountId?: readonly string[];
+                /** @description Civil date after the last one (exclusive). */
+                readonly to: string;
+                /** @description First civil date (inclusive). */
+                readonly from: string;
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @enum {string} */
+                        readonly direction: "asc" | "desc";
+                        /** Format: date */
+                        readonly from: string;
+                        readonly items: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string;
+                            /** Format: uuid */
+                            readonly categoryId: string | null;
+                            /** Format: uuid */
+                            readonly subcategoryId: string | null;
+                            /** Format: uuid */
+                            readonly costCenterId: string | null;
+                            readonly tagIds: readonly string[];
+                            readonly amount: string;
+                            /** Format: date-time */
+                            readonly archivedAt: string | null;
+                            /** Format: date-time */
+                            readonly createdAt: string;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            readonly description: string | null;
+                            /** Format: uuid */
+                            readonly counterpartyId: string | null;
+                            readonly counterpartyName: string | null;
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly kind: "income" | "expense";
+                            /** @enum {string} */
+                            readonly lifecycle: "active" | "archived" | "trashed";
+                            readonly observations: string | null;
+                            /** Format: date-time */
+                            readonly occurredAt: string;
+                            /** Format: date-time */
+                            readonly trashedAt: string | null;
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            readonly version: number;
+                            /** @description The account is in the trash, so the entry is listed only with lifecycle=trashed. */
+                            readonly accountTrashed: boolean;
+                            /** @description Account effect of a declared card invoice settlement. */
+                            readonly cardSettlement: boolean;
+                            /**
+                             * Format: date
+                             * @description Civil date of the entry in its own time zone (ADR-034).
+                             */
+                            readonly civilDate: string;
+                            /** @description Realization of a recurrence marked as a subscription (RF-071). */
+                            readonly subscription: boolean;
+                            readonly timeZone: string;
+                        }[];
+                        readonly limit: number;
+                        /** @description Opaque; null on the last page. Send it back as cursor. */
+                        readonly nextCursor: string | null;
+                        /** @enum {string} */
+                        readonly sort: "date" | "amount";
+                        /** Format: date */
+                        readonly to: string;
+                        /** @description Per currency, over the whole filtered set (not the page); unchanged while paging. Currencies are never summed together. */
+                        readonly totals: readonly {
+                            readonly count: number;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** @description Sum of incomes. */
+                            readonly inflow: string;
+                            /** @description inflow - outflow; may be negative. */
+                            readonly net: string;
+                            /** @description Sum of expenses. */
+                            readonly outflow: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description Invalid filter, period or cursor */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bearer token missing or invalid */
             readonly 401: {

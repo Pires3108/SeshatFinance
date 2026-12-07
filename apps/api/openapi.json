@@ -2137,6 +2137,7 @@
         "tags": ["credit-cards"]
       },
       "get": {
+        "description": "Filters combine with AND (ADR-049). At most 500 purchases, by date then id; use the totals endpoint for the whole selection.",
         "operationId": "CardPurchaseController_list",
         "parameters": [
           {
@@ -2146,6 +2147,56 @@
             "description": "Only purchases of the cycle closing on this date",
             "schema": {
               "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "cycleFrom",
+            "required": false,
+            "in": "query",
+            "description": "Cycles closing on or after this date",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "cycleTo",
+            "required": false,
+            "in": "query",
+            "description": "Cycles closing before this date (exclusive)",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "installment",
+            "required": false,
+            "in": "query",
+            "description": "true: purchases with an installment plan; false: without",
+            "schema": {
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "invoiceStatus",
+            "required": false,
+            "in": "query",
+            "description": "State of the invoice of the purchase cycle; a cycle without invoice is open",
+            "schema": {
+              "enum": ["open", "closed"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "settlementDeclared",
+            "required": false,
+            "in": "query",
+            "description": "true: a settlement (linked account entry) was declared for the invoice of the cycle",
+            "schema": {
+              "enum": ["true", "false"],
               "type": "string"
             }
           },
@@ -2240,6 +2291,9 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid filter"
+          },
           "401": {
             "description": "Bearer token missing or invalid"
           },
@@ -2253,6 +2307,139 @@
           }
         ],
         "summary": "List purchases of an owned credit card",
+        "tags": ["credit-cards"]
+      }
+    },
+    "/api/v1/credit-cards/{cardId}/purchases/totals": {
+      "get": {
+        "description": "Per currency, over every purchase that matches the same filters as the list. Separate from the journal totals: a purchase is a card obligation, not an account entry.",
+        "operationId": "CardPurchaseController_totals",
+        "parameters": [
+          {
+            "name": "cycleClosesOn",
+            "required": false,
+            "in": "query",
+            "description": "Only purchases of the cycle closing on this date",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "cycleFrom",
+            "required": false,
+            "in": "query",
+            "description": "Cycles closing on or after this date",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "cycleTo",
+            "required": false,
+            "in": "query",
+            "description": "Cycles closing before this date (exclusive)",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "installment",
+            "required": false,
+            "in": "query",
+            "description": "true: purchases with an installment plan; false: without",
+            "schema": {
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "invoiceStatus",
+            "required": false,
+            "in": "query",
+            "description": "State of the invoice of the purchase cycle; a cycle without invoice is open",
+            "schema": {
+              "enum": ["open", "closed"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "settlementDeclared",
+            "required": false,
+            "in": "query",
+            "description": "true: a settlement (linked account entry) was declared for the invoice of the cycle",
+            "schema": {
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "cardId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "properties": {
+                      "amount": {
+                        "pattern": "^\\d+(?:\\.\\d+)?$",
+                        "type": "string"
+                      },
+                      "count": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "currencyCode": {
+                        "pattern": "^[A-Z]{3}$",
+                        "type": "string"
+                      },
+                      "currencyMinorUnitScale": {
+                        "maximum": 18,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "amount",
+                      "count",
+                      "currencyCode",
+                      "currencyMinorUnitScale"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned card not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Totals of the purchases of an owned credit card",
         "tags": ["credit-cards"]
       }
     },
@@ -4836,8 +5023,77 @@
         "tags": ["loans"]
       },
       "get": {
+        "description": "Filters combine with AND (ADR-049).",
         "operationId": "LoanController_list",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": ["active", "settled", "renegotiated"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "direction",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": ["payable", "receivable"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "counterpartyId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "contractedFrom",
+            "required": false,
+            "in": "query",
+            "description": "Contract date on or after (civil date)",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "contractedTo",
+            "required": false,
+            "in": "query",
+            "description": "Contract date before (exclusive civil date)",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "installment",
+            "required": false,
+            "in": "query",
+            "description": "true: more than one installment; false: a single one",
+            "schema": {
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "paymentDeclared",
+            "required": false,
+            "in": "query",
+            "description": "true: a non-reversed payment or prepayment was declared (paidTotal is not zero)",
+            "schema": {
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -5192,6 +5448,9 @@
               }
             }
           },
+          "400": {
+            "description": "Invalid filter"
+          },
           "401": {
             "description": "Bearer token missing or invalid"
           }
@@ -5202,6 +5461,150 @@
           }
         ],
         "summary": "List owned loans with their pending balance",
+        "tags": ["loans"]
+      }
+    },
+    "/api/v1/loans/totals": {
+      "get": {
+        "description": "Per currency, over every owned loan that matches the same filters as the list. Separate from the journal totals: declared loan events are not account entries.",
+        "operationId": "LoanController_totals",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": ["active", "settled", "renegotiated"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "direction",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": ["payable", "receivable"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "counterpartyId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "contractedFrom",
+            "required": false,
+            "in": "query",
+            "description": "Contract date on or after (civil date)",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "contractedTo",
+            "required": false,
+            "in": "query",
+            "description": "Contract date before (exclusive civil date)",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "installment",
+            "required": false,
+            "in": "query",
+            "description": "true: more than one installment; false: a single one",
+            "schema": {
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "paymentDeclared",
+            "required": false,
+            "in": "query",
+            "description": "true: a non-reversed payment or prepayment was declared (paidTotal is not zero)",
+            "schema": {
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "properties": {
+                      "count": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "currencyCode": {
+                        "pattern": "^[A-Z]{3}$",
+                        "type": "string"
+                      },
+                      "currencyMinorUnitScale": {
+                        "maximum": 18,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "paidTotal": {
+                        "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                        "type": "string"
+                      },
+                      "pending": {
+                        "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                        "type": "string",
+                        "description": "Negative when a declared credit exceeds what is owed."
+                      },
+                      "principal": {
+                        "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                        "type": "string"
+                      },
+                      "total": {
+                        "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "count",
+                      "currencyCode",
+                      "currencyMinorUnitScale",
+                      "paidTotal",
+                      "pending",
+                      "principal",
+                      "total"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Totals of owned loans",
         "tags": ["loans"]
       }
     },
@@ -17531,6 +17934,10 @@
                     "nullable": true,
                     "type": "string"
                   },
+                  "subscription": {
+                    "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                    "type": "boolean"
+                  },
                   "startOn": {
                     "description": "Anchor and first occurrence; fixed after creation.",
                     "format": "date",
@@ -17664,6 +18071,10 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "subscription": {
+                          "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                          "type": "boolean"
+                        },
                         "effectiveFrom": {
                           "format": "date",
                           "type": "string"
@@ -17696,6 +18107,7 @@
                         "missingDayPolicy",
                         "occurrenceCount",
                         "subcategoryId",
+                        "subscription",
                         "effectiveFrom",
                         "number",
                         "status"
@@ -17844,6 +18256,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "subscription": {
+                            "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                            "type": "boolean"
+                          },
                           "effectiveFrom": {
                             "format": "date",
                             "type": "string"
@@ -17876,6 +18292,7 @@
                           "missingDayPolicy",
                           "occurrenceCount",
                           "subcategoryId",
+                          "subscription",
                           "effectiveFrom",
                           "number",
                           "status"
@@ -18052,6 +18469,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "subscription": {
+                            "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                            "type": "boolean"
+                          },
                           "effectiveFrom": {
                             "format": "date",
                             "type": "string"
@@ -18084,6 +18505,7 @@
                           "missingDayPolicy",
                           "occurrenceCount",
                           "subcategoryId",
+                          "subscription",
                           "effectiveFrom",
                           "number",
                           "status"
@@ -18232,6 +18654,10 @@
                               "nullable": true,
                               "type": "string"
                             },
+                            "subscription": {
+                              "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                              "type": "boolean"
+                            },
                             "effectiveFrom": {
                               "format": "date",
                               "type": "string"
@@ -18264,6 +18690,7 @@
                             "missingDayPolicy",
                             "occurrenceCount",
                             "subcategoryId",
+                            "subscription",
                             "effectiveFrom",
                             "number",
                             "status"
@@ -18418,6 +18845,10 @@
                     "format": "uuid",
                     "nullable": true,
                     "type": "string"
+                  },
+                  "subscription": {
+                    "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                    "type": "boolean"
                   },
                   "startOn": {
                     "description": "Anchor and first occurrence; fixed after creation.",
@@ -18613,6 +19044,10 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "subscription": {
+                          "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                          "type": "boolean"
+                        },
                         "effectiveFrom": {
                           "format": "date",
                           "type": "string"
@@ -18645,6 +19080,7 @@
                         "missingDayPolicy",
                         "occurrenceCount",
                         "subcategoryId",
+                        "subscription",
                         "effectiveFrom",
                         "number",
                         "status"
@@ -18793,6 +19229,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "subscription": {
+                            "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                            "type": "boolean"
+                          },
                           "effectiveFrom": {
                             "format": "date",
                             "type": "string"
@@ -18825,6 +19265,7 @@
                           "missingDayPolicy",
                           "occurrenceCount",
                           "subcategoryId",
+                          "subscription",
                           "effectiveFrom",
                           "number",
                           "status"
@@ -18995,6 +19436,10 @@
                     "nullable": true,
                     "type": "string"
                   },
+                  "subscription": {
+                    "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                    "type": "boolean"
+                  },
                   "effectiveFrom": {
                     "format": "date",
                     "type": "string"
@@ -19118,6 +19563,10 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "subscription": {
+                          "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                          "type": "boolean"
+                        },
                         "effectiveFrom": {
                           "format": "date",
                           "type": "string"
@@ -19150,6 +19599,7 @@
                         "missingDayPolicy",
                         "occurrenceCount",
                         "subcategoryId",
+                        "subscription",
                         "effectiveFrom",
                         "number",
                         "status"
@@ -19298,6 +19748,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "subscription": {
+                            "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                            "type": "boolean"
+                          },
                           "effectiveFrom": {
                             "format": "date",
                             "type": "string"
@@ -19330,6 +19784,7 @@
                           "missingDayPolicy",
                           "occurrenceCount",
                           "subcategoryId",
+                          "subscription",
                           "effectiveFrom",
                           "number",
                           "status"
@@ -19539,6 +19994,10 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "subscription": {
+                          "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                          "type": "boolean"
+                        },
                         "effectiveFrom": {
                           "format": "date",
                           "type": "string"
@@ -19571,6 +20030,7 @@
                         "missingDayPolicy",
                         "occurrenceCount",
                         "subcategoryId",
+                        "subscription",
                         "effectiveFrom",
                         "number",
                         "status"
@@ -19719,6 +20179,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "subscription": {
+                            "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                            "type": "boolean"
+                          },
                           "effectiveFrom": {
                             "format": "date",
                             "type": "string"
@@ -19751,6 +20215,7 @@
                           "missingDayPolicy",
                           "occurrenceCount",
                           "subcategoryId",
+                          "subscription",
                           "effectiveFrom",
                           "number",
                           "status"
@@ -19957,6 +20422,10 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "subscription": {
+                          "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                          "type": "boolean"
+                        },
                         "effectiveFrom": {
                           "format": "date",
                           "type": "string"
@@ -19989,6 +20458,7 @@
                         "missingDayPolicy",
                         "occurrenceCount",
                         "subcategoryId",
+                        "subscription",
                         "effectiveFrom",
                         "number",
                         "status"
@@ -20137,6 +20607,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "subscription": {
+                            "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                            "type": "boolean"
+                          },
                           "effectiveFrom": {
                             "format": "date",
                             "type": "string"
@@ -20169,6 +20643,7 @@
                           "missingDayPolicy",
                           "occurrenceCount",
                           "subcategoryId",
+                          "subscription",
                           "effectiveFrom",
                           "number",
                           "status"
@@ -20375,6 +20850,10 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "subscription": {
+                          "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                          "type": "boolean"
+                        },
                         "effectiveFrom": {
                           "format": "date",
                           "type": "string"
@@ -20407,6 +20886,7 @@
                         "missingDayPolicy",
                         "occurrenceCount",
                         "subcategoryId",
+                        "subscription",
                         "effectiveFrom",
                         "number",
                         "status"
@@ -20555,6 +21035,10 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "subscription": {
+                            "description": "Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.",
+                            "type": "boolean"
+                          },
                           "effectiveFrom": {
                             "format": "date",
                             "type": "string"
@@ -20587,6 +21071,7 @@
                           "missingDayPolicy",
                           "occurrenceCount",
                           "subcategoryId",
+                          "subscription",
                           "effectiveFrom",
                           "number",
                           "status"
@@ -27353,6 +27838,461 @@
           }
         ],
         "summary": "List owned transactions by day, Sunday-start week, or month, bucketed by each transaction time zone",
+        "tags": ["transactions"]
+      }
+    },
+    "/api/v1/transactions/journal": {
+      "get": {
+        "description": "Filters combine with AND; ids of one filter combine with OR. The period [from, to) is read in the time zone stored on each transaction (ADR-034). Ids that are not the holder’s match nothing: the page and the totals are empty, as for an id that does not exist (ADR-049).",
+        "operationId": "TransactionJournalController_list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "nextCursor of the previous page, with the same sort.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Page size from 1 to 200; default 50.",
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "direction",
+            "required": false,
+            "in": "query",
+            "description": "asc (default) or desc.",
+            "schema": {
+              "enum": ["asc", "desc"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "date (default) or amount. Amount groups by currency code ascending, then orders the signed amount (income +, expense -) in the direction; ties by id.",
+            "schema": {
+              "enum": ["date", "amount"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "lifecycle",
+            "required": false,
+            "in": "query",
+            "description": "Without it: active and archived. The trash only with lifecycle=trashed.",
+            "schema": {
+              "enum": ["active", "archived", "trashed"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "subscription",
+            "required": false,
+            "in": "query",
+            "description": "true: realizations of a recurrence marked as a subscription.",
+            "schema": {
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "installment",
+            "required": false,
+            "in": "query",
+            "description": "true: settlements of an invoice cycle with an installment charge; false: every other entry.",
+            "schema": {
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "debt",
+            "required": false,
+            "in": "query",
+            "description": "true: account effects of declared card invoice settlements; false: every other entry.",
+            "schema": {
+              "enum": ["true", "false"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "tagId",
+            "required": false,
+            "in": "query",
+            "description": "Owned tags. Repeat the key for several ids (OR).",
+            "explode": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "name": "costCenterId",
+            "required": false,
+            "in": "query",
+            "description": "Owned cost centers. Repeat the key for several ids (OR).",
+            "explode": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "name": "counterpartyId",
+            "required": false,
+            "in": "query",
+            "description": "Owned counterparties (entidades). Repeat the key for several ids (OR).",
+            "explode": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "name": "categoryId",
+            "required": false,
+            "in": "query",
+            "description": "Owned categories; a category also matches its subcategories. Repeat the key for several ids (OR).",
+            "explode": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": ["income", "expense"],
+              "type": "string"
+            }
+          },
+          {
+            "name": "accountId",
+            "required": false,
+            "in": "query",
+            "description": "Owned accounts. Repeat the key for several ids (OR).",
+            "explode": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Civil date after the last one (exclusive).",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "First civil date (inclusive).",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "direction": {
+                      "enum": ["asc", "desc"],
+                      "type": "string"
+                    },
+                    "from": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "accountId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "categoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "subcategoryId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "costCenterId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "tagIds": {
+                            "type": "array",
+                            "items": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "amount": {
+                            "pattern": "^\\d+(?:\\.\\d+)?$",
+                            "type": "string"
+                          },
+                          "archivedAt": {
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyId": {
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "counterpartyName": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": ["income", "expense"],
+                            "type": "string"
+                          },
+                          "lifecycle": {
+                            "enum": ["active", "archived", "trashed"],
+                            "type": "string"
+                          },
+                          "observations": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "occurredAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "trashedAt": {
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "version": {
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "accountTrashed": {
+                            "description": "The account is in the trash, so the entry is listed only with lifecycle=trashed.",
+                            "type": "boolean"
+                          },
+                          "cardSettlement": {
+                            "description": "Account effect of a declared card invoice settlement.",
+                            "type": "boolean"
+                          },
+                          "civilDate": {
+                            "description": "Civil date of the entry in its own time zone (ADR-034).",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "subscription": {
+                            "description": "Realization of a recurrence marked as a subscription (RF-071).",
+                            "type": "boolean"
+                          },
+                          "timeZone": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accountId",
+                          "categoryId",
+                          "subcategoryId",
+                          "costCenterId",
+                          "tagIds",
+                          "amount",
+                          "archivedAt",
+                          "createdAt",
+                          "counterpartyId",
+                          "counterpartyName",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "description",
+                          "id",
+                          "kind",
+                          "lifecycle",
+                          "observations",
+                          "occurredAt",
+                          "trashedAt",
+                          "updatedAt",
+                          "version",
+                          "accountTrashed",
+                          "cardSettlement",
+                          "civilDate",
+                          "subscription",
+                          "timeZone"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "limit": {
+                      "maximum": 200,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "nextCursor": {
+                      "description": "Opaque; null on the last page. Send it back as cursor.",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "sort": {
+                      "enum": ["date", "amount"],
+                      "type": "string"
+                    },
+                    "to": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "totals": {
+                      "description": "Per currency, over the whole filtered set (not the page); unchanged while paging. Currencies are never summed together.",
+                      "items": {
+                        "properties": {
+                          "count": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "inflow": {
+                            "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                            "type": "string",
+                            "description": "Sum of incomes."
+                          },
+                          "net": {
+                            "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                            "type": "string",
+                            "description": "inflow - outflow; may be negative."
+                          },
+                          "outflow": {
+                            "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                            "type": "string",
+                            "description": "Sum of expenses."
+                          }
+                        },
+                        "required": [
+                          "count",
+                          "currencyCode",
+                          "currencyMinorUnitScale",
+                          "inflow",
+                          "net",
+                          "outflow"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "direction",
+                    "from",
+                    "items",
+                    "limit",
+                    "nextCursor",
+                    "sort",
+                    "to",
+                    "totals"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter, period or cursor"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Owned journal with combinable filters, date or amount ordering, keyset pages and per-currency totals",
         "tags": ["transactions"]
       }
     },
