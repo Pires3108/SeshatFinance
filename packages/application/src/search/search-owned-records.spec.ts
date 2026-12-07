@@ -118,6 +118,11 @@ describe('normalizeSearchTerm', () => {
     expect(normalizeSearchTerm('50%_')).toBe('50%_');
   });
 
+  it('collapses white space runs inside the term to one space', () => {
+    expect(normalizeSearchTerm(' Café \t da   manhã ')).toBe('cafe da manha');
+    expect(normalizeSearchTerm('a\u00a0\u00a0b')).toBe('a b');
+  });
+
   it.each(['', ' a ', 'ã', 'x'.repeat(101), 'ab\u0000', 'ab\ud800'])(
     'rejects %j',
     (term) => {

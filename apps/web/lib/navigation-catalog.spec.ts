@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   foldSearchText,
   navigationCatalog,
+  normalizeSearchTerm,
   searchNavigationCatalog,
   type NavigationEntry,
 } from './navigation-catalog';
@@ -22,10 +23,29 @@ describe('navigation catalog', () => {
       );
   });
 
-  it('folds case and diacritics', () => {
-    expect(foldSearchText('  ÓRÇAMENTOS  de  Viagem ')).toBe(
+  it('folds case and diacritics without touching the spacing', () => {
+    expect(foldSearchText(' ÓRÇAMENTOS  de Viagem')).toBe(
+      ' orcamentos  de viagem',
+    );
+  });
+
+  it('trims the term and collapses its white space runs like the server', () => {
+    expect(normalizeSearchTerm('  ÓRÇAMENTOS \t de\n\u00a0 Viagem ')).toBe(
       'orcamentos de viagem',
     );
+    expect(
+      searchNavigationCatalog('  fluxo   de\tcaixa ').map((m) => m.route),
+    ).toEqual(['/previsoes']);
+  });
+
+  it('compares the catalog text as stored, without collapsing it', () => {
+    const catalog: readonly NavigationEntry[] = [
+      { route: '/a', label: 'Conta  dupla', description: '', keywords: [] },
+    ];
+    expect(searchNavigationCatalog('conta dupla', catalog)).toEqual([]);
+    expect(
+      searchNavigationCatalog('dupla', catalog).map((m) => m.matchKind),
+    ).toEqual(['substring']);
   });
 
   it('matches labels and keywords without case or accents', () => {

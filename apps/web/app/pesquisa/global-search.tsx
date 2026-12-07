@@ -13,7 +13,7 @@ import {
 import {
   SEARCH_TERM_MAX_LENGTH,
   SEARCH_TERM_MIN_LENGTH,
-  foldSearchText,
+  normalizeSearchTerm,
   searchNavigationCatalog,
 } from '../../lib/navigation-catalog';
 
@@ -197,7 +197,9 @@ export function GlobalSearch(): ReactNode {
   function submit(event: SyntheticEvent<HTMLFormElement, SubmitEvent>): void {
     event.preventDefault();
     const trimmed = term.trim();
-    if (foldSearchText(trimmed).length < SEARCH_TERM_MIN_LENGTH) {
+    if (
+      Array.from(normalizeSearchTerm(trimmed)).length < SEARCH_TERM_MIN_LENGTH
+    ) {
       setValidation(
         `Digite pelo menos ${String(SEARCH_TERM_MIN_LENGTH)} caracteres para pesquisar.`,
       );

@@ -4,6 +4,7 @@ import {
   SEARCH_FOLD_FROM,
   SEARCH_FOLD_TO,
   foldSearchText,
+  normalizeSearchTermSpacing,
 } from './search-text.js';
 
 describe('foldSearchText', () => {
@@ -28,5 +29,19 @@ describe('foldSearchText', () => {
     expect(new Set(from).size).toBe(from.length);
     const translated = from.map((character, index) => to[index] ?? '').join('');
     expect(translated).toBe(from.map((c) => foldSearchText(c)).join(''));
+  });
+});
+
+describe('normalizeSearchTermSpacing', () => {
+  it('trims and collapses white space runs to one space', () => {
+    expect(normalizeSearchTermSpacing('  Café \t da\n\u00a0 manhã  ')).toBe(
+      'Café da manhã',
+    );
+    expect(normalizeSearchTermSpacing('a  b')).toBe('a b');
+  });
+
+  it('keeps other characters and leaves single spaces alone', () => {
+    expect(normalizeSearchTermSpacing('50% _a\\b c')).toBe('50% _a\\b c');
+    expect(normalizeSearchTermSpacing(' \t ')).toBe('');
   });
 });

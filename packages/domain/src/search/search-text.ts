@@ -55,6 +55,18 @@ export const SEARCH_FOLD_FROM: string = FOLD_TABLE.from;
 export const SEARCH_FOLD_TO: string = FOLD_TABLE.to;
 
 /**
+ * Spacing of a search term: trims it and collapses every run of white space
+ * (`\s`, including tabs, line breaks and no-break spaces) to one U+0020.
+ * Applied only to the term, never to stored text, which is compared as
+ * stored: a record whose text holds two spaces or a no-break space between
+ * words is found by either word, but not by a term spanning that gap. The web
+ * page catalog applies the same rule so both parts of the search agree.
+ */
+export function normalizeSearchTermSpacing(term: string): string {
+  return term.replace(/\s+/gu, ' ').trim();
+}
+
+/**
  * Folds NFC text with the shared table. Equivalent to
  * `translate(normalize(text, NFC), SEARCH_FOLD_FROM, SEARCH_FOLD_TO)`.
  */

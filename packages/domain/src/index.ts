@@ -512,4 +512,5 @@ export {
   SEARCH_FOLD_FROM,
   SEARCH_FOLD_TO,
   foldSearchText,
+  normalizeSearchTermSpacing,
 } from './search/search-text.js';

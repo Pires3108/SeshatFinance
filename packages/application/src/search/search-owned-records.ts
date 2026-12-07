@@ -1,4 +1,4 @@
-import { foldSearchText } from '@seshat/domain';
+import { foldSearchText, normalizeSearchTermSpacing } from '@seshat/domain';
 
 import type { Clock } from '../ports/clock.js';
 
@@ -199,11 +199,13 @@ export class SearchOwnedRecordsUseCase {
 }
 
 /**
- * Trims and NFC-normalizes the term, checks 2 to 100 characters without
- * control characters, and returns it folded for comparison.
+ * Trims the term, collapses its white space runs to one space (see
+ * normalizeSearchTermSpacing()), NFC-normalizes it, checks 2 to 100
+ * characters without control characters, and returns it folded for
+ * comparison.
  */
 export function normalizeSearchTerm(term: string): string {
-  const normalized = term.trim().normalize('NFC');
+  const normalized = normalizeSearchTermSpacing(term).normalize('NFC');
   const length = Array.from(normalized).length;
   if (
     length < SEARCH_TERM_MIN_LENGTH ||

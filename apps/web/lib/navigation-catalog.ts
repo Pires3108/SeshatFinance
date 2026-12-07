@@ -119,15 +119,23 @@ export const navigationCatalog: readonly NavigationEntry[] = [
 
 /**
  * Case- and diacritic-insensitive form of a text. The result is compared
- * literally: no character has a wildcard or pattern meaning.
+ * literally: no character has a wildcard or pattern meaning. Spacing is kept
+ * as is, like the stored text on the server.
  */
 export function foldSearchText(value: string): string {
   return value
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
-    .toLocaleLowerCase('pt-BR')
-    .replace(/\s+/gu, ' ')
-    .trim();
+    .toLocaleLowerCase('pt-BR');
+}
+
+/**
+ * The term as compared: trimmed, with every white space run collapsed to one
+ * space, then folded. Mirrors the server (`normalizeSearchTermSpacing()` in
+ * the domain): only the term is collapsed, never the catalog text.
+ */
+export function normalizeSearchTerm(term: string): string {
+  return foldSearchText(term.replace(/\s+/gu, ' ').trim());
 }
 
 function matchKindOf(text: string, folded: string): MatchKind | null {
@@ -162,8 +170,8 @@ export function searchNavigationCatalog(
   term: string,
   catalog: readonly NavigationEntry[] = navigationCatalog,
 ): readonly NavigationMatch[] {
-  const folded = foldSearchText(term);
-  if (folded.length < SEARCH_TERM_MIN_LENGTH) return [];
+  const folded = normalizeSearchTerm(term);
+  if (Array.from(folded).length < SEARCH_TERM_MIN_LENGTH) return [];
   return catalog
     .map((entry, index) => ({ entry, index, kind: bestMatch(entry, folded) }))
     .filter(
