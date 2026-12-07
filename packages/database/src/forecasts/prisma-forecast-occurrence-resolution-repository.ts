@@ -217,7 +217,12 @@ export class PrismaForecastOccurrenceResolutionRepository
       response,
       async (client) => {
         await lockUsableAccount(client, write.transaction, request.ownerId);
-        await insertEntry(client, write.transaction, write.timeZone);
+        await insertEntry(
+          client,
+          write.transaction,
+          write.timeZone,
+          write.subscription === true,
+        );
       },
     );
   }
@@ -641,6 +646,7 @@ async function insertEntry(
   client: TransactionClient,
   transaction: Transaction,
   timeZone: string,
+  subscription: boolean,
 ): Promise<void> {
   const entry = transaction.toSnapshot();
   await client.transaction.create({
@@ -657,6 +663,7 @@ async function insertEntry(
       currencyMinorUnitScale: entry.amount.currency.minorUnitScale,
       description: entry.description,
       id: entry.id,
+      isSubscription: subscription,
       kind: entry.kind,
       lifecycle: entry.lifecycle,
       observations: entry.observations,

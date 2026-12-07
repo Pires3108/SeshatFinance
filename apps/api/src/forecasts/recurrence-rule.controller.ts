@@ -108,6 +108,7 @@ const termsSchema = z.strictObject({
   missingDayPolicy: z.enum(recurrenceMissingDayPolicies).optional(),
   occurrenceCount: z.number().int().nullable().optional(),
   subcategoryId: referenceSchema,
+  subscription: z.boolean().optional(),
 });
 const createSchema = termsSchema.extend({ startOn: dateSchema });
 const reviseSchema = termsSchema
@@ -183,6 +184,11 @@ const termsDoc: Record<string, SchemaObject> = {
     type: 'integer',
   },
   subcategoryId: uuidDoc,
+  subscription: {
+    description:
+      'Marks the series as a subscription (RF-071). Organizational only; default false. Copied to each declared realization.',
+    type: 'boolean',
+  },
 };
 const requiredTerms = [
   'amount',
@@ -268,6 +274,7 @@ export type RecurrenceRuleVersionResponse = Readonly<{
   endOn: string | null;
   occurrenceCount: number | null;
   missingDayPolicy: string;
+  subscription: boolean;
 }>;
 
 export type RecurrenceOccurrencesPreviewResponse = Readonly<{
@@ -692,6 +699,7 @@ function mapVersion(
     occurrenceCount: item.occurrenceCount,
     status: item.status,
     subcategoryId: item.subcategoryId,
+    subscription: item.subscription,
   };
 }
 

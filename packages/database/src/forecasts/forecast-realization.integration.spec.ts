@@ -804,4 +804,50 @@ describe('forecast occurrence realization in PostgreSQL (US-062, ADR-045)', () =
       ),
     ).rejects.toThrow(/forecast_occurrence_resolutions_transaction_check/u);
   });
+
+  it('stores the subscription marker of the confirmed version on the transaction (US-069)', async () => {
+    const created = await new CreateRecurrenceRuleUseCase(
+      rules(),
+      references(),
+      calendar,
+      clock,
+      uuids,
+    ).execute({
+      accountId,
+      actorId: ownerId,
+      amount: '39.90',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      description: 'Streaming',
+      frequency: 'monthly',
+      idempotencyKey: randomUUID(),
+      kind: 'expense',
+      mandatory: true,
+      startOn: '2026-12-01',
+      subscription: true,
+    });
+    expect(created.rule.latest.subscription).toBe(true);
+    expect(
+      (await rules().findByIdForOwner(created.rule.id, ownerId))?.latest
+        .subscription,
+    ).toBe(true);
+    await confirmer().execute(
+      command(`r.${created.rule.id}.1.2026-12-01`, { amount: '39.90' }),
+    );
+    const marked = await db().query<{ is_subscription: boolean }>(
+      `SELECT t.is_subscription FROM transactions t
+         JOIN forecast_occurrence_resolutions r ON r.transaction_id = t.id
+        WHERE r.rule_id = $1`,
+      [created.rule.id],
+    );
+    expect(marked.rows.map((row) => row.is_subscription)).toEqual([true]);
+    // Realizations of an unmarked rule stay unmarked.
+    const plain = await db().query<{ is_subscription: boolean }>(
+      `SELECT DISTINCT t.is_subscription FROM transactions t
+         JOIN forecast_occurrence_resolutions r ON r.transaction_id = t.id
+        WHERE r.rule_id = $1`,
+      [ruleId],
+    );
+    expect(plain.rows.map((row) => row.is_subscription)).toEqual([false]);
+  });
 });

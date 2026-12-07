@@ -60,6 +60,11 @@ export type ProjectedOccurrence = Readonly<{
   amount: Money;
   description: string;
   mandatory: boolean;
+  /**
+   * Recurrence marked as a subscription (US-069); absent or false for an
+   * event. Copied to the transaction when the occurrence is confirmed.
+   */
+  subscription?: boolean | undefined;
   accountId: string | null;
   categoryId: string | null;
   subcategoryId: string | null;
@@ -333,6 +338,7 @@ function fromVersion(
     scheduledOn,
     source: 'recurrence',
     subcategoryId: version.subcategoryId,
+    subscription: version.subscription,
     timeZone: rule.timeZone,
   };
 }

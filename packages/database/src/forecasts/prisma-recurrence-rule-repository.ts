@@ -240,6 +240,7 @@ async function insertVersions(
       frequency: item.frequency,
       intervalCount: item.intervalCount,
       kind: item.kind,
+      isSubscription: item.subscription,
       mandatory: item.mandatory,
       missingDayPolicy: item.missingDayPolicy,
       occurrenceCount: item.occurrenceCount,
@@ -318,6 +319,7 @@ function restoreVersion(row: PersistedVersion): RecurrenceRuleVersionSnapshot {
     occurrenceCount: row.occurrenceCount,
     status: row.status as RecurrenceVersionStatus,
     subcategoryId: row.subcategoryId,
+    subscription: row.isSubscription,
   };
 }
 
