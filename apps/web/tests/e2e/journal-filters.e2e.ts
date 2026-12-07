@@ -214,8 +214,8 @@ test('combines account, category and month into their intersection with per-curr
   const main = await createAccount(request, 'Conta principal');
   const reserve = await createAccount(request, 'Conta reserva');
   const dollars = await createAccount(request, 'Conta dólar', 'USD');
-  const housing = await createCategory(request, 'Moradia');
-  const leisure = await createCategory(request, 'Lazer');
+  const housing = await createCategory(request, 'Habitação');
+  const leisure = await createCategory(request, 'Diversão');
   await record(request, main, {
     description: 'Aluguel março',
     amount: '1500.00',
@@ -273,7 +273,7 @@ test('combines account, category and month into their intersection with per-curr
     .getByRole('checkbox', { name: 'Conta principal', exact: true })
     .check();
   await page.locator('summary', { hasText: 'Categorias' }).click();
-  await page.getByRole('checkbox', { name: 'Moradia', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Habitação', exact: true }).check();
 
   await expect(status(page)).toHaveText('2 movimentações encontradas.');
   await expect(journalItems(page)).toHaveCount(2);
@@ -292,16 +292,16 @@ test('combines account, category and month into their intersection with per-curr
   expect(url.searchParams.get('to')).toBe('2025-04-01');
   expect(url.searchParams.getAll('accountId')).toEqual([main]);
   expect(url.searchParams.getAll('categoryId')).toEqual([housing]);
-  expect(page.url()).not.toMatch(/Aluguel|1500|Moradia/u);
+  expect(page.url()).not.toMatch(/Aluguel|1500|Habitação/u);
   await page.reload();
   await expect(status(page)).toHaveText('2 movimentações encontradas.');
   const chips = page.getByRole('region', { name: 'Filtros aplicados' });
   await expect(chips).toContainText('Conta: Conta principal');
-  await expect(chips).toContainText('Categoria: Moradia');
+  await expect(chips).toContainText('Categoria: Habitação');
 
   // Scenario: removing one chip keeps the other filter.
   await chips
-    .getByRole('button', { name: 'Remover filtro Categoria: Moradia' })
+    .getByRole('button', { name: 'Remover filtro Categoria: Habitação' })
     .click();
   await expect(status(page)).toHaveText('3 movimentações encontradas.');
   await expect(journalItems(page)).toContainText([
@@ -339,7 +339,7 @@ test('filters are keyboard operable and an empty selection says so', async ({
   const categories = page.locator('summary', { hasText: 'Categorias' });
   await categories.focus();
   await page.keyboard.press('Enter');
-  const leisure = page.getByRole('checkbox', { name: 'Lazer', exact: true });
+  const leisure = page.getByRole('checkbox', { name: 'Diversão', exact: true });
   await expect(leisure).toBeVisible();
   await leisure.focus();
   await page.keyboard.press('Space');
