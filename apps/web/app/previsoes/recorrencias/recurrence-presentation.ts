@@ -174,6 +174,15 @@ export function versionInEffect(
   return effective;
 }
 
+export const SUBSCRIPTION_LABEL = 'Assinatura';
+
+/** Versions read from an API before US-069 carry no marker: not a subscription. */
+export function isSubscription(
+  version: Readonly<{ subscription?: boolean }>,
+): boolean {
+  return version.subscription === true;
+}
+
 /** True when a version only repeats the terms of the one before it. */
 function sameTerms(a: RecurrenceVersion, b: RecurrenceVersion): boolean {
   const ignored = new Set(['number', 'effectiveFrom']);
@@ -229,6 +238,10 @@ export function scheduledChanges(
         parts.push(`descrição "${version.description}"`);
       if (version.mandatory !== previous.mandatory)
         parts.push(version.mandatory ? 'Obrigatória' : 'Opcional');
+      if (isSubscription(version) !== isSubscription(previous))
+        parts.push(
+          isSubscription(version) ? SUBSCRIPTION_LABEL : 'sem assinatura',
+        );
       if (
         version.endOn !== previous.endOn ||
         version.occurrenceCount !== previous.occurrenceCount
@@ -330,6 +343,8 @@ export type FormInput = Readonly<{
   amount: string;
   currencyCode: string;
   mandatory: boolean;
+  /** RF-071: organizational marker copied to each declared realization. */
+  subscription: boolean;
   frequency: Frequency;
   intervalCount: string;
   customUnit: CustomUnit;
@@ -402,6 +417,7 @@ export function buildCreateBody(
     missingDayPolicy: input.missingDayPolicy,
     occurrenceCount,
     startOn: input.startOn,
+    subscription: input.subscription,
     subcategoryId:
       input.categoryId === '' || input.subcategoryId === ''
         ? null
@@ -436,6 +452,7 @@ export type EditInput = Readonly<{
   amount: string;
   currencyCode: string;
   mandatory: boolean;
+  subscription: boolean;
   endMode: EndMode;
   endOn: string;
   occurrenceCount: string;
@@ -466,6 +483,7 @@ export function editInputOf(rule: RecurrenceView, from: string): EditInput {
     mandatory: terms.mandatory,
     occurrenceCount:
       terms.occurrenceCount === null ? '' : String(terms.occurrenceCount),
+    subscription: isSubscription(terms),
   };
 }
 
@@ -521,6 +539,7 @@ export function buildReviseBody(
     endOn,
     mandatory: input.mandatory,
     occurrenceCount,
+    subscription: input.subscription,
   };
 }
 
