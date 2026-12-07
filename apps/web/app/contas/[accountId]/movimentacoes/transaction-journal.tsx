@@ -23,6 +23,8 @@ import {
   FORECAST_CONFLICT_HINT,
   FORECAST_RESTORE_HINT,
 } from '../../../previsoes/realization-presentation';
+import { useHashTarget } from '../../../../lib/use-hash-target';
+
 import { EliminationControl } from './elimination-control';
 import { RefundPanel } from './refund-panel';
 
@@ -113,14 +115,17 @@ function money(item: Transaction): string {
 
 export function TransactionJournal({
   accountId,
+  initialView = 'ordinary',
 }: {
   accountId: string;
+  initialView?: 'ordinary' | 'trashed';
 }): ReactNode {
   const [account, setAccount] = useState<AccountWithBalance | null>(null);
   const [items, setItems] = useState<readonly Transaction[]>([]);
   const [state, setState] = useState<
     'loading' | 'ready' | 'unauthorized' | 'forbidden' | 'error'
   >('loading');
+  useHashTarget(state === 'ready');
   const [form, setForm] = useState<Form>(initial);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [busy, setBusy] = useState(false);
@@ -135,7 +140,7 @@ export function TransactionJournal({
   const [openDetails, setOpenDetails] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
-  const [view, setView] = useState<'ordinary' | 'trashed'>('ordinary');
+  const [view, setView] = useState<'ordinary' | 'trashed'>(initialView);
   const [lifecycleBusyId, setLifecycleBusyId] = useState<string | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
@@ -351,6 +356,7 @@ export function TransactionJournal({
           Seshat Finance
         </Link>
         <Link href={`/contas/${accountId}`}>Voltar à conta</Link>
+        <Link href="/pesquisa">Pesquisar</Link>
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <span className="section-label">Registros financeiros</span>
@@ -566,7 +572,12 @@ export function TransactionJournal({
             </p>
             <ul className="account-list">
               {items.map((item) => (
-                <li className="account-card" key={item.id}>
+                <li
+                  className="account-card"
+                  id={item.id}
+                  key={item.id}
+                  tabIndex={-1}
+                >
                   <h3>
                     {item.kind === 'income' ? 'Receita' : 'Despesa'} ·{' '}
                     {money(item)}

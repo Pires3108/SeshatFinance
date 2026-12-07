@@ -216,6 +216,7 @@ export function ForecastOverview(): ReactNode {
         <Link href="/previsoes/eventos">Eventos futuros</Link>
         <Link href="/previsoes/arquivados">Arquivados</Link>
         <Link href="/preferencias">Preferências</Link>
+        <Link href="/pesquisa">Pesquisar</Link>
       </header>
       <main
         className="accounts-page forecast-page"

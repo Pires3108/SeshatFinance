@@ -279,6 +279,7 @@ export function CardManager(): ReactNode {
         <Link href="/contas">Contas</Link>
         <Link href="/emprestimos">Empréstimos</Link>
         <Link href="/preferencias">Preferências</Link>
+        <Link href="/pesquisa">Pesquisar</Link>
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <div className="accounts-heading">

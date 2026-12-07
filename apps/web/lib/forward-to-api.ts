@@ -19,6 +19,7 @@ export type ForwardError =
   | 'conflict'
   | 'unprocessable'
   | 'precondition_required'
+  | 'rate_limited'
   | 'unavailable';
 
 const errorStatus: Readonly<Record<ForwardError, number>> = {
@@ -27,6 +28,7 @@ const errorStatus: Readonly<Record<ForwardError, number>> = {
   invalid_input: 400,
   not_found: 404,
   precondition_required: 428,
+  rate_limited: 429,
   unauthorized: 401,
   unprocessable: 422,
   unavailable: 503,
@@ -83,6 +85,7 @@ function upstreamError(status: number): ForwardError {
   if (status === 422) return 'unprocessable';
   if (status === 409) return 'conflict';
   if (status === 428) return 'precondition_required';
+  if (status === 429) return 'rate_limited';
   return 'unavailable';
 }
 

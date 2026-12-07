@@ -139,6 +139,7 @@ export function LoanManager(): ReactNode {
         <Link href="/contas">Contas</Link>
         <Link href="/cartoes">Cartões</Link>
         <Link href="/preferencias">Preferências</Link>
+        <Link href="/pesquisa">Pesquisar</Link>
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <div className="accounts-heading">

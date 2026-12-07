@@ -21,6 +21,7 @@ export default function WealthOverviewPage(): ReactNode {
         <Link href="/contas">Contas</Link>
         <Link href="/previsoes">Previsões</Link>
         <Link href="/entrar">Minha sessão</Link>
+        <Link href="/pesquisa">Pesquisar</Link>
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <div className="accounts-heading">

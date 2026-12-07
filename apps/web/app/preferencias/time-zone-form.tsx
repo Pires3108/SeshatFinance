@@ -120,6 +120,7 @@ export function TimeZoneForm({
           Seshat Finance
         </Link>
         <Link href="/movimentacoes">Movimentações</Link>
+        <Link href="/pesquisa">Pesquisar</Link>
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <div className="accounts-heading">

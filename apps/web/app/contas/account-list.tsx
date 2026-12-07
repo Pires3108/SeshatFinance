@@ -188,6 +188,7 @@ export function AccountList(): ReactNode {
         <Link href="/cartoes">Cartões</Link>
         <Link href="/emprestimos">Empréstimos</Link>
         <Link href="/entrar">Minha sessão</Link>
+        <Link href="/pesquisa">Pesquisar</Link>
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <div className="accounts-heading">

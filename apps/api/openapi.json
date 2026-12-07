@@ -30346,6 +30346,138 @@
         "summary": "Permanently eliminate a transfer pair in the trash",
         "tags": ["trash"]
       }
+    },
+    "/api/v1/search": {
+      "post": {
+        "description": "Read-only (RF-070, ADR-048). Every module searches only the holder's records, so records of other holders never affect the items, their order or the cursor. Ordered by match kind, then type, then id; pages of 20 results. At most 30 searches per minute per holder.",
+        "operationId": "SearchController_search",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "cursor": {
+                    "description": "nextCursor of the previous page; absent for the first page.",
+                    "maxLength": 48,
+                    "type": "string"
+                  },
+                  "includeTrash": {
+                    "description": "Also search the trash. Default false: the trash is searched only when selected. Archived and inactive records are always included and labeled.",
+                    "type": "boolean"
+                  },
+                  "term": {
+                    "description": "Literal text (%, _ and \\ have no wildcard meaning), compared without case and diacritics. Trimmed and NFC-normalized, then 2 to 100 characters. Sent in the body so it stays out of URLs and logs.",
+                    "maxLength": 400,
+                    "type": "string"
+                  }
+                },
+                "required": ["term"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "lifecycle": {
+                            "description": "active, paused (goal), inactive (counterparty), archived, or trashed (only with includeTrash).",
+                            "enum": [
+                              "active",
+                              "paused",
+                              "inactive",
+                              "archived",
+                              "trashed"
+                            ],
+                            "type": "string"
+                          },
+                          "matchKind": {
+                            "description": "exact > prefix > substring; the first ordering key.",
+                            "enum": ["exact", "prefix", "substring"],
+                            "type": "string"
+                          },
+                          "route": {
+                            "description": "Web route of the record: /contas/{id}, /contas/{accountId}/movimentacoes#{id}, /entidades#{id}, /metas#{id} or /investimentos#{id}. Transactions and counterparties in the trash add ?lifecycle=trashed before the fragment to open the trash view. The destination is authorized again when opened.",
+                            "type": "string"
+                          },
+                          "subtitle": {
+                            "description": "Institution of an account or investment; otherwise null.",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "title": {
+                            "description": "Account, counterparty, goal or investment name, or transaction description.",
+                            "type": "string"
+                          },
+                          "type": {
+                            "description": "Record type; ties within a match kind follow this order, then id.",
+                            "enum": [
+                              "account",
+                              "transaction",
+                              "counterparty",
+                              "goal",
+                              "investment"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "lifecycle",
+                          "matchKind",
+                          "route",
+                          "subtitle",
+                          "title",
+                          "type"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "nextCursor": {
+                      "description": "Opaque cursor of the next page; null on the last page.",
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["items", "nextCursor"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Term shorter than 2 or longer than 100 characters, malformed cursor or unknown field"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many searches; try again in a minute."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Search the holder's own accounts, transactions, counterparties, goals and investments",
+        "tags": ["search"]
+      }
     }
   },
   "info": {

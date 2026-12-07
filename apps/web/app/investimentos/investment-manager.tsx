@@ -12,6 +12,8 @@ import {
 
 import type { paths } from '@seshat/contracts';
 
+import { useHashTarget } from '../../lib/use-hash-target';
+
 import { InvestmentEvents } from './investment-events';
 import { InvestmentPosition } from './investment-position';
 import { NetWorthSummary } from './net-worth-summary';
@@ -132,6 +134,7 @@ const doneMessages: Readonly<Record<LifecycleAction, string>> = {
  */
 export function InvestmentManager(): ReactNode {
   const [state, setState] = useState<LoadState>('loading');
+  useHashTarget(state === 'ready');
   const [investments, setInvestments] = useState<readonly InvestmentView[]>([]);
   const [creating, setCreating] = useState(false);
   const [type, setType] = useState<InvestmentTypeKey>('cdb');
@@ -324,6 +327,7 @@ export function InvestmentManager(): ReactNode {
         <Link href="/metas">Metas</Link>
         <Link href="/previsoes">Previsões</Link>
         <Link href="/preferencias">Preferências</Link>
+        <Link href="/pesquisa">Pesquisar</Link>
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <div className="accounts-heading">
@@ -533,7 +537,7 @@ export function InvestmentManager(): ReactNode {
             {investments.map((investment) => {
               const rate = rateText(investment.contractedRate);
               return (
-                <li key={investment.id}>
+                <li id={investment.id} key={investment.id} tabIndex={-1}>
                   <h2>
                     {investment.name}
                     {investment.code !== null && ` (${investment.code})`}
