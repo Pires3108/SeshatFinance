@@ -46,13 +46,12 @@ export type ForecastRealizationWrite = Readonly<{
    */
   supersedes?: ForecastOccurrenceResolution | null | undefined;
   transaction: Transaction;
-  /** IANA zone of the occurrence, stored on the transaction. */
-  timeZone: string;
   /**
-   * The recurrence version marks the series as a subscription (US-069);
-   * stored on the transaction for the journal filter. Absent means false.
+   * IANA zone of the occurrence, stored on the transaction. The repository
+   * stores the subscription marker (US-069) of the version it reads again
+   * under the lock, so a marker read before the transaction never lands.
    */
-  subscription?: boolean | undefined;
+  timeZone: string;
   auditEvents: readonly FinancialAuditEvent[];
 }>;
 
@@ -391,7 +390,6 @@ export class ConfirmForecastOccurrenceUseCase {
           }),
         ],
         resolution,
-        subscription: occurrence.subscription === true,
         supersedes,
         timeZone: occurrence.timeZone,
         transaction,

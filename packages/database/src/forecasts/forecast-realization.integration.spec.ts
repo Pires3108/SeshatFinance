@@ -850,4 +850,53 @@ describe('forecast occurrence realization in PostgreSQL (US-062, ADR-045)', () =
     );
     expect(plain.rows.map((row) => row.is_subscription)).toEqual([false]);
   });
+
+  it('stores the marker read under the lock, not the one read before it (US-069)', async () => {
+    const created = await new CreateRecurrenceRuleUseCase(
+      rules(),
+      references(),
+      calendar,
+      clock,
+      uuids,
+    ).execute({
+      accountId,
+      actorId: ownerId,
+      amount: '19.90',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      description: 'Música',
+      frequency: 'monthly',
+      idempotencyKey: randomUUID(),
+      kind: 'expense',
+      mandatory: true,
+      startOn: '2026-12-01',
+      subscription: true,
+    });
+    // A form read before the transaction that still carries no marker.
+    class StaleLocator extends ForecastOccurrenceLocator {
+      public override async locate(
+        ...args: Parameters<ForecastOccurrenceLocator['locate']>
+      ): ReturnType<ForecastOccurrenceLocator['locate']> {
+        const located = await super.locate(...args);
+        return located === null ? null : { ...located, subscription: false };
+      }
+    }
+    await new ConfirmForecastOccurrenceUseCase(
+      new StaleLocator(rules(), events()),
+      resolutions(),
+      references(),
+      calendar,
+      clock,
+      uuids,
+    ).execute(
+      command(`r.${created.rule.id}.1.2026-12-01`, { amount: '19.90' }),
+    );
+    const marked = await db().query<{ is_subscription: boolean }>(
+      `SELECT t.is_subscription FROM transactions t
+         JOIN forecast_occurrence_resolutions r ON r.transaction_id = t.id
+        WHERE r.rule_id = $1`,
+      [created.rule.id],
+    );
+    expect(marked.rows.map((row) => row.is_subscription)).toEqual([true]);
+  });
 });

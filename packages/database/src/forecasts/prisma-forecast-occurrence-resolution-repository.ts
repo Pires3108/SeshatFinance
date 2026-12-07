@@ -215,13 +215,14 @@ export class PrismaForecastOccurrenceResolutionRepository
       write.supersedes ?? null,
       write.auditEvents,
       response,
-      async (client) => {
+      async (client, occurrence) => {
         await lockUsableAccount(client, write.transaction, request.ownerId);
+        // The marker of the version read under the lock, not of the form.
         await insertEntry(
           client,
           write.transaction,
           write.timeZone,
-          write.subscription === true,
+          occurrence.subscription === true,
         );
       },
     );
@@ -298,7 +299,10 @@ export class PrismaForecastOccurrenceResolutionRepository
     supersedes: ForecastOccurrenceResolution | null,
     auditEvents: readonly FinancialAuditEvent[],
     response: string,
-    beforeInsert: (client: TransactionClient) => Promise<void>,
+    beforeInsert: (
+      client: TransactionClient,
+      occurrence: ProjectedOccurrence,
+    ) => Promise<void>,
   ): Promise<string> {
     try {
       return await forecastWriteGuard(
@@ -370,7 +374,7 @@ export class PrismaForecastOccurrenceResolutionRepository
               throw new ForecastRealizationVersionConflictError();
             }
           }
-          await beforeInsert(client);
+          await beforeInsert(client, occurrence);
           await client.forecastOccurrenceResolution.create({
             data: {
               createdAt: resolution.createdAt,
