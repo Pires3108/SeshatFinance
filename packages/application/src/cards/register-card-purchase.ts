@@ -213,8 +213,6 @@ export class RegisterCardPurchaseUseCase {
 /**
  * Debt and installment filters of a card's purchases (US-069, RF-071,
  * ADR-049). They combine with AND; an absent filter does not restrict.
- */
-/**
  * The cycle filters apply to the cycles where the purchase is charged: its
  * own cycle without a plan, otherwise each installment not removed and each
  * prepayment (ADR-042). A purchase matches when one such cycle meets them all.

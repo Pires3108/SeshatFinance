@@ -35,8 +35,9 @@ export function LoanTotals({
     <section aria-label="Totais de empréstimos" className="temporal-totals">
       <h2>Totais de empréstimos</h2>
       <p className="account-note">
-        Somam os empréstimos filtrados, separados dos totais das movimentações.
-        Moedas diferentes nunca são somadas.
+        Somam todos os empréstimos da seleção, separados dos totais das
+        movimentações. Sem filtro, a lista mostra os 200 mais recentes, e os
+        totais incluem também os demais. Moedas diferentes nunca são somadas.
       </p>
       {totals === null ? (
         <p>Totais indisponíveis no momento.</p>
@@ -45,7 +46,9 @@ export function LoanTotals({
       ) : (
         <ul>
           {totals.map((total) => (
-            <li key={total.currencyCode}>
+            <li
+              key={`${total.currencyCode}-${total.currencyMinorUnitScale}`}
+            >
               <strong>{total.currencyCode}</strong>
               <span>Principal: {money(total, total.principal)}</span>
               <span>Total: {money(total, total.total)}</span>

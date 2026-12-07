@@ -381,7 +381,8 @@ export class LoanController {
 
   @Get()
   @ApiOperation({
-    description: 'Filters combine with AND (ADR-049).',
+    description:
+      'Filters combine with AND (ADR-049). Without a filter, at most the 200 most recent loans; with a filter, every matching loan. The totals endpoint always covers every matching loan.',
     summary: 'List owned loans with their pending balance',
   })
   @LoanFilterQueries()
@@ -407,7 +408,7 @@ export class LoanController {
   @Get('totals')
   @ApiOperation({
     description:
-      'Per currency, over every owned loan that matches the same filters as the list. Separate from the journal totals: declared loan events are not account entries.',
+      'Per currency, over every owned loan that matches the same filters as the list, including those beyond the 200 most recent an unfiltered list returns. Separate from the journal totals: declared loan events are not account entries.',
     summary: 'Totals of owned loans',
   })
   @LoanFilterQueries()

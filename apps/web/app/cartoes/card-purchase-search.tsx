@@ -221,14 +221,18 @@ export function CardPurchaseSearch({
             <h4>Totais de cartão</h4>
             <p className="account-note">
               Somam as compras filtradas deste cartão, separados dos totais das
-              movimentações. Moedas diferentes nunca são somadas.
+              movimentações. Com filtro de fatura, somam o que essas compras
+              cobram nas faturas escolhidas, inclusive parcelas, como na
+              composição da fatura. Moedas diferentes nunca são somadas.
             </p>
             {result.totals.length === 0 ? (
               <p>Sem valores na seleção.</p>
             ) : (
               <ul>
                 {result.totals.map((total) => (
-                  <li key={total.currencyCode}>
+                  <li
+                    key={`${total.currencyCode}-${total.currencyMinorUnitScale}`}
+                  >
                     <strong>{total.currencyCode}</strong>
                     <span>Compras: {formatBalance(total)}</span>
                     <span>Quantidade: {total.count}</span>
