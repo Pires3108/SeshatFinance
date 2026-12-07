@@ -191,7 +191,10 @@ export function TemporalJournal(): ReactNode {
         <div className="accounts-heading">
           <span className="section-label">Seus registros</span>
           <h1>Movimentações</h1>
-          <p>Consulte seus registros por dia, semana ou mês.</p>
+          <p>
+            Consulte seus registros por dia, semana ou mês.{' '}
+            <Link href="/movimentacoes?visao=filtros">Filtrar e ordenar</Link>
+          </p>
         </div>
         <div className="account-filters" role="group" aria-label="Período">
           {periods.map((option) => (

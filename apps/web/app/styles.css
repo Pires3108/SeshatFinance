@@ -754,3 +754,107 @@ li[tabindex='-1']:focus {
   outline: 3px solid #176a61;
   outline-offset: 3px;
 }
+
+/* Filtros combináveis (US-069): painel, chips e lista do diário. */
+.journal-filters {
+  display: grid;
+  gap: 1rem;
+  margin: 1.5rem 0;
+  border: 1px solid #b8ceca;
+  background: #fff;
+  padding: 1.25rem;
+}
+.journal-filters fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid #d3e2df;
+  padding: 0.75rem;
+}
+.journal-row,
+.journal-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.journal-filters label {
+  font-weight: 650;
+}
+.journal-filters input[type='date'],
+.journal-filters input[type='month'],
+.journal-filters select,
+.journal-filters button,
+.filter-chips button,
+.journal-empty button {
+  min-height: 2.75rem;
+  border: 1px solid #176a61;
+  padding: 0.5rem 0.75rem;
+  background: #fff;
+  color: #10534d;
+  font: inherit;
+}
+.journal-filters button,
+.filter-chips button,
+.journal-empty button {
+  font-weight: 650;
+  cursor: pointer;
+}
+.journal-filters button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.journal-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+  align-items: start;
+}
+.journal-options details {
+  border: 1px solid #d3e2df;
+  padding: 0.5rem 0.75rem;
+}
+.journal-options summary {
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  font-weight: 650;
+  cursor: pointer;
+}
+.journal-options fieldset {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+.journal-options .journal-child {
+  padding-left: 1.25rem;
+  font-weight: 400;
+}
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.filter-chips ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.filter-chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid #176a61;
+  padding-left: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.filter-chips li button {
+  border-width: 0 0 0 1px;
+}
+.journal-items li {
+  border-bottom: 1px solid #e3ecea;
+}
