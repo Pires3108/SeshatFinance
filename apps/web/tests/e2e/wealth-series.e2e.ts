@@ -234,15 +234,14 @@ test('shows the chart and its table by month and by year, filtered by account (U
   const section = seriesSection(page);
   const currency = section.getByRole('region', { name: 'BRL', exact: true });
 
-  // Scenario: the chart is an accessible image described by its table.
+  // Scenario: the chart is an accessible image pointing to its table.
   const chart = currency.getByRole('img', { name: /^Gráfico mensal em BRL/u });
   await expect(chart).toBeVisible();
+  await expect(chart).toHaveAccessibleDescription(
+    'Os valores exatos estão na tabela a seguir.',
+  );
   const monthly = seriesTable(page, 'Valores mensais em BRL');
   await expect(monthly).toBeVisible();
-  await expect(chart).toHaveAttribute(
-    'aria-describedby',
-    (await monthly.getAttribute('id')) ?? '',
-  );
   await expect(currency.getByLabel('Legenda do gráfico')).toContainText(
     'Saldo (linha tracejada)',
   );

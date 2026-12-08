@@ -17,11 +17,14 @@ import {
 } from './series-chart-layout';
 import {
   chartSummary,
+  currencyLabels,
+  currentView,
   defaultPeriodIn,
   formatMoney,
   granularityLabels,
   inclusivePeriod,
   isWealthSeries,
+  PERIOD_INVALID,
   periodLabel,
   POSITION_UNAVAILABLE,
   positionText,
@@ -40,7 +43,7 @@ type Failure = 'unauthorized' | 'invalid' | 'unavailable';
 type Result =
   | Readonly<{ kind: 'loading' }>
   | Readonly<{ kind: 'failed'; failure: Failure }>
-  | Readonly<{ kind: 'ready'; view: WealthSeriesView }>;
+  | Readonly<{ kind: 'ready'; query: string; view: WealthSeriesView }>;
 type Lookups =
   | Readonly<{ status: 'loading' }>
   | Readonly<{ status: 'failed' }>
@@ -165,21 +168,22 @@ function Legend({ hatchId }: Readonly<{ hatchId: string }>): ReactNode {
 function SeriesChart({
   currency,
   granularity,
-  tableId,
+  label,
   baseId,
 }: Readonly<{
   currency: SeriesCurrency;
   granularity: Granularity;
-  tableId: string;
+  label: string;
   baseId: string;
 }>): ReactNode {
   const layout = chartLayout(currency);
   const hatchId = `${baseId}-hatch`;
+  const noteId = `${baseId}-note`;
   return (
     <figure className="series-figure">
       <svg
-        aria-describedby={tableId}
-        aria-label={chartSummary(currency, granularity)}
+        aria-describedby={noteId}
+        aria-label={chartSummary(currency, granularity, label)}
         className="series-chart"
         role="img"
         viewBox={`0 0 ${String(CHART.width)} ${String(CHART.height)}`}
@@ -271,6 +275,9 @@ function SeriesChart({
       </svg>
       <figcaption>
         <Legend hatchId={hatchId} />
+        <p className="account-note" id={noteId}>
+          Os valores exatos estão na tabela a seguir.
+        </p>
       </figcaption>
     </figure>
   );
@@ -279,10 +286,12 @@ function SeriesChart({
 function SeriesTable({
   currency,
   granularity,
+  label,
   tableId,
 }: Readonly<{
   currency: SeriesCurrency;
   granularity: Granularity;
+  label: string;
   tableId: string;
 }>): ReactNode {
   const captionId = `${tableId}-caption`;
@@ -295,8 +304,7 @@ function SeriesTable({
     >
       <table id={tableId}>
         <caption id={captionId}>
-          Valores {granularity === 'month' ? 'mensais' : 'anuais'} em{' '}
-          {currency.currencyCode}
+          Valores {granularity === 'month' ? 'mensais' : 'anuais'} em {label}
         </caption>
         <thead>
           <tr>
@@ -401,21 +409,23 @@ export function WealthSeries({
   }, []);
 
   const validation = seriesValidation(filters);
+  const query = seriesQuery(filters);
 
   useEffect(() => {
-    const query = seriesQuery(filters);
-    if (query === null) return;
+    const built = seriesQuery(filters);
+    if (built === null) return;
+    const requested: string = built;
     window.history.replaceState(
       window.history.state,
       '',
-      `${window.location.pathname}?${query}`,
+      `${window.location.pathname}?${requested}`,
     );
     if (seriesValidation(filters) !== null) return;
     const abort = new AbortController();
     async function load(): Promise<void> {
       setResult({ kind: 'loading' });
       try {
-        const response = await fetch(`/api/wealth/series?${query ?? ''}`, {
+        const response = await fetch(`/api/wealth/series?${requested}`, {
           cache: 'no-store',
           signal: abort.signal,
         });
@@ -432,7 +442,7 @@ export function WealthSeries({
         abort.signal.throwIfAborted();
         setResult(
           isWealthSeries(data)
-            ? { kind: 'ready', view: data }
+            ? { kind: 'ready', query: requested, view: data }
             : { kind: 'failed', failure: 'unavailable' },
         );
       } catch {
@@ -453,9 +463,7 @@ export function WealthSeries({
   function applyPeriod(): void {
     const period = inclusivePeriod(draftFrom, draftTo);
     if (period === null) {
-      setPeriodError(
-        'Informe datas válidas, com a data final igual ou posterior à inicial.',
-      );
+      setPeriodError(PERIOD_INVALID);
       return;
     }
     setPeriodError(null);
@@ -464,7 +472,15 @@ export function WealthSeries({
 
   const hasIds = SERIES_ID_FILTERS.some((key) => filters.ids[key].length > 0);
   const ready =
-    result.kind === 'ready' && validation === null ? result.view : null;
+    result.kind === 'ready' && validation === null
+      ? currentView(result, query)
+      : null;
+  // A ready result for other filters stays hidden until its reload starts.
+  const loading =
+    validation === null &&
+    (result.kind === 'loading' || (result.kind === 'ready' && ready === null));
+
+  const labels = ready === null ? [] : currencyLabels(ready.series);
 
   return (
     <div className="series-section">
@@ -588,7 +604,7 @@ export function WealthSeries({
         são somadas.
       </p>
       <p aria-live="polite" className="account-note" role="status">
-        {validation === null && result.kind === 'loading'
+        {loading
           ? 'Carregando evolução…'
           : ready === null
             ? ''
@@ -629,21 +645,22 @@ export function WealthSeries({
             movimentações ou escolha outro período.
           </p>
         ) : (
-          ready.series.map((currency) => {
+          ready.series.map((currency, index) => {
             const id = `${baseId}-${currency.currencyCode}-${String(currency.currencyMinorUnitScale)}`;
             const headingId = `${id}-heading`;
+            const label = labels[index] ?? currency.currencyCode;
             return (
               <section
                 aria-labelledby={headingId}
                 className="series-currency"
                 key={id}
               >
-                <h3 id={headingId}>{currency.currencyCode}</h3>
+                <h3 id={headingId}>{label}</h3>
                 <SeriesChart
                   baseId={id}
                   currency={currency}
                   granularity={ready.granularity}
-                  tableId={`${id}-table`}
+                  label={label}
                 />
                 {currency.buckets.some(
                   (bucket) => bucket.positionUnavailable,
@@ -657,6 +674,7 @@ export function WealthSeries({
                 <SeriesTable
                   currency={currency}
                   granularity={ready.granularity}
+                  label={label}
                   tableId={`${id}-table`}
                 />
               </section>

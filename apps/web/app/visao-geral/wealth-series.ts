@@ -39,6 +39,18 @@ export const MAX_BUCKETS: Readonly<Record<Granularity, number>> = {
   year: 20,
 };
 
+/**
+ * Year bounds of the API's `parsePeriod`: `from` from year 2 and the exclusive
+ * `to` up to year 9998, so a day of margin stays in the calendar.
+ */
+export const MIN_FROM_YEAR = 2;
+export const MAX_TO_YEAR = 9998;
+
+export const PERIOD_INVALID =
+  'Informe datas válidas, com a data final igual ou posterior à inicial.';
+export const PERIOD_OUT_OF_RANGE =
+  'Escolha datas entre 01/01/0002 e 30/12/9998.';
+
 export const granularityLabels: Readonly<Record<Granularity, string>> = {
   month: 'Mensal',
   year: 'Anual',
@@ -62,7 +74,8 @@ function one(query: Query, key: string): string | null {
 
 /**
  * Filters from the page URL. Unknown keys and malformed values are ignored;
- * a period above the bucket cap is kept so the page can explain it.
+ * a period above the bucket cap or outside the API's year bounds is kept so
+ * the page can explain it.
  */
 export function parseSeriesFilters(query: Query): SeriesFilters {
   const granularity = one(query, 'granularity') === 'year' ? 'year' : 'month';
@@ -173,7 +186,12 @@ export function seriesValidation(filters: SeriesFilters): string | null {
     !isCivilDate(filters.to) ||
     filters.from >= filters.to
   )
-    return 'Informe datas válidas, com a data final igual ou posterior à inicial.';
+    return PERIOD_INVALID;
+  if (
+    Number(filters.from.slice(0, 4)) < MIN_FROM_YEAR ||
+    Number(filters.to.slice(0, 4)) > MAX_TO_YEAR
+  )
+    return PERIOD_OUT_OF_RANGE;
   const count = bucketCount(filters.granularity, filters.from, filters.to);
   const cap = MAX_BUCKETS[filters.granularity];
   if (count > cap)
@@ -323,16 +341,49 @@ export function sumDecimals(values: readonly string[], scale: number): string {
   return fromUnits(sum, scale);
 }
 
+type CurrencyKey = Pick<
+  SeriesCurrency,
+  'currencyCode' | 'currencyMinorUnitScale'
+>;
+
+/**
+ * One label per currency series, in order: the plain code, or the code and its
+ * scale when the same code comes with more than one scale (`BRL (4 casas)`).
+ */
+export function currencyLabels(
+  series: readonly CurrencyKey[],
+): readonly string[] {
+  const counts = new Map<string, number>();
+  for (const { currencyCode } of series)
+    counts.set(currencyCode, (counts.get(currencyCode) ?? 0) + 1);
+  return series.map(({ currencyCode, currencyMinorUnitScale }) =>
+    (counts.get(currencyCode) ?? 0) > 1
+      ? `${currencyCode} (${String(currencyMinorUnitScale)} ${currencyMinorUnitScale === 1 ? 'casa' : 'casas'})`
+      : currencyCode,
+  );
+}
+
+/** A ready result only for the query it answered; null means still loading. */
+export function currentView(
+  ready: Readonly<{ query: string; view: WealthSeriesView }> | null,
+  query: string | null,
+): WealthSeriesView | null {
+  return ready !== null && query !== null && ready.query === query
+    ? ready.view
+    : null;
+}
+
 /** Text summary of what the chart shows, for its `aria-label` (RNF-043). */
 export function chartSummary(
   currency: SeriesCurrency,
   granularity: Granularity,
+  label: string = currency.currencyCode,
 ): string {
   const { buckets } = currency;
   const first = buckets[0];
   const last = buckets.at(-1);
   if (first === undefined || last === undefined)
-    return `Gráfico ${granularity === 'month' ? 'mensal' : 'anual'} em ${currency.currencyCode} sem períodos.`;
+    return `Gráfico ${granularity === 'month' ? 'mensal' : 'anual'} em ${label} sem períodos.`;
   const scale = commonScale(
     buckets.flatMap((bucket) => [bucket.income, bucket.expense]),
     currency.currencyMinorUnitScale,
@@ -357,7 +408,7 @@ export function chartSummary(
   const periods =
     buckets.length === 1 ? '1 período' : `${String(buckets.length)} períodos`;
   const parts = [
-    `Gráfico ${granularity === 'month' ? 'mensal' : 'anual'} em ${currency.currencyCode}, de ${periodLabel(first)} a ${periodLabel(last)}, com ${periods}.`,
+    `Gráfico ${granularity === 'month' ? 'mensal' : 'anual'} em ${label}, de ${periodLabel(first)} a ${periodLabel(last)}, com ${periods}.`,
     `Barras de receitas somam ${income} e barras de gastos somam ${expense}.`,
     `Linha tracejada de saldo termina em ${formatMoney(last.balance, currency)}.`,
     `Pontos de posição investida: a última é ${positionText(last, currency)}.`,
@@ -368,7 +419,6 @@ export function chartSummary(
         ? 'Em 1 período a posição histórica está indisponível.'
         : `Em ${String(unavailable)} períodos a posição histórica está indisponível.`,
     );
-  parts.push('Os valores de cada período estão na tabela a seguir.');
   return parts.join(' ');
 }
 

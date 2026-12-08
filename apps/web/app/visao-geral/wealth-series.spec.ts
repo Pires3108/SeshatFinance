@@ -3,12 +3,15 @@ import { describe, expect, it } from 'vitest';
 import {
   bucketCount,
   chartSummary,
+  currencyLabels,
+  currentView,
   defaultPeriod,
   formatMoney,
   fromUnits,
   inclusivePeriod,
   isWealthSeries,
   parseSeriesFilters,
+  PERIOD_OUT_OF_RANGE,
   periodLabel,
   positionText,
   seriesQuery,
@@ -20,6 +23,7 @@ import {
   type SeriesBucket,
   type SeriesCurrency,
   type SeriesFilters,
+  type WealthSeriesView,
 } from './wealth-series';
 
 const ACCOUNT = '1f0e3c2a-6a43-4c1e-9d55-0a1b2c3d4e5f';
@@ -132,6 +136,36 @@ describe('period and bucket cap', () => {
     expect(seriesValidation(filters({ from: null, to: null }))).toBeNull();
   });
 
+  it('applies the API year bounds with a specific message', () => {
+    expect(
+      seriesValidation(
+        filters({ granularity: 'year', from: '0002-01-01', to: '0003-01-01' }),
+      ),
+    ).toBeNull();
+    expect(
+      seriesValidation(
+        filters({ granularity: 'year', from: '9998-01-01', to: '9998-12-31' }),
+      ),
+    ).toBeNull();
+    expect(
+      seriesValidation(
+        filters({ granularity: 'year', from: '0001-12-01', to: '0002-01-01' }),
+      ),
+    ).toBe(PERIOD_OUT_OF_RANGE);
+    expect(
+      seriesValidation(
+        filters({ granularity: 'year', from: '9998-12-01', to: '9999-01-01' }),
+      ),
+    ).toBe(PERIOD_OUT_OF_RANGE);
+    expect(PERIOD_OUT_OF_RANGE).toBe(
+      'Escolha datas entre 01/01/0002 e 30/12/9998.',
+    );
+    // The URL keeps an out-of-range period so the page can explain it.
+    const parsed = parseSeriesFilters({ from: '0001-01-01', to: '0001-06-01' });
+    expect(parsed.from).toBe('0001-01-01');
+    expect(seriesValidation(parsed)).toBe(PERIOD_OUT_OF_RANGE);
+  });
+
   it('turns an inclusive end into the half-open period', () => {
     expect(inclusivePeriod('2025-01-01', '2025-12-31')).toEqual({
       from: '2025-01-01',
@@ -206,8 +240,31 @@ describe('formatting from exact strings', () => {
     };
 
     expect(chartSummary(currency, 'month')).toBe(
-      'Gráfico mensal em BRL, de março de 2025 a abril de 2025, com 2 períodos. Barras de receitas somam 100,00 BRL e barras de gastos somam 3.080,00 BRL. Linha tracejada de saldo termina em -2.980,00 BRL. Pontos de posição investida: a última é posição histórica indisponível. Em 1 período a posição histórica está indisponível. Os valores de cada período estão na tabela a seguir.',
+      'Gráfico mensal em BRL, de março de 2025 a abril de 2025, com 2 períodos. Barras de receitas somam 100,00 BRL e barras de gastos somam 3.080,00 BRL. Linha tracejada de saldo termina em -2.980,00 BRL. Pontos de posição investida: a última é posição histórica indisponível. Em 1 período a posição histórica está indisponível.',
     );
+    expect(chartSummary(currency, 'month', 'BRL (4 casas)')).toMatch(
+      /^Gráfico mensal em BRL \(4 casas\), de março de 2025/u,
+    );
+  });
+
+  it('adds the scale to a currency code only when the code repeats', () => {
+    expect(
+      currencyLabels([
+        { currencyCode: 'BRL', currencyMinorUnitScale: 2 },
+        { currencyCode: 'BRL', currencyMinorUnitScale: 4 },
+        { currencyCode: 'USD', currencyMinorUnitScale: 2 },
+        { currencyCode: 'XYZ', currencyMinorUnitScale: 1 },
+        { currencyCode: 'XYZ', currencyMinorUnitScale: 0 },
+      ]),
+    ).toEqual([
+      'BRL (2 casas)',
+      'BRL (4 casas)',
+      'USD',
+      'XYZ (1 casa)',
+      'XYZ (0 casas)',
+    ]);
+    expect(currencyLabels([BRL])).toEqual(['BRL']);
+    expect(currencyLabels([])).toEqual([]);
   });
 });
 
@@ -236,5 +293,33 @@ describe('response guard', () => {
         series: [{ ...BRL, buckets: [{ ...bucket(), ...overrides }] }],
       }),
     ).toBe(false);
+  });
+});
+
+describe('ready result and current filters', () => {
+  const view: WealthSeriesView = {
+    granularity: 'month',
+    from: '2025-01-01',
+    to: '2026-01-01',
+    series: [],
+  };
+  const query = seriesQuery(filters()) ?? '';
+
+  it('shows a ready result only under the filters it answered', () => {
+    expect(currentView({ query, view }, query)).toBe(view);
+    expect(
+      currentView(
+        { query, view },
+        seriesQuery(filters({ granularity: 'year' })),
+      ),
+    ).toBeNull();
+    expect(
+      currentView(
+        { query, view },
+        seriesQuery(toggleSeriesId(filters(), 'accountId', ACCOUNT)),
+      ),
+    ).toBeNull();
+    expect(currentView({ query, view }, null)).toBeNull();
+    expect(currentView(null, query)).toBeNull();
   });
 });
