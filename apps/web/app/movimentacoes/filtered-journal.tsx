@@ -11,6 +11,14 @@ import {
 } from 'react';
 
 import { parseCounterparties } from '../entidades/counterparty-contract';
+
+import {
+  categoryTree,
+  flatOptions as flat,
+  namedRows,
+  readJson,
+  type FilterOption,
+} from './filter-options';
 import {
   addDays,
   civilToday,
@@ -46,7 +54,7 @@ import {
 } from './journal-filters';
 
 type Failure = 'unauthorized' | 'invalid' | 'unavailable';
-type Option = Readonly<{ id: string; name: string; depth: number }>;
+type Option = FilterOption;
 type Options = Readonly<Record<IdFilter, readonly Option[]>>;
 type Lookups =
   | Readonly<{ status: 'loading' }>
@@ -106,70 +114,6 @@ async function requestPage(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** `{ id, name }` rows of a lookup list; malformed rows are skipped. */
-function namedRows(
-  value: unknown,
-): readonly Readonly<{ id: string; name: string; parent: string | null }>[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((row: unknown) => {
-    const item = isRecord(row) && isRecord(row.account) ? row.account : row;
-    if (
-      !isRecord(item) ||
-      typeof item.id !== 'string' ||
-      typeof item.name !== 'string'
-    )
-      return [];
-    return [
-      {
-        id: item.id.toLowerCase(),
-        name: item.name,
-        parent:
-          typeof item.parentCategoryId === 'string'
-            ? item.parentCategoryId.toLowerCase()
-            : null,
-      },
-    ];
-  });
-}
-
-function byName(a: Option, b: Option): number {
-  return a.name.localeCompare(b.name, 'pt-BR');
-}
-
-function flat(rows: ReturnType<typeof namedRows>): readonly Option[] {
-  const unique = new Map(
-    rows.map((row) => [row.id, { id: row.id, name: row.name, depth: 0 }]),
-  );
-  return [...unique.values()].sort(byName);
-}
-
-/** Categories with each subcategory right after its parent. */
-function categoryTree(rows: ReturnType<typeof namedRows>): readonly Option[] {
-  const parents = rows
-    .filter((row) => row.parent === null)
-    .map((row) => ({ id: row.id, name: row.name, depth: 0 }))
-    .sort(byName);
-  const known = new Set(parents.map((parent) => parent.id));
-  const children = (id: string): Option[] =>
-    rows
-      .filter((row) => row.parent === id)
-      .map((row) => ({ id: row.id, name: row.name, depth: 1 }))
-      .sort(byName);
-  const orphans = rows
-    .filter((row) => row.parent !== null && !known.has(row.parent))
-    .map((row) => ({ id: row.id, name: row.name, depth: 0 }));
-  return [
-    ...parents.flatMap((parent) => [parent, ...children(parent.id)]),
-    ...orphans.sort(byName),
-  ];
-}
-
-async function readJson(path: string, signal: AbortSignal): Promise<unknown> {
-  const response = await fetch(path, { cache: 'no-store', signal });
-  if (!response.ok) throw new Error('lookup unavailable');
-  return response.json();
 }
 
 async function loadOptions(signal: AbortSignal): Promise<Options> {
