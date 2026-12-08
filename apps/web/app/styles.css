@@ -858,3 +858,69 @@ li[tabindex='-1']:focus {
 .journal-items li {
   border-bottom: 1px solid #e3ecea;
 }
+
+/* Evolução mensal e anual (US-067): gráfico SVG próprio e tabela equivalente. */
+.series-page-section {
+  margin-top: 2.5rem;
+}
+.series-currency {
+  margin: 1.5rem 0;
+  border: 1px solid #b8ceca;
+  background: #fff;
+  padding: 1.25rem;
+}
+.series-currency h3 {
+  margin-top: 0;
+}
+.series-figure {
+  margin: 0;
+}
+.series-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 60rem;
+}
+.series-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+}
+.series-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.series-table {
+  overflow-x: auto;
+}
+.series-table:focus-visible {
+  outline: 3px solid #176a61;
+  outline-offset: 3px;
+}
+.series-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.series-table caption {
+  text-align: left;
+  font-weight: 650;
+  padding-bottom: 0.5rem;
+}
+.series-table th,
+.series-table td {
+  border-bottom: 1px solid #e3ecea;
+  padding: 0.4rem 0.6rem;
+  white-space: nowrap;
+}
+.series-table td {
+  text-align: right;
+}
+.series-table th[scope='row'] {
+  text-align: left;
+  font-weight: 600;
+}
