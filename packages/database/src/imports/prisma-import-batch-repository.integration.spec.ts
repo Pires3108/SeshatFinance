@@ -102,6 +102,49 @@ describe('import batches in PostgreSQL (US-071, RN-038, INV-030)', () => {
     }));
   }
 
+  async function insertBatch(
+    accountId: string,
+    state: Readonly<{
+      status: 'confirmed' | 'discarded';
+      updatedAt: Date;
+      discardedAt: Date | null;
+      rows: number;
+    }>,
+  ): Promise<string> {
+    const id = randomUUID();
+    await prisma().importBatch.create({
+      data: {
+        accountId,
+        contentSha256: 'f'.repeat(64),
+        createdAt: state.updatedAt,
+        currencyCode: 'BRL',
+        currencyMinorUnitScale: 2,
+        discardedAt: state.discardedAt,
+        fileName: 'synthetic.csv',
+        format: 'csv',
+        id,
+        invalidRows: 0,
+        ownerId,
+        rows: {
+          create: Array.from({ length: state.rows }, (_, index) => ({
+            amountMinorUnits: '1000',
+            description: 'Synthetic staged row',
+            id: randomUUID(),
+            kind: 'expense',
+            occurredOn: new Date('2026-10-30T00:00:00Z'),
+            rowNumber: index + 1,
+          })),
+        },
+        status: state.status,
+        totalRows: state.rows,
+        updatedAt: state.updatedAt,
+        validRows: state.rows,
+        version: 7,
+      },
+    });
+    return id;
+  }
+
   function command(accountId: string): CreateImportBatchCommand {
     return {
       accountId,
@@ -272,11 +315,35 @@ describe('import batches in PostgreSQL (US-071, RN-038, INV-030)', () => {
     now = new Date('2026-12-08T10:00:00.000Z');
     digest = 'b'.repeat(64);
     const fresh = await useCase().execute(command(accountId));
+    const longAgo = new Date('2026-11-01T00:00:00.000Z');
+    const confirmed = await insertBatch(accountId, {
+      discardedAt: null,
+      rows: 2,
+      status: 'confirmed',
+      updatedAt: longAgo,
+    });
+    const discarded = await insertBatch(accountId, {
+      discardedAt: longAgo,
+      rows: 1,
+      status: 'discarded',
+      updatedAt: longAgo,
+    });
     const result = await new PurgeAbandonedImportStagingUseCase(
       repository(),
       clock,
     ).execute();
-    expect(result.purged).toBeGreaterThanOrEqual(1);
+    expect(result).toMatchObject({ purged: 1, skipped: 0 });
+    for (const [id, status, rowCount] of [
+      [confirmed, 'confirmed', 2],
+      [discarded, 'discarded', 1],
+    ] as const) {
+      expect(
+        await prisma().importBatch.findUniqueOrThrow({ where: { id } }),
+      ).toMatchObject({ status, updatedAt: longAgo, version: 7 });
+      expect(
+        await prisma().importStagedRow.count({ where: { batchId: id } }),
+      ).toBe(rowCount);
+    }
     expect(
       await prisma().importBatch.findUniqueOrThrow({ where: { id: stale.id } }),
     ).toMatchObject({ status: 'discarded' });
