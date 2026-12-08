@@ -1116,7 +1116,7 @@ describe('S11 invariants in PostgreSQL (INV-022, INV-036, CA-018)', () => {
     },
   );
 
-  it('CA-018 / INV-006: the last series balance equals the overview, the balance summary and the initial balance plus the journal', async () => {
+  it('CA-018 / INV-006 / INV-012 / INV-029: the last series balance equals the overview, the balance summary and the initial balance plus the journal', async () => {
     const result = await series(ownerA);
     const owned = await summary().execute(ownerA);
     const view: WealthOverview = await overview().execute(ownerA);
@@ -1182,6 +1182,26 @@ describe('S11 invariants in PostgreSQL (INV-022, INV-036, CA-018)', () => {
     expect(
       view.metrics.invested.nativeTotals.map(({ amount }) => plain(amount)),
     ).toEqual([plain(position)]);
+
+    // INV-012: net worth = book + invested - debts, per original currency.
+    const native = (
+      metric: WealthOverview['metrics'][keyof WealthOverview['metrics']],
+      code: string,
+    ): bigint =>
+      metric.nativeTotals
+        .filter(({ amount }) => amount.currency.code === code)
+        .reduce((sum, { amount }) => sum + amount.toMinorUnits(), 0n);
+    const { debts, invested, netWorth } = view.metrics;
+    expect(native(debts, 'BRL')).toBeGreaterThan(0n);
+    for (const code of ['BRL', 'USD'])
+      expect(native(netWorth, code)).toBe(
+        book(code) + native(invested, code) - native(debts, code),
+      );
+    // INV-029 / INV-049: without a USD quote the USD part keeps its original
+    // amount and is reported as missing, never as zero.
+    expect(native(netWorth, 'USD')).toBe(31000n);
+    expect(netWorth.coverage).toBe('partial');
+    expect(netWorth.missingQuoteCount).toBeGreaterThan(0);
   });
 
   it('RF-070 / CA-018: search finds the same active and archived records the journal lists; the trash only with the trash', async () => {
