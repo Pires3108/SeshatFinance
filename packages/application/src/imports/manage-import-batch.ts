@@ -31,7 +31,8 @@ import type {
 export const CREATE_IMPORT_BATCH_OPERATION = 'import-batch.create';
 export const IMPORT_PAGE_MAX_LIMIT = 200;
 const DAY_MILLISECONDS = 24 * 60 * 60 * 1000;
-const PURGE_BATCH_LIMIT = 100;
+const PURGE_PAGE_SIZE = 100;
+const PURGE_MAX_PAGES_PER_RUN = 50;
 
 export class ImportFileTooLargeError extends Error {
   public constructor() {
@@ -311,16 +312,27 @@ export class DiscardOwnedImportBatchUseCase {
  * staged rows and become discarded; batch metadata is kept (RF-079).
  */
 export class PurgeAbandonedImportStagingUseCase {
+  private readonly pageSize: number;
+  private readonly maxPages: number;
+
   public constructor(
     private readonly batches: Pick<
       ImportBatchRepository,
       'findStale' | 'saveDiscarded'
     >,
     private readonly clock: Clock,
-  ) {}
+    options: Readonly<{ pageSize?: number; maxPages?: number }> = {},
+  ) {
+    this.pageSize = options.pageSize ?? PURGE_PAGE_SIZE;
+    this.maxPages = options.maxPages ?? PURGE_MAX_PAGES_PER_RUN;
+  }
 
+  /**
+   * Keeps reading pages while a page is full, up to a per-run cap; the
+   * next hourly run continues. Stops early when a page makes no progress.
+   */
   public async execute(): Promise<
-    Readonly<{ purged: number; skipped: number }>
+    Readonly<{ purged: number; skipped: number; pages: number }>
   > {
     const now = this.clock.now();
     const cutoff = new Date(
@@ -328,16 +340,22 @@ export class PurgeAbandonedImportStagingUseCase {
     );
     let purged = 0;
     let skipped = 0;
-    for (const batch of await this.batches.findStale(
-      cutoff,
-      PURGE_BATCH_LIMIT,
-    )) {
-      const expectedVersion = batch.version;
-      batch.discard(now);
-      if (await this.batches.saveDiscarded(batch, expectedVersion)) purged += 1;
-      else skipped += 1;
+    let pages = 0;
+    while (pages < this.maxPages) {
+      const page = await this.batches.findStale(cutoff, this.pageSize);
+      pages += 1;
+      let progressed = false;
+      for (const batch of page) {
+        const expectedVersion = batch.version;
+        batch.discard(now);
+        if (await this.batches.saveDiscarded(batch, expectedVersion)) {
+          purged += 1;
+          progressed = true;
+        } else skipped += 1;
+      }
+      if (page.length < this.pageSize || !progressed) break;
     }
-    return { purged, skipped };
+    return { pages, purged, skipped };
   }
 }
 

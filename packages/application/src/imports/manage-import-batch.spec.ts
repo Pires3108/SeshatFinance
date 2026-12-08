@@ -127,7 +127,10 @@ class InMemoryImportBatches implements ImportBatchRepository {
     return Promise.resolve(true);
   }
 
-  public findStale(cutoff: Date): Promise<readonly ImportBatch[]> {
+  public findStale(
+    cutoff: Date,
+    limit: number,
+  ): Promise<readonly ImportBatch[]> {
     return Promise.resolve(
       [...this.batches.values()]
         .filter((batch) => {
@@ -137,6 +140,7 @@ class InMemoryImportBatches implements ImportBatchRepository {
             snapshot.updatedAt.getTime() < cutoff.getTime()
           );
         })
+        .slice(0, limit)
         .map((batch) => ImportBatch.restore(batch.toSnapshot())),
     );
   }
@@ -384,10 +388,55 @@ describe('import batch use cases (US-071)', () => {
       now: () => now,
     });
     now = new Date('2026-12-14T10:00:00.000Z');
-    expect(await purge.execute()).toEqual({ purged: 0, skipped: 0 });
+    expect(await purge.execute()).toEqual({ pages: 1, purged: 0, skipped: 0 });
     now = new Date('2026-12-15T10:00:01.000Z');
-    expect(await purge.execute()).toEqual({ purged: 1, skipped: 0 });
+    expect(await purge.execute()).toEqual({ pages: 1, purged: 1, skipped: 0 });
     expect(repository.rows.has(batch.id)).toBe(false);
     expect(repository.batches.get(batch.id)?.status).toBe('discarded');
+  });
+
+  async function staleBatches(count: number): Promise<void> {
+    for (let index = 0; index < count; index += 1) {
+      await create().execute({
+        ...command,
+        idempotencyKey: `0f1d8b5e-8a3c-4d1e-9c4b-2b0b6b3f9a${String(index).padStart(2, '0')}`,
+      });
+    }
+    now = new Date('2026-12-20T00:00:00.000Z');
+  }
+
+  it('keeps purging while pages are full', async () => {
+    await staleBatches(5);
+    const purge = new PurgeAbandonedImportStagingUseCase(
+      repository,
+      { now: () => now },
+      { pageSize: 2 },
+    );
+    expect(await purge.execute()).toEqual({ pages: 3, purged: 5, skipped: 0 });
+    expect(repository.rows.size).toBe(0);
+  });
+
+  it('stops at the per-run page cap and resumes on the next run', async () => {
+    await staleBatches(5);
+    const purge = new PurgeAbandonedImportStagingUseCase(
+      repository,
+      { now: () => now },
+      { maxPages: 2, pageSize: 2 },
+    );
+    expect(await purge.execute()).toEqual({ pages: 2, purged: 4, skipped: 0 });
+    expect(await purge.execute()).toEqual({ pages: 1, purged: 1, skipped: 0 });
+  });
+
+  it('stops when a full page makes no progress', async () => {
+    await staleBatches(2);
+    const purge = new PurgeAbandonedImportStagingUseCase(
+      {
+        findStale: (cutoff, limit) => repository.findStale(cutoff, limit),
+        saveDiscarded: () => Promise.resolve(false),
+      },
+      { now: () => now },
+      { pageSize: 2 },
+    );
+    expect(await purge.execute()).toEqual({ pages: 1, purged: 0, skipped: 2 });
   });
 });
