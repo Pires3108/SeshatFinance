@@ -1,0 +1,101 @@
+import type {
+  Currency,
+  ImportBatch,
+  ImportFormat,
+  RawStatementRow,
+  StagedRowSnapshot,
+} from '@seshat/domain';
+
+import type { IdempotencyRequest } from '../ports/idempotency.js';
+
+/** Why the uploaded file was refused before any batch was recorded. */
+export type ImportFileRejection =
+  | 'empty_file'
+  | 'unsupported_extension'
+  | 'format_mismatch'
+  | 'signature_mismatch'
+  | 'binary_content';
+
+export type ImportFileInspection =
+  | Readonly<{ ok: true; format: ImportFormat }>
+  | Readonly<{ ok: false; reason: ImportFileRejection }>;
+
+/**
+ * Checks extension, declared format and real content type (RNF-030). The
+ * bytes stay in memory and are never persisted (ADR-051).
+ */
+export interface ImportFileInspector {
+  inspect(
+    input: Readonly<{
+      bytes: Uint8Array;
+      fileName: string;
+      declaredFormat?: ImportFormat | undefined;
+    }>,
+  ): ImportFileInspection;
+}
+
+export type StatementParseFailure =
+  'unreadable_content' | 'unrecognized_layout' | 'no_rows' | 'too_many_rows';
+
+export type StatementParseResult =
+  | Readonly<{ ok: true; rows: readonly RawStatementRow[] }>
+  | Readonly<{ ok: false; reason: StatementParseFailure }>;
+
+/** Reads one format into raw rows; never evaluates cell content. */
+export interface StatementParser {
+  readonly format: ImportFormat;
+  parse(
+    input: Readonly<{ bytes: Uint8Array; maxRows: number }>,
+  ): StatementParseResult;
+}
+
+/** SHA-256 of the uploaded bytes, as lowercase hex (idempotency only). */
+export interface ContentDigest {
+  sha256Hex(bytes: Uint8Array): string;
+}
+
+/** Currency of an active account owned by the holder, or null. */
+export interface ImportAccountDirectory {
+  activeAccountCurrency(
+    ownerId: string,
+    accountId: string,
+  ): Promise<Currency | null>;
+}
+
+export type StagedRowRecord = StagedRowSnapshot & Readonly<{ id: string }>;
+
+export type ImportStagedRowPage = Readonly<{
+  rows: readonly StagedRowRecord[];
+  totalCount: number;
+}>;
+
+export interface ImportBatchRepository {
+  findIdempotentResponse(request: IdempotencyRequest): Promise<string | null>;
+  /**
+   * Claims the key and inserts the batch, all its staged rows and the stored
+   * response in one transaction; returns the stored response on a replay.
+   */
+  stageAtomically(
+    request: IdempotencyRequest,
+    batch: ImportBatch,
+    rows: readonly StagedRowRecord[],
+    serialize: (batch: ImportBatch) => string,
+  ): Promise<string>;
+  findByIdForOwner(id: string, ownerId: string): Promise<ImportBatch | null>;
+  listForOwner(
+    ownerId: string,
+    page: Readonly<{ offset: number; limit: number }>,
+  ): Promise<Readonly<{ batches: readonly ImportBatch[]; totalCount: number }>>;
+  listRowsForOwner(
+    batchId: string,
+    ownerId: string,
+    page: Readonly<{ offset: number; limit: number }>,
+  ): Promise<ImportStagedRowPage>;
+  /**
+   * Saves a discarded batch and deletes its staged rows when the stored
+   * version still matches; false when another request changed it first.
+   */
+  saveDiscarded(batch: ImportBatch, expectedVersion: number): Promise<boolean>;
+  /** Unconfirmed, undiscarded batches unchanged since the cutoff. */
+  findStale(cutoff: Date, limit: number): Promise<readonly ImportBatch[]>;
+}
