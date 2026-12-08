@@ -37,6 +37,7 @@ describe('card installment SQL', () => {
       './card-cycle-charges.ts',
       './prisma-card-purchase-repository.ts',
       '../transactions/prisma-transaction-journal-reader.ts',
+      '../transactions/transaction-journal-sql.ts',
     ]) {
       const text = await source(file);
       expect(text, file).not.toMatch(/'prepayment', 'renegotiation'/u);
@@ -44,8 +45,9 @@ describe('card installment SQL', () => {
     expect(await source('./card-cycle-charges.ts')).toContain(
       "installmentNotRemoved('i')",
     );
+    // The journal selection, shared with the wealth series (ADR-050).
     expect(
-      await source('../transactions/prisma-transaction-journal-reader.ts'),
+      await source('../transactions/transaction-journal-sql.ts'),
     ).toContain("installmentNotRemoved('i')");
   });
 });
