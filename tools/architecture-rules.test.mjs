@@ -67,6 +67,30 @@ const violations = [
     'architecture/boundaries',
   ],
   [
+    'Importers database',
+    'packages/importers/src/csv/fixture.ts',
+    "import { createPrismaClient } from '@seshat/database';",
+    'architecture/boundaries',
+  ],
+  [
+    'Importers relative app',
+    'packages/importers/src/csv/fixture.ts',
+    "import { AppModule } from '../../../../apps/api/src/app.module.js';",
+    'architecture/boundaries',
+  ],
+  [
+    'Importers Nest',
+    'packages/importers/src/csv/fixture.ts',
+    "import { Injectable } from '@nestjs/common';",
+    'architecture/boundaries',
+  ],
+  [
+    'Importers Prisma',
+    'packages/importers/src/csv/fixture.ts',
+    "import type { PrismaClient } from '@prisma/client';",
+    'architecture/boundaries',
+  ],
+  [
     'Money number',
     'packages/domain/src/accounts/fixture.ts',
     'export type UnsafeMoney = { amount: number; currency: string };',
@@ -106,6 +130,10 @@ test('accepts layer ports, public audit API, same-module repository and integrat
     [
       'packages/database/src/cards/fixture.ts',
       "import { insertFinancialAuditEvent } from '../audit/index.js';",
+    ],
+    [
+      'packages/importers/src/csv/fixture.ts',
+      "import type { StatementParser } from '@seshat/application'; import type { ImportFormat } from '@seshat/domain'; export type Parser = StatementParser & { format: ImportFormat };",
     ],
     [
       'packages/database/src/accounts/fixture.ts',

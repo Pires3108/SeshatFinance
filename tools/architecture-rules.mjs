@@ -30,6 +30,7 @@ const boundaries = {
       const target = targetPath(context.filename, source);
       const domain = file.startsWith('packages/domain/');
       const application = file.startsWith('packages/application/');
+      const importers = file.startsWith('packages/importers/');
       const web = file.startsWith('apps/web/');
       const forbiddenFramework =
         /^(?:@nestjs\/|@prisma\/|prisma(?:\/|$)|next(?:\/|$)|react(?:\/|$))/u.test(
@@ -43,15 +44,28 @@ const boundaries = {
           ? /^packages\/(?:database|observability)(?:\/|$)|^apps\//u.test(
               target,
             )
-          : web &&
-            /^packages\/(?:domain|application|database)(?:\/|$)/u.test(target);
-      if (forbiddenPackage || ((domain || application) && forbiddenFramework)) {
+          : importers
+            ? /^packages\/(?:contracts|database)(?:\/|$)|^apps\//u.test(target)
+            : web &&
+              /^packages\/(?:domain|application|database)(?:\/|$)/u.test(
+                target,
+              );
+      if (
+        forbiddenPackage ||
+        ((domain || application || importers) && forbiddenFramework)
+      ) {
         context.report({
           node,
           messageId: 'forbidden',
           data: {
             source,
-            layer: domain ? 'Domain' : application ? 'Application' : 'Web',
+            layer: domain
+              ? 'Domain'
+              : application
+                ? 'Application'
+                : importers
+                  ? 'Importers'
+                  : 'Web',
           },
         });
         return;
