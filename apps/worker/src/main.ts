@@ -2,11 +2,13 @@ import {
   AnonymizeDueCounterpartiesUseCase,
   ArchiveExpiredOptionalEventsUseCase,
   EliminateExpiredTrashUseCase,
+  PurgeAbandonedImportStagingUseCase,
   TrashEliminator,
 } from '@seshat/application';
 import {
   PrismaCounterpartyRepository,
   PrismaForecastEventRepository,
+  PrismaImportBatchRepository,
   PrismaTransactionRepository,
   PrismaTransferRepository,
   PrismaTrashEliminationRepository,
@@ -58,6 +60,11 @@ export async function bootstrap(): Promise<void> {
     clock,
     { generate: (): string => randomUUID() },
   );
+  // ADR-051: unconfirmed import staging is purged after 7 days.
+  const importStagingPurge = new PurgeAbandonedImportStagingUseCase(
+    new PrismaImportBatchRepository(prisma),
+    clock,
+  );
   let running = false;
   const checkRetention = async (): Promise<void> => {
     if (running) return;
@@ -82,6 +89,11 @@ export async function bootstrap(): Promise<void> {
       }
     } catch {
       process.stderr.write('Forecast archive check failed.\n');
+    }
+    try {
+      await importStagingPurge.execute();
+    } catch {
+      process.stderr.write('Import staging purge failed.\n');
     } finally {
       running = false;
     }
