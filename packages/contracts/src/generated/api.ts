@@ -1256,6 +1256,26 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/wealth/series": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /**
+         * Monthly or yearly income, expense, balance and investments of the authenticated owner
+         * @description Tabular series per currency (RF-066, RNF-043, ADR-050). Every bucket of [from, to) is present, the first and last clipped to the period. At most 36 months or 20 years. income and expense follow the journal (ADR-049) with the same period, accountId and categoryId; balance follows accountId only; investments ignore both filters. Ids that are not the holder’s match nothing.
+         */
+        readonly get: operations["WealthSeriesController_read"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/recurrences": {
         readonly parameters: {
             readonly query?: never;
@@ -9659,6 +9679,95 @@ export interface operations {
                         };
                     };
                 };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly WealthSeriesController_read: {
+        readonly parameters: {
+            readonly query: {
+                /** @description Owned categories (with subcategories); limits income and expense only. Repeat the key for several ids (OR). */
+                readonly categoryId?: readonly string[];
+                /** @description Owned accounts; limits income, expense and balance. Repeat the key for several ids (OR). */
+                readonly accountId?: readonly string[];
+                /** @description Civil date after the last one (exclusive). */
+                readonly to: string;
+                /** @description First civil date (inclusive). */
+                readonly from: string;
+                readonly granularity: "month" | "year";
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: date */
+                        readonly from: string;
+                        /** @enum {string} */
+                        readonly granularity: "month" | "year";
+                        /** @description One series per currency, ordered by currency code; never converted nor summed together. */
+                        readonly series: readonly {
+                            readonly buckets: readonly {
+                                /** @description Book balance of the selected accounts after every entry dated before `to` (initial balance included). */
+                                readonly balance: string;
+                                /** @description Sum of expenses, equal to the journal outflow for the same period and filters (card invoice payments included). */
+                                readonly expense: string;
+                                /**
+                                 * Format: date
+                                 * @description First civil date (inclusive).
+                                 */
+                                readonly from: string;
+                                /** @description Sum of incomes, equal to the journal inflow for the same period and filters. */
+                                readonly income: string;
+                                /** @description Registered contributions (aportes) dated in the bucket. */
+                                readonly investmentContributions: string;
+                                /** @description investmentContributions - investmentRedemptions. */
+                                readonly investmentNetFlow: string;
+                                /** @description Effective investment value on the last day of the bucket; null when positionUnavailable. */
+                                readonly investmentPosition: string | null;
+                                /** @description Registered redemptions (resgates) dated in the bucket. */
+                                readonly investmentRedemptions: string;
+                                /** @description income - expense; may be negative. */
+                                readonly net: string;
+                                /** @description YYYY-MM for month, YYYY for year. */
+                                readonly period: string;
+                                /** @description Investments started by the bucket end without a declared value at or before it. */
+                                readonly positionMissingCount: number;
+                                /** @description True when the historical position is unavailable (posição histórica indisponível). */
+                                readonly positionUnavailable: boolean;
+                                /**
+                                 * Format: date
+                                 * @description Civil date after the last one (exclusive).
+                                 */
+                                readonly to: string;
+                            }[];
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                        }[];
+                        /** Format: date */
+                        readonly to: string;
+                    };
+                };
+            };
+            /** @description Invalid granularity, period, filter or too many buckets */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Bearer token missing or invalid */
             readonly 401: {
