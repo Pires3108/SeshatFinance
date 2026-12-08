@@ -795,6 +795,27 @@ export {
 export * from './forecasts/manage-forecast-scenario.js';
 export { GetWealthOverviewUseCase } from './wealth/get-wealth-overview.js';
 export {
+  bucketKey,
+  GetWealthSeriesUseCase,
+  InvalidWealthSeriesQueryError,
+  MAX_WEALTH_SERIES_BUCKETS,
+  wealthSeriesBuckets,
+  wealthSeriesGranularities,
+  type GetWealthSeriesCommand,
+  type WealthSeries,
+  type WealthSeriesBalanceChange,
+  type WealthSeriesBucketRange,
+  type WealthSeriesFlow,
+  type WealthSeriesGranularity,
+  type WealthSeriesInvestment,
+  type WealthSeriesInvestmentEvent,
+  type WealthSeriesPoint,
+  type WealthSeriesQuery,
+  type WealthSeriesRead,
+  type WealthSeriesReader,
+  type WealthSeriesResult,
+} from './wealth/get-wealth-series.js';
+export {
   ListCardObligationsUseCase,
   type CardObligationReader,
 } from './cards/list-card-obligations.js';
