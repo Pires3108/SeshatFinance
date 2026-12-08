@@ -28,12 +28,14 @@ import {
   frequencyText,
   isRecurrenceList,
   isCivilDate,
+  isSubscription,
   isRecurrencePreview,
   kindLabels,
   localToday,
   missingDayLabels,
   ruleStatus,
   scheduledChanges,
+  SUBSCRIPTION_LABEL,
   usesMonths,
   versionInEffect,
   type CreateRecurrenceBody,
@@ -190,6 +192,7 @@ export function RecurrenceManager(): ReactNode {
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState<string>('BRL');
   const [mandatory, setMandatory] = useState(true);
+  const [subscription, setSubscription] = useState(false);
   const [frequency, setFrequency] = useState<Frequency>('monthly');
   const [intervalCount, setIntervalCount] = useState('1');
   const [customUnit, setCustomUnit] = useState<CustomUnit>('day');
@@ -414,6 +417,7 @@ export function RecurrenceManager(): ReactNode {
     setAmount('');
     setCurrency('BRL');
     setMandatory(true);
+    setSubscription(false);
     setFrequency('monthly');
     setIntervalCount('1');
     setCustomUnit('day');
@@ -451,6 +455,7 @@ export function RecurrenceManager(): ReactNode {
       occurrenceCount,
       startOn,
       subcategoryId,
+      subscription,
     });
     if (typeof body === 'string') {
       const field = errorField(body);
@@ -785,6 +790,17 @@ export function RecurrenceManager(): ReactNode {
               <option value="mandatory">Obrigatória</option>
               <option value="optional">Opcional</option>
             </select>
+            <label className="scenario-checkbox">
+              <input
+                checked={subscription}
+                id="recurrence-subscription"
+                onChange={(event) => {
+                  setSubscription(event.target.checked);
+                }}
+                type="checkbox"
+              />{' '}
+              {SUBSCRIPTION_LABEL}
+            </label>
             <label htmlFor="recurrence-frequency">Frequência</label>
             <select
               id="recurrence-frequency"
@@ -1043,6 +1059,7 @@ export function RecurrenceManager(): ReactNode {
               <dd>
                 {review.description} · {kindLabels[review.kind]} ·{' '}
                 {review.mandatory ? 'Obrigatória' : 'Opcional'}
+                {review.subscription === true && ` · ${SUBSCRIPTION_LABEL}`}
               </dd>
               <dt>Valor</dt>
               <dd>{formatAmount(review.amount, review.currencyCode)}</dd>
@@ -1184,6 +1201,11 @@ export function RecurrenceManager(): ReactNode {
                     {formatAmount(terms.amount, terms.currencyCode)} ·{' '}
                     {frequencyText(terms)} ·{' '}
                     {terms.mandatory ? 'Obrigatória' : 'Opcional'}
+                    {isSubscription(terms) && (
+                      <span className="forecast-entry-badge">
+                        {SUBSCRIPTION_LABEL}
+                      </span>
+                    )}
                   </p>
                   <p>
                     Situação: <strong>{status.label}</strong>
@@ -1437,6 +1459,19 @@ export function RecurrenceManager(): ReactNode {
                         <option value="mandatory">Obrigatória</option>
                         <option value="optional">Opcional</option>
                       </select>
+                      <label className="scenario-checkbox">
+                        <input
+                          checked={edit.subscription}
+                          id={`${editPrefix}-subscription`}
+                          onChange={(event) => {
+                            updateEdit({
+                              subscription: event.target.checked,
+                            });
+                          }}
+                          type="checkbox"
+                        />{' '}
+                        {SUBSCRIPTION_LABEL}
+                      </label>
                       <label htmlFor={`${editPrefix}-end-mode`}>Término</label>
                       <select
                         id={`${editPrefix}-end-mode`}

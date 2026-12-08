@@ -45,6 +45,7 @@ export { PrismaForecastOccurrenceResolutionRepository } from './forecasts/prisma
 export { PrismaForecastScenarioRepository } from './forecasts/prisma-forecast-scenario-repository.js';
 export { PrismaAccountSearchReader } from './accounts/prisma-account-search-reader.js';
 export { PrismaTransactionSearchReader } from './transactions/prisma-transaction-search-reader.js';
+export { PrismaTransactionJournalReader } from './transactions/prisma-transaction-journal-reader.js';
 export { PrismaCounterpartySearchReader } from './counterparties/prisma-counterparty-search-reader.js';
 export { PrismaGoalSearchReader } from './goals/prisma-goal-search-reader.js';
 export { PrismaInvestmentSearchReader } from './investments/prisma-investment-search-reader.js';

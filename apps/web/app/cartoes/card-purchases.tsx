@@ -78,7 +78,13 @@ export function CardPurchases({
         { cache: 'no-store' },
       );
       const data: unknown = response.ok ? await response.json() : null;
-      setPurchases(isPurchaseList(data) ? data : null);
+      // The cycle filter also matches a purchase by its installments
+      // (ADR-049); this list keeps the purchases recorded in this cycle.
+      setPurchases(
+        isPurchaseList(data)
+          ? data.filter((purchase) => purchase.cycleClosesOn === cycleClosesOn)
+          : null,
+      );
     } catch {
       setPurchases(null);
     }

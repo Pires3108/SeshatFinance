@@ -103,6 +103,8 @@ export type RecurrenceTermsInput = Readonly<{
   counterpartyId?: string | null | undefined;
   counterpartyName?: string | null | undefined;
   mandatory: boolean;
+  /** US-069: marks the series as a subscription; absent means false. */
+  subscription?: boolean | undefined;
   frequency: RecurrenceFrequency;
   intervalCount?: number | undefined;
   customUnit?: RecurrenceCustomUnit | null | undefined;
@@ -491,6 +493,7 @@ export function toRecurrenceTerms(
     missingDayPolicy: input.missingDayPolicy ?? 'last-valid-day',
     occurrenceCount: input.occurrenceCount ?? null,
     subcategoryId: input.subcategoryId ?? null,
+    subscription: input.subscription === true,
   };
 }
 
@@ -539,6 +542,7 @@ function mergeTerms(
     missingDayPolicy: changes.missingDayPolicy ?? current.missingDayPolicy,
     occurrenceCount: pick(changes.occurrenceCount, current.occurrenceCount),
     subcategoryId: pick(changes.subcategoryId, current.subcategoryId),
+    subscription: changes.subscription ?? current.subscription === true,
   };
 }
 
@@ -565,6 +569,8 @@ function normalizeInput(input: RecurrenceTermsInput): Record<string, unknown> {
     missingDayPolicy: input.missingDayPolicy ?? 'last-valid-day',
     occurrenceCount: input.occurrenceCount ?? null,
     subcategoryId: input.subcategoryId?.toLowerCase() ?? null,
+    // Only when set, so keys stored before US-069 keep their fingerprint.
+    ...(input.subscription === true ? { subscription: true } : {}),
   };
 }
 

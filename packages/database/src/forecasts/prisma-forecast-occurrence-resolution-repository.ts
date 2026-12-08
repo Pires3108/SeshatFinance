@@ -215,9 +215,15 @@ export class PrismaForecastOccurrenceResolutionRepository
       write.supersedes ?? null,
       write.auditEvents,
       response,
-      async (client) => {
+      async (client, occurrence) => {
         await lockUsableAccount(client, write.transaction, request.ownerId);
-        await insertEntry(client, write.transaction, write.timeZone);
+        // The marker of the version read under the lock, not of the form.
+        await insertEntry(
+          client,
+          write.transaction,
+          write.timeZone,
+          occurrence.subscription === true,
+        );
       },
     );
   }
@@ -293,7 +299,10 @@ export class PrismaForecastOccurrenceResolutionRepository
     supersedes: ForecastOccurrenceResolution | null,
     auditEvents: readonly FinancialAuditEvent[],
     response: string,
-    beforeInsert: (client: TransactionClient) => Promise<void>,
+    beforeInsert: (
+      client: TransactionClient,
+      occurrence: ProjectedOccurrence,
+    ) => Promise<void>,
   ): Promise<string> {
     try {
       return await forecastWriteGuard(
@@ -365,7 +374,7 @@ export class PrismaForecastOccurrenceResolutionRepository
               throw new ForecastRealizationVersionConflictError();
             }
           }
-          await beforeInsert(client);
+          await beforeInsert(client, occurrence);
           await client.forecastOccurrenceResolution.create({
             data: {
               createdAt: resolution.createdAt,
@@ -641,6 +650,7 @@ async function insertEntry(
   client: TransactionClient,
   transaction: Transaction,
   timeZone: string,
+  subscription: boolean,
 ): Promise<void> {
   const entry = transaction.toSnapshot();
   await client.transaction.create({
@@ -657,6 +667,7 @@ async function insertEntry(
       currencyMinorUnitScale: entry.amount.currency.minorUnitScale,
       description: entry.description,
       id: entry.id,
+      isSubscription: subscription,
       kind: entry.kind,
       lifecycle: entry.lifecycle,
       observations: entry.observations,

@@ -1,6 +1,10 @@
 import { Currency, Money } from '@seshat/domain';
 
 import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
+import {
+  changeNotReversed,
+  installmentNotRemoved,
+} from './card-installment-sql.js';
 
 type QueryClient = PrismaClient | Prisma.TransactionClient;
 
@@ -67,17 +71,7 @@ export async function cycleChargeSums(
         ON p."id" = plan."purchase_id" AND p."owner_id" = plan."owner_id"
       WHERE i."owner_id" = ${ownerId}::uuid
         AND i."card_id" = ${cardId}::uuid ${installmentFilter} ${purchaseDateFilter}
-        AND NOT EXISTS (
-          SELECT 1 FROM "card_installment_plan_changes" c
-          WHERE c."plan_id" = i."plan_id"
-            AND c."owner_id" = i."owner_id"
-            AND c."kind" IN ('prepayment', 'renegotiation')
-            AND c."effective_cycle_closes_on" < i."cycle_closes_on"
-            AND NOT EXISTS (
-              SELECT 1 FROM "card_installment_plan_changes" r
-              WHERE r."kind" = 'reversal' AND r."reversed_change_id" = c."id"
-            )
-        )
+        AND ${installmentNotRemoved('i')}
       UNION ALL
       SELECT c."effective_cycle_closes_on", plan."currency_code",
              plan."currency_minor_unit_scale", c."amount_minor_units"
@@ -88,11 +82,7 @@ export async function cycleChargeSums(
         ON p."id" = plan."purchase_id" AND p."owner_id" = plan."owner_id"
       WHERE c."owner_id" = ${ownerId}::uuid
         AND plan."card_id" = ${cardId}::uuid ${purchaseDateFilter}
-        AND c."kind" = 'prepayment'
-        AND NOT EXISTS (
-          SELECT 1 FROM "card_installment_plan_changes" r
-          WHERE r."kind" = 'reversal' AND r."reversed_change_id" = c."id"
-        )
+        AND c."kind" = 'prepayment' AND ${changeNotReversed('c')}
     ) AS charges
     WHERE TRUE ${cycleFilter}
     GROUP BY 1, 2, 3

@@ -53,6 +53,11 @@ export type RecurrenceTerms = Readonly<{
   counterpartyId: string | null;
   counterpartyName: string | null;
   mandatory: boolean;
+  /**
+   * Marks the series as a subscription (US-069, RF-071). Organizational
+   * only; absent means false. Copied to each declared realization.
+   */
+  subscription?: boolean | undefined;
   frequency: RecurrenceFrequency;
   /** N of "every N units"; always 1 unless the frequency is custom. */
   intervalCount: number;
@@ -78,6 +83,7 @@ export type RecurrenceRuleVersionSnapshot = Readonly<{
   counterpartyId: string | null;
   counterpartyName: string | null;
   mandatory: boolean;
+  subscription: boolean;
   frequency: RecurrenceFrequency;
   intervalCount: number;
   customUnit: RecurrenceCustomUnit | null;
@@ -445,6 +451,12 @@ function versionSnapshot(
   if (typeof terms.mandatory !== 'boolean') {
     throw new InvalidRecurrenceRuleError('Mandatory must be true or false.');
   }
+  if (
+    terms.subscription !== undefined &&
+    typeof terms.subscription !== 'boolean'
+  ) {
+    throw new InvalidRecurrenceRuleError('Subscription must be true or false.');
+  }
   if (!recurrenceMissingDayPolicies.includes(terms.missingDayPolicy)) {
     throw new InvalidRecurrenceRuleError('Unknown missing day policy.');
   }
@@ -504,6 +516,7 @@ function versionSnapshot(
     occurrenceCount: terms.occurrenceCount,
     status,
     subcategoryId,
+    subscription: terms.subscription === true,
   };
 }
 
@@ -584,6 +597,7 @@ function termsFromSnapshot(
     missingDayPolicy: item.missingDayPolicy,
     occurrenceCount: item.occurrenceCount,
     subcategoryId: item.subcategoryId,
+    subscription: item.subscription,
   };
 }
 

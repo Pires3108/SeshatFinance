@@ -13,6 +13,14 @@ import {
 import { formatCivilDate } from '../cartoes/card-presentation';
 import { LoanDetail } from './loan-detail';
 import {
+  emptyLoanFilters,
+  isLoanTotals,
+  loanFilterQuery,
+  type LoanFilterDraft,
+  type LoanTotal,
+} from './loan-filter-query';
+import { LoanFilters, LoanTotals } from './loan-filters';
+import {
   emptyTerms,
   TermsFields,
   termsPayload,
@@ -32,6 +40,8 @@ type LoadState = 'loading' | 'ready' | 'unauthorized' | 'unavailable';
 export function LoanManager(): ReactNode {
   const [state, setState] = useState<LoadState>('loading');
   const [loans, setLoans] = useState<readonly LoanView[]>([]);
+  const [filters, setFilters] = useState<LoanFilterDraft>(emptyLoanFilters);
+  const [totals, setTotals] = useState<readonly LoanTotal[] | null>(null);
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [direction, setDirection] = useState<'receivable' | 'payable'>(
@@ -46,9 +56,18 @@ export function LoanManager(): ReactNode {
   const keyRef = useRef('');
   const messageRef = useRef<HTMLParagraphElement>(null);
 
+  const query = loanFilterQuery(filters);
+  const filtered = query !== '';
   const load = useCallback(async (): Promise<void> => {
+    const suffix = query === '' ? '' : `?${query}`;
     try {
-      const response = await fetch('/api/loans', { cache: 'no-store' });
+      // Totals come from the API over the whole selection, never the list.
+      const [response, sums] = await Promise.all([
+        fetch(`/api/loans${suffix}`, { cache: 'no-store' }),
+        fetch(`/api/loans/totals${suffix}`, { cache: 'no-store' }).catch(
+          () => null,
+        ),
+      ]);
       if (response.status === 401) {
         setState('unauthorized');
         return;
@@ -58,12 +77,14 @@ export function LoanManager(): ReactNode {
         setState('unavailable');
         return;
       }
+      const totalsData: unknown = sums?.ok === true ? await sums.json() : null;
       setLoans(data);
+      setTotals(isLoanTotals(totalsData) ? totalsData : null);
       setState('ready');
     } catch {
       setState('unavailable');
     }
-  }, []);
+  }, [query]);
 
   useEffect(() => {
     void load();
@@ -216,6 +237,12 @@ export function LoanManager(): ReactNode {
             </div>
           </form>
         )}
+        <LoanFilters
+          applied={filters}
+          onApply={(next) => {
+            setFilters(next);
+          }}
+        />
         {state === 'loading' && <p role="status">Carregando empréstimos…</p>}
         {state === 'unauthorized' && (
           <p role="alert">
@@ -226,8 +253,13 @@ export function LoanManager(): ReactNode {
         {state === 'unavailable' && (
           <p role="alert">Empréstimos indisponíveis no momento.</p>
         )}
+        {state === 'ready' && <LoanTotals totals={totals} />}
         {state === 'ready' && loans.length === 0 && !open && (
-          <p>Nenhum empréstimo registrado.</p>
+          <p>
+            {filtered
+              ? 'Nenhum empréstimo corresponde aos filtros.'
+              : 'Nenhum empréstimo registrado.'}
+          </p>
         )}
         {state === 'ready' && loans.length > 0 && (
           <ul className="loan-list">

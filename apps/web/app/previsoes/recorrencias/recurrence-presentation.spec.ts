@@ -204,6 +204,7 @@ describe('buildCreateBody', () => {
     occurrenceCount: '3',
     startOn: '2027-01-31',
     subcategoryId: '',
+    subscription: true,
   };
 
   it('builds the API body with a decimal string and one limit', () => {
@@ -226,6 +227,7 @@ describe('buildCreateBody', () => {
       occurrenceCount: 3,
       startOn: '2027-01-31',
       subcategoryId: null,
+      subscription: true,
     });
   });
 
@@ -277,9 +279,26 @@ describe('buildReviseBody', () => {
       endOn: null,
       mandatory: true,
       occurrenceCount: 3,
+      subscription: false,
     });
     expect(body).not.toHaveProperty('frequency');
     expect(body).not.toHaveProperty('missingDayPolicy');
+  });
+
+  it('keeps the subscription marker of the terms in effect', () => {
+    const marked = {
+      ...rule,
+      current: { ...rule.current, subscription: true },
+    } as unknown as RecurrenceView;
+    expect(editInputOf(marked, '2027-02-01').subscription).toBe(true);
+    expect(editInputOf(rule, '2027-02-01').subscription).toBe(false);
+    expect(
+      buildReviseBody(
+        { ...editInputOf(marked, '2027-02-01'), subscription: false },
+        marked,
+        '2027-02-01',
+      ),
+    ).toMatchObject({ subscription: false });
   });
 
   it('refuses a change effective before the earliest date', () => {

@@ -2,6 +2,7 @@ import {
   CreateLoanUseCase,
   GetLoanUseCase,
   ListLoansUseCase,
+  SummarizeLoansUseCase,
   LoanNotFoundError,
   RecordLoanEventUseCase,
   RenegotiateLoanUseCase,
@@ -91,9 +92,10 @@ describe('Loan HTTP boundary (US-047)', () => {
   const get = { execute: vi.fn<GetLoanUseCase['execute']>() };
   const record = { execute: vi.fn<RecordLoanEventUseCase['execute']>() };
   const renegotiate = { execute: vi.fn<RenegotiateLoanUseCase['execute']>() };
+  const summarize = { execute: vi.fn<SummarizeLoansUseCase['execute']>() };
 
   beforeEach(async (): Promise<void> => {
-    for (const mock of [create, list, get, record, renegotiate]) {
+    for (const mock of [create, list, get, record, renegotiate, summarize]) {
       mock.execute.mockReset();
     }
     const testingModule = await Test.createTestingModule({
@@ -111,6 +113,8 @@ describe('Loan HTTP boundary (US-047)', () => {
       .useValue(record)
       .overrideProvider(RenegotiateLoanUseCase)
       .useValue(renegotiate)
+      .overrideProvider(SummarizeLoansUseCase)
+      .useValue(summarize)
       .compile();
     application = testingModule.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
@@ -234,5 +238,64 @@ describe('Loan HTTP boundary (US-047)', () => {
     });
 
     expect(response.statusCode).toBe(401);
+  });
+
+  it('filters the list and totals per currency for the verified actor (US-069)', async () => {
+    list.execute.mockResolvedValue([]);
+    const listed = await application.inject({
+      headers: { authorization: 'Bearer actor-token' },
+      method: 'GET',
+      url: '/api/v1/loans?status=active&installment=true&paymentDeclared=false&contractedFrom=2026-01-01&contractedTo=2026-02-01',
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(list.execute).toHaveBeenCalledWith(actorId, {
+      filters: {
+        contractedFrom: '2026-01-01',
+        contractedTo: '2026-02-01',
+        installment: true,
+        paymentDeclared: false,
+        status: 'active',
+      },
+    });
+    const brl = Currency.create('BRL', 2);
+    summarize.execute.mockResolvedValue([
+      {
+        count: 1,
+        paidTotal: Money.fromDecimal('100.00', brl),
+        pending: Money.fromDecimal('200.00', brl),
+        principal: Money.fromDecimal('300.00', brl),
+        total: Money.fromDecimal('300.00', brl),
+      },
+    ]);
+    const totals = await application.inject({
+      headers: { authorization: 'Bearer actor-token' },
+      method: 'GET',
+      url: '/api/v1/loans/totals?direction=payable',
+    });
+    expect(totals.statusCode).toBe(200);
+    expect(totals.json()).toEqual([
+      {
+        count: 1,
+        currencyCode: 'BRL',
+        currencyMinorUnitScale: 2,
+        paidTotal: '100.00',
+        pending: '200.00',
+        principal: '300.00',
+        total: '300.00',
+      },
+    ]);
+    expect(summarize.execute).toHaveBeenCalledWith(actorId, {
+      direction: 'payable',
+    });
+  });
+
+  it('refuses invalid loan filters before the use case', async () => {
+    const response = await application.inject({
+      headers: { authorization: 'Bearer actor-token' },
+      method: 'GET',
+      url: '/api/v1/loans/totals?status=paid',
+    });
+    expect(response.statusCode).toBe(400);
+    expect(summarize.execute).not.toHaveBeenCalled();
   });
 });

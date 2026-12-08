@@ -256,9 +256,12 @@ model Transaction {
   cardSettlement         InvoiceSettlement?
   investmentEvent        InvestmentEvent?
   forecastResolution     ForecastOccurrenceResolution?
+  /// US-069 / ADR-049: realization of a recurrence marked as a subscription.
+  isSubscription         Boolean                       @default(false) @map("is_subscription")
 
   @@unique([id, ownerId])
   @@index([ownerId, accountId, occurredAt])
+  @@index([ownerId, occurredAt, id])
   @@index([ownerId, counterpartyId])
   @@map("transactions")
 }
@@ -1027,6 +1030,7 @@ model RecurrenceRuleVersion {
   counterpartyId         String?        @map("counterparty_id") @db.Uuid
   counterpartyName       String?        @map("counterparty_name") @db.VarChar(120)
   mandatory              Boolean
+  isSubscription         Boolean        @default(false) @map("is_subscription")
   frequency              String         @db.VarChar(16)
   intervalCount          Int            @map("interval_count")
   customUnit             String?        @map("custom_unit") @db.VarChar(8)
@@ -1091,27 +1095,27 @@ model ForecastEvent {
 /// unique indexes (one active resolution per occurrence, INV-021) live in
 /// the migration SQL.
 model ForecastOccurrenceResolution {
-  id                String          @id @db.Uuid
-  ownerId           String          @map("owner_id") @db.Uuid
-  source            String          @db.VarChar(16)
-  ruleId            String?         @map("rule_id") @db.Uuid
-  ruleVersion       Int?            @map("rule_version")
-  scheduledOn       DateTime?       @map("scheduled_on") @db.Date
-  forecastEventId   String?         @map("forecast_event_id") @db.Uuid
-  state             String          @db.VarChar(16)
-  rescheduledOn     DateTime?       @map("rescheduled_on") @db.Date
+  id                String                        @id @db.Uuid
+  ownerId           String                        @map("owner_id") @db.Uuid
+  source            String                        @db.VarChar(16)
+  ruleId            String?                       @map("rule_id") @db.Uuid
+  ruleVersion       Int?                          @map("rule_version")
+  scheduledOn       DateTime?                     @map("scheduled_on") @db.Date
+  forecastEventId   String?                       @map("forecast_event_id") @db.Uuid
+  state             String                        @db.VarChar(16)
+  rescheduledOn     DateTime?                     @map("rescheduled_on") @db.Date
   /// US-063: the resolution that replaced this reschedule (see migration).
-  replacedById      String?         @unique @map("replaced_by_id") @db.Uuid
-  transactionId     String?         @unique @map("transaction_id") @db.Uuid
-  projectedSnapshot Json            @map("projected_snapshot")
-  undoneAt          DateTime?       @map("undone_at") @db.Timestamptz(6)
-  createdAt         DateTime        @map("created_at") @db.Timestamptz(6)
+  replacedById      String?                       @unique @map("replaced_by_id") @db.Uuid
+  transactionId     String?                       @unique @map("transaction_id") @db.Uuid
+  projectedSnapshot Json                          @map("projected_snapshot")
+  undoneAt          DateTime?                     @map("undone_at") @db.Timestamptz(6)
+  createdAt         DateTime                      @map("created_at") @db.Timestamptz(6)
   version           Int
-  rule              RecurrenceRule? @relation(fields: [ruleId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_rule_fkey")
-  forecastEvent     ForecastEvent?  @relation(fields: [forecastEventId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_event_fkey")
-  transaction       Transaction?    @relation(fields: [transactionId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_transaction_fkey")
-  replacedBy        ForecastOccurrenceResolution?  @relation("forecast_resolution_replacements", fields: [replacedById, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_replaced_by_fkey")
-  replaced          ForecastOccurrenceResolution?  @relation("forecast_resolution_replacements")
+  rule              RecurrenceRule?               @relation(fields: [ruleId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_rule_fkey")
+  forecastEvent     ForecastEvent?                @relation(fields: [forecastEventId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_event_fkey")
+  transaction       Transaction?                  @relation(fields: [transactionId, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_transaction_fkey")
+  replacedBy        ForecastOccurrenceResolution? @relation("forecast_resolution_replacements", fields: [replacedById, ownerId], references: [id, ownerId], onDelete: Restrict, map: "forecast_occurrence_resolutions_replaced_by_fkey")
+  replaced          ForecastOccurrenceResolution? @relation("forecast_resolution_replacements")
 
   @@unique([id, ownerId])
   @@unique([transactionId, ownerId])
@@ -1122,16 +1126,16 @@ model ForecastOccurrenceResolution {
 }
 
 model ForecastScenario {
-  id          String   @id @db.Uuid
-  ownerId     String   @map("owner_id") @db.Uuid
-  name        String   @db.VarChar(120)
-  version     Int      @default(1)
-  baseVersion String   @map("base_version") @db.Char(64)
-  from        String   @map("from_date") @db.VarChar(10)
-  to          String   @map("to_date") @db.VarChar(10)
+  id          String                     @id @db.Uuid
+  ownerId     String                     @map("owner_id") @db.Uuid
+  name        String                     @db.VarChar(120)
+  version     Int                        @default(1)
+  baseVersion String                     @map("base_version") @db.Char(64)
+  from        String                     @map("from_date") @db.VarChar(10)
+  to          String                     @map("to_date") @db.VarChar(10)
   hypotheses  Json
-  baseTotals  Json     @map("base_totals")
-  createdAt   DateTime @map("created_at") @db.Timestamptz(6)
+  baseTotals  Json                       @map("base_totals")
+  createdAt   DateTime                   @map("created_at") @db.Timestamptz(6)
   revisions   ForecastScenarioRevision[]
 
   @@unique([id, ownerId])

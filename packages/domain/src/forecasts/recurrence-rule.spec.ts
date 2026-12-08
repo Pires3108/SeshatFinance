@@ -234,6 +234,32 @@ describe('RecurrenceRule (US-059, RF-036, ADR-045)', () => {
   });
 });
 
+describe('RecurrenceRule subscription marker (US-069, RF-071)', () => {
+  it('defaults to unmarked and keeps the marker per version from its date on', () => {
+    expect(create().latest.subscription).toBe(false);
+    const rule = create({ subscription: true });
+    expect(rule.latest.subscription).toBe(true);
+    rule.revise(
+      d('2027-03-01'),
+      { ...rule.latestTerms(), subscription: false },
+      later,
+    );
+    expect(rule.versionOn(d('2027-02-15'))?.subscription).toBe(true);
+    expect(rule.versionOn(d('2027-03-15'))?.subscription).toBe(false);
+    expect(
+      RecurrenceRule.restore(rule.toSnapshot()).versions.map(
+        (version) => version.subscription,
+      ),
+    ).toEqual([true, false]);
+  });
+
+  it('refuses a marker that is not a boolean', () => {
+    expect(() => create({ subscription: 'yes' as unknown as boolean })).toThrow(
+      InvalidRecurrenceRuleError,
+    );
+  });
+});
+
 function first(
   snapshot: ReturnType<RecurrenceRule['toSnapshot']>,
 ): RecurrenceRuleVersionSnapshot {

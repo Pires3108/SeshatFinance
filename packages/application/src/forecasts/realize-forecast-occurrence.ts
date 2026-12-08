@@ -46,7 +46,11 @@ export type ForecastRealizationWrite = Readonly<{
    */
   supersedes?: ForecastOccurrenceResolution | null | undefined;
   transaction: Transaction;
-  /** IANA zone of the occurrence, stored on the transaction. */
+  /**
+   * IANA zone of the occurrence, stored on the transaction. The repository
+   * stores the subscription marker (US-069) of the version it reads again
+   * under the lock, so a marker read before the transaction never lands.
+   */
   timeZone: string;
   auditEvents: readonly FinancialAuditEvent[];
 }>;
