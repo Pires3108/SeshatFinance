@@ -13,6 +13,7 @@
 
 - [Estratégia de testes](quality/07-estrategia-de-testes-seshat-finance.md)
 - [Catálogo de invariantes financeiras](quality/08-catalogo-de-invariantes-seshat-finance.md)
+- [Matriz de rastreabilidade da Sprint 11 — cenários e painel](quality/20-matriz-de-rastreabilidade-s11-cenarios-e-painel.md)
 
 ## Arquitetura
 
