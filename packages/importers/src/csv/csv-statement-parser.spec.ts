@@ -157,7 +157,9 @@ describe('CsvStatementParser (US-071)', () => {
 
   it('never guesses a lone or mixed ambiguous amount', () => {
     const lone = parser.parse({
-      bytes: encode('data;descricao;valor\n2026-11-01;A;1.234\n2026-11-02;B;10\n'),
+      bytes: encode(
+        'data;descricao;valor\n2026-11-01;A;1.234\n2026-11-02;B;10\n',
+      ),
       maxRows: 10,
     });
     expect(lone).toMatchObject({
@@ -186,9 +188,7 @@ describe('CsvStatementParser (US-071)', () => {
     expect(detectCsvDecimalConvention(['12.345', '7.5'], ';')).toBe('dot');
     expect(detectCsvDecimalConvention(['1.234'], ',')).toBe('dot');
     expect(detectCsvDecimalConvention(['1.234'], ';')).toBe('unknown');
-    expect(detectCsvDecimalConvention(['1,50', '2.50'], ';')).toBe(
-      'unknown',
-    );
+    expect(detectCsvDecimalConvention(['1,50', '2.50'], ';')).toBe('unknown');
   });
 
   it('normalizes amounts and dates conservatively', () => {
