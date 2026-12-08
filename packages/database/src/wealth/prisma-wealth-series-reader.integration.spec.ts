@@ -394,6 +394,48 @@ describe('Wealth series in PostgreSQL (US-067)', () => {
     ).toEqual(['0.00', '0.00', '0.00']);
   });
 
+  it('counts an entry before `from` in its own civil date in the opening balance only', async () => {
+    // 23:30 on 31 January in São Paulo (2026-02-01T02:30Z) is before a
+    // period that starts on 1 February: opening balance, not February flow.
+    const result = await read({ from: '2026-02-01' });
+    const real = currency(result, 'BRL');
+    expect(column(real, (point) => point.key)).toEqual(['2026-02', '2026-03']);
+    expect(column(real, (point) => point.income.toDecimal())).toEqual([
+      '0.00',
+      '0.00',
+    ]);
+    // February: only 100 at 00:30 local + 50; the 200 stays in January.
+    expect(column(real, (point) => point.expense.toDecimal())).toEqual([
+      '150.00',
+      '327.00',
+    ]);
+    // Opening 5950 (January's closing balance, the 200 included) - 150.
+    // Without the 200 in the opening balance February would end at 6000.
+    expect(column(real, (point) => point.balance.toDecimal())).toEqual([
+      '5800.00',
+      '5473.00',
+    ]);
+
+    const first = real.points[0];
+    if (first === undefined) throw new Error('No first bucket.');
+    expect(first.from.toString()).toBe('2026-02-01');
+    const page = await new ListTransactionJournalUseCase(
+      new PrismaTransactionJournalReader(prisma()),
+    ).execute({
+      actorId: owner,
+      from: first.from.toString(),
+      limit: 1,
+      to: first.to.toString(),
+    });
+    const total = page.totals.find(
+      ({ inflow }) => inflow.currency.code === 'BRL',
+    );
+    expect(first.income.toDecimal()).toBe(total?.inflow.toDecimal() ?? '0.00');
+    expect(first.expense.toDecimal()).toBe(
+      total?.outflow.toDecimal() ?? '0.00',
+    );
+  });
+
   it('never shows another owner’s data, even for that owner’s ids', async () => {
     const foreign = await read({
       accountIds: [otherAccount],
@@ -415,6 +457,7 @@ describe('Wealth series in PostgreSQL (US-067)', () => {
     const mine = JSON.stringify(
       (await read({})).series.flatMap(({ points }) =>
         points.flatMap((point) => [
+          point.income.toDecimal(),
           point.expense.toDecimal(),
           point.balance.toDecimal(),
           point.investmentContributions.toDecimal(),
