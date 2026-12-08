@@ -30,3 +30,4 @@ O status de uma decisão não comprova a conclusão da implementação. As evid�
 - [ADR-047 — Visão geral patrimonial](0047-visao-geral-patrimonial.md)
 - [ADR-048 — Pesquisa global autorizada](0048-pesquisa-global-autorizada.md)
 - [ADR-049 — Filtros e ordenações combináveis](0049-filtros-e-ordenacoes-combinaveis.md)
+- [ADR-050 — Séries mensais e anuais](0050-series-mensais-e-anuais.md)

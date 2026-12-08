@@ -136,6 +136,7 @@ import {
   ReportInvestmentCurrentValueUseCase,
   GetNetWorthUseCase,
   GetWealthOverviewUseCase,
+  GetWealthSeriesUseCase,
   ListInvestmentPositionsUseCase,
   ListCardObligationsUseCase,
   type InvestmentCurrentValueRepository,
@@ -295,6 +296,8 @@ import { InvestmentEventController } from './investments/investment-event.contro
 import { InvestmentPositionController } from './investments/investment-position.controller.js';
 import { NetWorthController } from './investments/net-worth.controller.js';
 import { WealthOverviewController } from './wealth/wealth-overview.controller.js';
+import { LazyWealthSeriesReader } from './wealth/lazy-wealth-series-reader.js';
+import { WealthSeriesController } from './wealth/wealth-series.controller.js';
 import { LazyInvestmentCurrentValueRepository } from './investments/lazy-investment-current-value-repository.js';
 import { LazyInvestmentEventRepository } from './investments/lazy-investment-event-repository.js';
 import { LazyInvestmentRepository } from './investments/lazy-investment-repository.js';
@@ -372,6 +375,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     InvestmentPositionController,
     NetWorthController,
     WealthOverviewController,
+    WealthSeriesController,
     RecurrenceRuleController,
     ForecastOccurrenceController,
     ForecastScenarioController,
@@ -1760,6 +1764,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     LazyTransactionClassificationRepository,
     LazyTransactionTagRepository,
     LazyTransactionJournalReader,
+    LazyWealthSeriesReader,
     LazyTransferRepository,
     LazyUserProfileRepository,
     LazyHolidaySettingsRepository,
@@ -2448,6 +2453,12 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
         journal: TransactionJournalRepository,
       ): ListTransactionJournalUseCase =>
         new ListTransactionJournalUseCase(journal),
+    },
+    {
+      inject: [LazyWealthSeriesReader],
+      provide: GetWealthSeriesUseCase,
+      useFactory: (reader: LazyWealthSeriesReader): GetWealthSeriesUseCase =>
+        new GetWealthSeriesUseCase(reader),
     },
     {
       inject: [LazyTransactionRepository, LazyUserProfileRepository],

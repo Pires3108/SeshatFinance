@@ -3,12 +3,22 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { WealthOverview } from './wealth-overview';
+import { parseSeriesFilters } from './wealth-series';
+import { WealthSeries } from './wealth-series-section';
 
 export const metadata: Metadata = {
   title: 'Visão geral patrimonial | Seshat Finance',
 };
 
-export default function WealthOverviewPage(): ReactNode {
+type Props = Readonly<{
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}>;
+
+/** Current wealth, then the monthly and yearly evolution (US-067). */
+export default async function WealthOverviewPage({
+  searchParams,
+}: Props): Promise<ReactNode> {
+  const query = await searchParams;
   return (
     <div className="site-shell">
       <a className="skip-link" href="#main-content">
@@ -30,6 +40,14 @@ export default function WealthOverviewPage(): ReactNode {
         <section aria-labelledby="current-title">
           <h2 id="current-title">Patrimônio atual</h2>
           <WealthOverview />
+        </section>
+        <section aria-labelledby="series-title" className="series-page-section">
+          <h2 id="series-title">Evolução mensal e anual</h2>
+          <p>
+            Receitas, gastos, saldo e investimentos por mês ou por ano, com o
+            gráfico e a tabela equivalente.
+          </p>
+          <WealthSeries initialFilters={parseSeriesFilters(query)} />
         </section>
       </main>
     </div>

@@ -17814,6 +17814,226 @@
         "tags": ["wealth-overview"]
       }
     },
+    "/api/v1/wealth/series": {
+      "get": {
+        "description": "Tabular series per currency (RF-066, RNF-043, ADR-050). Every bucket of [from, to) is present, the first and last clipped to the period. At most 36 months or 20 years. income and expense follow the journal (ADR-049) with the same period, accountId and categoryId; balance follows accountId only; investments ignore both filters. Ids that are not the holder’s match nothing.",
+        "operationId": "WealthSeriesController_read",
+        "parameters": [
+          {
+            "name": "categoryId",
+            "required": false,
+            "in": "query",
+            "description": "Owned categories (with subcategories); limits income and expense only. Repeat the key for several ids (OR).",
+            "explode": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "name": "accountId",
+            "required": false,
+            "in": "query",
+            "description": "Owned accounts; limits income, expense and balance. Repeat the key for several ids (OR).",
+            "explode": true,
+            "schema": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 50,
+              "type": "array"
+            },
+            "style": "form"
+          },
+          {
+            "name": "to",
+            "required": true,
+            "in": "query",
+            "description": "Civil date after the last one (exclusive).",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": true,
+            "in": "query",
+            "description": "First civil date (inclusive).",
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "name": "granularity",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "enum": ["month", "year"],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "from": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "granularity": {
+                      "enum": ["month", "year"],
+                      "type": "string"
+                    },
+                    "series": {
+                      "description": "One series per currency, ordered by currency code; never converted nor summed together.",
+                      "items": {
+                        "properties": {
+                          "buckets": {
+                            "items": {
+                              "properties": {
+                                "balance": {
+                                  "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                  "type": "string",
+                                  "description": "Book balance of the selected accounts after every entry dated before `to` (initial balance included)."
+                                },
+                                "expense": {
+                                  "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                  "type": "string",
+                                  "description": "Sum of expenses, equal to the journal outflow for the same period and filters (card invoice payments included)."
+                                },
+                                "from": {
+                                  "format": "date",
+                                  "type": "string",
+                                  "description": "First civil date (inclusive)."
+                                },
+                                "income": {
+                                  "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                  "type": "string",
+                                  "description": "Sum of incomes, equal to the journal inflow for the same period and filters."
+                                },
+                                "investmentContributions": {
+                                  "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                  "type": "string",
+                                  "description": "Registered contributions (aportes) dated in the bucket."
+                                },
+                                "investmentNetFlow": {
+                                  "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                  "type": "string",
+                                  "description": "investmentContributions - investmentRedemptions."
+                                },
+                                "investmentPosition": {
+                                  "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                  "type": "string",
+                                  "description": "Effective investment value on the last day of the bucket; null when positionUnavailable.",
+                                  "nullable": true
+                                },
+                                "investmentRedemptions": {
+                                  "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                  "type": "string",
+                                  "description": "Registered redemptions (resgates) dated in the bucket."
+                                },
+                                "net": {
+                                  "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                  "type": "string",
+                                  "description": "income - expense; may be negative."
+                                },
+                                "period": {
+                                  "description": "YYYY-MM for month, YYYY for year.",
+                                  "pattern": "^\\d{4}(?:-\\d{2})?$",
+                                  "type": "string"
+                                },
+                                "positionMissingCount": {
+                                  "description": "Investments started by the bucket end without a declared value at or before it.",
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "positionUnavailable": {
+                                  "description": "True when the historical position is unavailable (posição histórica indisponível).",
+                                  "type": "boolean"
+                                },
+                                "to": {
+                                  "format": "date",
+                                  "type": "string",
+                                  "description": "Civil date after the last one (exclusive)."
+                                }
+                              },
+                              "required": [
+                                "balance",
+                                "expense",
+                                "from",
+                                "income",
+                                "investmentContributions",
+                                "investmentNetFlow",
+                                "investmentPosition",
+                                "investmentRedemptions",
+                                "net",
+                                "period",
+                                "positionMissingCount",
+                                "positionUnavailable",
+                                "to"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "currencyCode": {
+                            "pattern": "^[A-Z]{3}$",
+                            "type": "string"
+                          },
+                          "currencyMinorUnitScale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "buckets",
+                          "currencyCode",
+                          "currencyMinorUnitScale"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "to": {
+                      "format": "date",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["from", "granularity", "series", "to"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid granularity, period, filter or too many buckets"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Monthly or yearly income, expense, balance and investments of the authenticated owner",
+        "tags": ["wealth-overview"]
+      }
+    },
     "/api/v1/recurrences": {
       "post": {
         "operationId": "RecurrenceRuleController_create",
