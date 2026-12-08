@@ -166,6 +166,7 @@ model Account {
   reserve                  AccountReserve?
   recurrenceRuleVersions   RecurrenceRuleVersion[]
   forecastEvents           ForecastEvent[]
+  importBatches            ImportBatch[]
 
   @@unique([id, ownerId])
   @@index([ownerId, lifecycle])
@@ -258,6 +259,10 @@ model Transaction {
   forecastResolution     ForecastOccurrenceResolution?
   /// US-069 / ADR-049: realization of a recurrence marked as a subscription.
   isSubscription         Boolean                       @default(false) @map("is_subscription")
+  /// ADR-051 / INV-032: permanent link to the import batch that created it.
+  importBatchId          String?                       @map("import_batch_id") @db.Uuid
+  importBatch            ImportBatch?                  @relation(fields: [importBatchId, ownerId], references: [id, ownerId], onDelete: Restrict)
+  externalId             String?                       @map("external_id") @db.VarChar(200)
 
   @@unique([id, ownerId])
   @@index([ownerId, accountId, occurredAt])
@@ -1153,4 +1158,80 @@ model ForecastScenarioRevision {
 
   @@id([scenarioId, version])
   @@map("forecast_scenario_revisions")
+}
+
+/// ADR-051: one structured import. The original file is never stored;
+/// content_sha256 exists only for idempotency (RF-079, RN-044).
+model ImportBatch {
+  id                     String            @id @db.Uuid
+  ownerId                String            @map("owner_id") @db.Uuid
+  accountId              String            @map("account_id") @db.Uuid
+  account                Account           @relation(fields: [accountId, ownerId], references: [id, ownerId], onDelete: Restrict)
+  fileName               String            @map("file_name") @db.VarChar(120)
+  format                 String            @db.VarChar(8)
+  status                 String            @db.VarChar(16)
+  failureCode            String?           @map("failure_code") @db.VarChar(32)
+  currencyCode           String            @map("currency_code") @db.Char(3)
+  currencyMinorUnitScale Int               @map("currency_minor_unit_scale") @db.SmallInt
+  contentSha256          String            @map("content_sha256") @db.Char(64)
+  totalRows              Int               @map("total_rows")
+  validRows              Int               @map("valid_rows")
+  invalidRows            Int               @map("invalid_rows")
+  createdAt              DateTime          @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime          @map("updated_at") @db.Timestamptz(6)
+  discardedAt            DateTime?         @map("discarded_at") @db.Timestamptz(6)
+  version                Int
+  rows                   ImportStagedRow[]
+  transactions           Transaction[]
+
+  @@unique([id, ownerId])
+  @@index([ownerId, createdAt])
+  @@index([status, updatedAt])
+  @@map("import_batches")
+}
+
+/// Normalized staging row; never affects balances before confirmation
+/// (RN-038, INV-030). Edited fields belong to US-074, duplicate fields to
+/// US-075.
+model ImportStagedRow {
+  id                              String      @id @db.Uuid
+  batchId                         String      @map("batch_id") @db.Uuid
+  ownerId                         String      @map("owner_id") @db.Uuid
+  batch                           ImportBatch @relation(fields: [batchId, ownerId], references: [id, ownerId], onDelete: Cascade)
+  rowNumber                       Int         @map("row_number")
+  occurredOn                      DateTime?   @map("occurred_on") @db.Date
+  kind                            String?     @db.VarChar(8)
+  amountMinorUnits                Decimal?    @map("amount_minor_units") @db.Decimal(1000, 0)
+  description                     String?     @db.VarChar(500)
+  externalId                      String?     @map("external_id") @db.VarChar(200)
+  counterpartyName                String?     @map("counterparty_name") @db.VarChar(200)
+  validationErrors                Json        @default("[]") @map("validation_errors")
+  editedOccurredOn                DateTime?   @map("edited_occurred_on") @db.Date
+  editedKind                      String?     @map("edited_kind") @db.VarChar(8)
+  editedAmountMinorUnits          Decimal?    @map("edited_amount_minor_units") @db.Decimal(1000, 0)
+  editedDescription               String?     @map("edited_description") @db.VarChar(500)
+  editedCounterpartyName          String?     @map("edited_counterparty_name") @db.VarChar(200)
+  editedAt                        DateTime?   @map("edited_at") @db.Timestamptz(6)
+  duplicateStatus                 String?     @map("duplicate_status") @db.VarChar(16)
+  duplicateCandidateTransactionId String?     @map("duplicate_candidate_transaction_id") @db.Uuid
+  duplicateEvidence               Json?       @map("duplicate_evidence")
+  duplicateDecision               String?     @map("duplicate_decision") @db.VarChar(16)
+
+  @@unique([batchId, rowNumber])
+  @@map("import_staged_rows")
+}
+
+/// Saved column mapping per holder and format (US-073, RF-076).
+model ImportMappingTemplate {
+  id        String   @id @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  name      String   @db.VarChar(120)
+  format    String   @db.VarChar(8)
+  columnMap Json     @map("column_map")
+  createdAt DateTime @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @map("updated_at") @db.Timestamptz(6)
+  version   Int
+
+  @@unique([ownerId, name])
+  @@map("import_mapping_templates")
 }
