@@ -41,24 +41,68 @@ function delimiterOf(text: string): ',' | ';' {
   return semicolons > 0 && semicolons >= commas ? ';' : ',';
 }
 
+export type CsvDecimalConvention = 'dot' | 'pt-BR' | 'unknown';
+
 const ptBrAmount = /^\d{1,3}(?:\.\d{3})*(?:,\d+)?$|^\d+(?:,\d+)?$/u;
 const dotAmount = /^\d+(?:\.\d+)?$/u;
+const integerAmount = /^\d+$/u;
+const commaDecimal = /^(?:\d{1,3}(?:\.\d{3})+|\d+),\d+$/u;
+const shortDotDecimal = /^\d+\.\d{1,2}$/u;
+
+function compactAmount(cell: string | undefined): {
+  raw: string;
+  sign: string;
+  digits: string;
+} {
+  const raw = cell?.trim() ?? '';
+  const compact = raw.replace(/R\$/u, '').replace(/\s/gu, '');
+  return {
+    digits: /^[+-]/u.test(compact) ? compact.slice(1) : compact,
+    raw,
+    sign: compact.startsWith('-') ? '-' : '',
+  };
+}
 
 /**
- * pt-BR first: `1.234,56` and `1.234` are thousands-separated; `10.50` is
- * a dot decimal. Anything else (including formulas such as `=1+1`) is
- * passed through unchanged and rejected by the domain.
+ * One decimal convention per file. pt-BR when any amount uses a comma
+ * decimal (or `.ddd,`); dot when any amount ends in `.d` or `.dd`, or when
+ * the file is comma-separated and no amount uses a comma decimal. Mixed or
+ * missing evidence is `unknown`: only integers are read then, so a lone
+ * `1.234` is never guessed.
  */
-export function normalizeCsvAmount(cell: string | undefined): string | null {
-  const raw = cell?.trim() ?? '';
+export function detectCsvDecimalConvention(
+  cells: readonly (string | undefined)[],
+  delimiter: ',' | ';',
+): CsvDecimalConvention {
+  const digits = cells.map((cell) => compactAmount(cell).digits);
+  const ptBr = digits.some((value) => commaDecimal.test(value));
+  const shortDot = digits.some((value) => shortDotDecimal.test(value));
+  if (ptBr && shortDot) return 'unknown';
+  if (ptBr) return 'pt-BR';
+  if (shortDot || delimiter === ',') return 'dot';
+  return 'unknown';
+}
+
+/**
+ * Normalizes one amount under the file convention. Anything that does not
+ * fit it (including formulas such as `=1+1`) is passed through unchanged
+ * and rejected by the domain.
+ */
+export function normalizeCsvAmount(
+  cell: string | undefined,
+  convention: CsvDecimalConvention,
+): string | null {
+  const { raw, sign, digits } = compactAmount(cell);
   if (raw.length === 0) return null;
-  const compact = raw.replace(/R\$/u, '').replace(/[\s\u00a0]/gu, '');
-  const sign = compact.startsWith('-') ? '-' : '';
-  const digits = /^[+-]/u.test(compact) ? compact.slice(1) : compact;
-  if (ptBrAmount.test(digits)) {
+  if (convention === 'pt-BR' && ptBrAmount.test(digits)) {
     return `${sign}${digits.replaceAll('.', '').replace(',', '.')}`;
   }
-  if (dotAmount.test(digits)) return `${sign}${digits}`;
+  if (convention === 'dot' && dotAmount.test(digits)) {
+    return `${sign}${digits}`;
+  }
+  if (convention === 'unknown' && integerAmount.test(digits)) {
+    return `${sign}${digits}`;
+  }
   return raw;
 }
 
@@ -85,11 +129,12 @@ export class CsvStatementParser implements StatementParser {
     input: Readonly<{ bytes: Uint8Array; maxRows: number }>,
   ): StatementParseResult {
     const text = decode(input.bytes).replace(/^\ufeff/u, '');
+    const delimiter = delimiterOf(text);
     let records: string[][];
     try {
       records = parse(text, {
         bom: true,
-        delimiter: delimiterOf(text),
+        delimiter,
         max_record_size: MAX_RECORD_BYTES,
         relax_column_count: true,
         skip_empty_lines: true,
@@ -117,8 +162,12 @@ export class CsvStatementParser implements StatementParser {
       const index = columns.get(key);
       return index === undefined ? undefined : record[index];
     };
+    const convention = detectCsvDecimalConvention(
+      data.map((record) => cell(record, 'amount')),
+      delimiter,
+    );
     const rows = data.map((record, index): RawStatementRow => ({
-      amount: normalizeCsvAmount(cell(record, 'amount')),
+      amount: normalizeCsvAmount(cell(record, 'amount'), convention),
       counterpartyName: cell(record, 'counterpartyName') ?? null,
       date: normalizeCsvDate(cell(record, 'date')),
       description: cell(record, 'description') ?? null,

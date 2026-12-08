@@ -25,6 +25,7 @@ A arquitetura (doc 10, §10) prevê upload temporário em object storage, proces
 **Leitores.** Um novo pacote `packages/importers` (`@seshat/importers`) implementa as portas da aplicação: `ImportFileInspector` (validação do tipo real), `StatementParser` (um por formato, num registro), e `ContentDigest` (SHA-256). O pacote pode importar Domain e as portas de Application, mas não Database, apps, NestJS, Prisma, Next ou React (regra em `tools/architecture-rules.mjs`). Cada leitor recebe os bytes e devolve linhas brutas normalizadas (data ISO, valor decimal com ponto e sinal, descrição, identificador externo, contraparte) ou uma falha de leitura. A validação de cada linha é do Domain (`stageImportRow`), com a moeda da conta de destino.
 
 - CSV: `csv-parse` (US-071 entrega um leitor mínimo com cabeçalho `data,descricao,valor` ou separado por `;`, vírgula decimal pt-BR e datas ISO ou `dd/mm/aaaa`; a US-072 o completa).
+  - Cada arquivo usa uma única convenção decimal. Vale a vírgula pt-BR quando algum valor tem vírgula decimal (ou `.ddd,`). Vale o ponto decimal quando algum valor termina em `.d` ou `.dd`, ou quando o separador é `,` e nenhum valor usa vírgula decimal. Sem indício, ou com indícios conflitantes, só inteiros são lidos: um `1.234` isolado nunca é adivinhado e vira `invalid_amount`.
 - OFX: leitor próprio que recusa `DOCTYPE` e `ENTITY` (US-072).
 - JSON: esquema Zod versionado (US-072).
 - XLSX: ExcelJS (US-073).
