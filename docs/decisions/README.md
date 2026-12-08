@@ -31,3 +31,4 @@ O status de uma decisão não comprova a conclusão da implementação. As evid�
 - [ADR-048 — Pesquisa global autorizada](0048-pesquisa-global-autorizada.md)
 - [ADR-049 — Filtros e ordenações combináveis](0049-filtros-e-ordenacoes-combinaveis.md)
 - [ADR-050 — Séries mensais e anuais](0050-series-mensais-e-anuais.md)
+- [ADR-051 — Importação estruturada](0051-importacao-estruturada.md)
