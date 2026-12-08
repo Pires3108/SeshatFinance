@@ -99,6 +99,32 @@ describe('stageImportRow (RF-077, RN-038)', () => {
     ]);
   });
 
+  it('collapses control whitespace in description and counterparty', () => {
+    const row = stageImportRow(
+      {
+        amount: '1',
+        counterpartyName: '\tSynthetic\u000b\u0000Payee\r\n',
+        date: '2026-01-02',
+        description: ' Synthetic\r\n\r\npurchase\t \fat\u2028store  two ',
+        rowNumber: 1,
+      },
+      brl,
+    );
+    expect(row.description).toBe('Synthetic purchase at store  two');
+    expect(row.counterpartyName).toBe('Synthetic Payee');
+    expect(
+      stageImportRow(
+        {
+          amount: '1',
+          date: '2026-01-02',
+          description: '\r\n\t',
+          rowNumber: 1,
+        },
+        brl,
+      ).errors,
+    ).toEqual(['missing_description']);
+  });
+
   it('keeps formula-like descriptions as plain text', () => {
     expect(
       stageImportRow(

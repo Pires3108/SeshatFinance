@@ -105,10 +105,10 @@ export function stageImportRow(
     }
   }
 
-  const description = optionalText(raw.description);
+  const description = singleLineText(raw.description);
   if (description === null) errors.push('missing_description');
   const externalId = optionalText(raw.externalId);
-  const counterpartyName = optionalText(raw.counterpartyName);
+  const counterpartyName = singleLineText(raw.counterpartyName);
   const tooLong = (
     text: string | null,
     max: number,
@@ -145,6 +145,17 @@ export function stageImportRow(
 
 export function isStagedRowValid(row: StagedRowSnapshot): boolean {
   return row.errors.length === 0;
+}
+
+/** A run holding any control character or line separator. */
+const controlRun = /[\s\p{Cc}]*[\p{Cc}\u2028\u2029][\s\p{Cc}]*/gu;
+
+/**
+ * Free text shown in one line: CR, LF, tab, form feed and other control
+ * characters (with surrounding whitespace) collapse to one space.
+ */
+function singleLineText(value: string | null | undefined): string | null {
+  return optionalText(value?.replace(controlRun, ' '));
 }
 
 function optionalText(value: string | null | undefined): string | null {
