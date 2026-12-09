@@ -21,6 +21,12 @@ export const importReviewCodes = [
   'IMPORT_BATCH_NOT_STAGED',
 ] as const;
 
+/** A duplicate decision (US-075): the review codes, or a row with no suspicion. */
+export const importDuplicateDecisionCodes = [
+  ...importReviewCodes,
+  'IMPORT_ROW_NOT_DUPLICATE',
+] as const;
+
 /** Confirmation refusals the review screen explains (US-074, US-075). */
 export const importConfirmCodes = [
   ...importReviewCodes,
@@ -28,4 +34,5 @@ export const importConfirmCodes = [
   'IMPORT_BATCH_NOTHING_TO_CONFIRM',
   'IMPORT_ACCOUNT_UNAVAILABLE',
   'IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES',
+  'IMPORT_BATCH_DUPLICATES_CHANGED',
 ] as const;

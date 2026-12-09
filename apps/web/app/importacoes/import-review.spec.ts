@@ -7,12 +7,24 @@ import {
   isBatchDetails,
   isConfirmation,
   isRowReview,
+  savedDecisionReason,
   type ImportBatch,
   type ImportRow,
+  type ImportRowDuplicate,
   type ImportSummary,
 } from './import-contract';
 import { rowErrorMessage } from './import-messages';
 import {
+  candidateLabel,
+  checkDecisionReason,
+  comparisonLines,
+  decisionSavedMessage,
+  duplicateStateLabel,
+  matchesFilter,
+  needsDecision,
+  rowsToRecord,
+  skippedMessage,
+  undecidedMessage,
   confirmBlocker,
   confirmedImport,
   confirmKeyFor,
@@ -55,6 +67,7 @@ const row: ImportRow = {
   amount: null,
   counterpartyName: null,
   description: 'Linha com data ruim',
+  duplicate: null,
   edited: false,
   errors: [{ action: 'fix_format', code: 'invalid_date', field: 'date' }],
   excluded: false,
@@ -76,6 +89,7 @@ const summary: ImportSummary = {
       net: '2954.10',
     },
   ],
+  duplicates: { exact: 0, keptExisting: 0, suspected: 0, undecided: 0 },
   excluded: 0,
   invalid: 1,
   rows: 3,
@@ -291,11 +305,13 @@ describe('review state', () => {
   it('moves focus to the message only when the filter hides the reviewed row', () => {
     const excluded = { ...row, excluded: true };
     const fixed = { ...row, edited: true, errors: [] };
-    expect(leavesFilteredView(excluded, true)).toBe(true);
-    expect(leavesFilteredView(fixed, true)).toBe(true);
-    expect(leavesFilteredView(row, true)).toBe(false);
-    expect(leavesFilteredView(excluded, false)).toBe(false);
-    expect(leavesFilteredView({ ...row, excluded: false }, false)).toBe(false);
+    const problems = { problems: true, undecided: false };
+    const none = { problems: false, undecided: false };
+    expect(leavesFilteredView(excluded, problems)).toBe(true);
+    expect(leavesFilteredView(fixed, problems)).toBe(true);
+    expect(leavesFilteredView(row, problems)).toBe(false);
+    expect(leavesFilteredView(excluded, none)).toBe(false);
+    expect(leavesFilteredView({ ...row, excluded: false }, none)).toBe(false);
   });
 
   it('shows the outcome when a reload finds the batch confirmed', () => {
@@ -310,7 +326,18 @@ describe('review state', () => {
     ).toBeNull();
     expect(
       confirmedImport({ ...page, batch: { ...batch, status: 'confirmed' } }),
-    ).toEqual({ accountId: batch.accountId, count: 2 });
+    ).toEqual({ accountId: batch.accountId, count: 2, skipped: 0 });
+    expect(
+      confirmedImport({
+        ...page,
+        batch: { ...batch, status: 'confirmed' },
+        summary: {
+          ...summary,
+          duplicates: { ...summary.duplicates, keptExisting: 1 },
+          invalid: 0,
+        },
+      }),
+    ).toEqual({ accountId: batch.accountId, count: 1, skipped: 1 });
   });
 
   it('explains review failures in pt-BR and reloads stale batches', () => {
@@ -352,7 +379,9 @@ describe('review contract guards', () => {
   it('accepts the US-074 shapes', () => {
     expect(isBatchDetails(details)).toBe(true);
     expect(isRowReview({ batch, row, summary })).toBe(true);
-    expect(isConfirmation({ batch, importedCount: 2 })).toBe(true);
+    expect(isConfirmation({ batch, importedCount: 2, skippedCount: 0 })).toBe(
+      true,
+    );
   });
 
   it('refuses missing summaries, numeric amounts and odd counts', () => {
@@ -372,8 +401,19 @@ describe('review contract guards', () => {
         rows: { ...details.rows, items: [{ ...row, excluded: 'no' }] },
       }),
     ).toBe(false);
-    expect(isConfirmation({ batch, importedCount: -1 })).toBe(false);
-    expect(isConfirmation({ batch, importedCount: 1.5 })).toBe(false);
+    expect(isConfirmation({ batch, importedCount: -1, skippedCount: 0 })).toBe(
+      false,
+    );
+    expect(isConfirmation({ batch, importedCount: 1.5, skippedCount: 0 })).toBe(
+      false,
+    );
+    expect(isConfirmation({ batch, importedCount: 1 })).toBe(false);
+    expect(
+      isBatchDetails({
+        ...details,
+        summary: { ...summary, duplicates: undefined },
+      }),
+    ).toBe(false);
   });
 });
 
@@ -401,6 +441,17 @@ describe('review control ids', () => {
       ids.confirmBlocker,
       ids.confirmStepBlocker,
       ids.rowsCaption,
+      ids.duplicateFilter,
+      ids.undecided,
+      ids.decideHeading,
+      ids.decideCaption,
+      ids.decideReason,
+      ids.decideReasonHint,
+      ids.decideReasonError,
+      ids.decideStatus,
+      ids.decideOption('keep_existing'),
+      ids.decideOption('import_new'),
+      ids.decideOption('keep_both'),
       ...fields.flatMap((field) => [
         ids.editField(field),
         ids.editError(field),
@@ -414,6 +465,7 @@ describe('review control ids', () => {
     'batch-preview.tsx',
     'confirm-step.tsx',
     'import-effects.tsx',
+    'duplicate-review.tsx',
   ])('%s takes every id and label target from props or the helper', (file) => {
     const source = readFileSync(
       fileURLToPath(new URL(`./${file}`, import.meta.url)),
@@ -438,5 +490,263 @@ describe('review control ids', () => {
     );
     for (const field of fields)
       expect(source).toContain(`htmlFor={ids.editField('${field}')}`);
+  });
+});
+
+// Cast: tolerates the stored reason being present or not in the contract.
+const suspicion = {
+  decidedAt: null,
+  decision: null,
+  reason: null,
+  evidence: {
+    candidate: {
+      amount: '45.90',
+      counterpartyName: null,
+      currencyCode: 'BRL',
+      description: 'Mercado do bairro',
+      entryKind: 'expense',
+      id: '0f3c2b1a-9e8d-4c7b-a6f5-e4d3c2b1a098',
+      kind: 'transaction',
+      occurredOn: '2026-10-05',
+      rowNumber: null,
+    },
+    matchedFields: ['occurredOn', 'kind', 'amount', 'currency', 'description'],
+    ruleVersion: 1,
+  },
+  status: 'suspected',
+} as ImportRowDuplicate;
+
+const suspicious: ImportRow = {
+  ...row,
+  amount: '45.90',
+  description: 'MERCADO  do bairro',
+  duplicate: suspicion,
+  errors: [],
+  externalId: null,
+  kind: 'expense',
+  occurredOn: '2026-10-05',
+};
+
+describe('duplicate review (US-075)', () => {
+  it('counts only included undecided suspicions as pending', () => {
+    expect(needsDecision(suspicious)).toBe(true);
+    expect(needsDecision({ ...suspicious, excluded: true })).toBe(false);
+    expect(
+      needsDecision({
+        ...suspicious,
+        duplicate: { ...suspicion, decision: 'keep_both' },
+      }),
+    ).toBe(false);
+    expect(needsDecision(row)).toBe(false);
+  });
+
+  it('filters the page by problems, undecided suspicions or both', () => {
+    const undecided = { problems: false, undecided: true };
+    expect(matchesFilter(suspicious, undecided)).toBe(true);
+    expect(matchesFilter(row, undecided)).toBe(false);
+    expect(matchesFilter(row, { problems: true, undecided: true })).toBe(false);
+    expect(
+      leavesFilteredView(
+        { ...suspicious, duplicate: { ...suspicion, decision: 'import_new' } },
+        undecided,
+      ),
+    ).toBe(true);
+  });
+
+  it('blocks the confirmation while a suspicion is undecided or nothing is left to record', () => {
+    const clean = { ...summary, invalid: 0 };
+    expect(
+      confirmBlocker(batch, {
+        ...clean,
+        duplicates: { exact: 1, keptExisting: 0, suspected: 0, undecided: 1 },
+      }),
+    ).toContain('1 possível duplicidade sem decisão');
+    expect(
+      confirmBlocker(batch, {
+        ...clean,
+        duplicates: { exact: 0, keptExisting: 0, suspected: 3, undecided: 3 },
+      }),
+    ).toContain('3 possíveis duplicidades');
+    const allKept = {
+      ...clean,
+      duplicates: { exact: 0, keptExisting: 2, suspected: 2, undecided: 0 },
+    };
+    expect(rowsToRecord(allKept)).toBe(0);
+    expect(confirmBlocker(batch, allKept)).toContain(
+      'mantidas como existentes',
+    );
+    const oneKept = {
+      ...clean,
+      duplicates: { exact: 0, keptExisting: 1, suspected: 1, undecided: 0 },
+    };
+    expect(rowsToRecord(oneKept)).toBe(1);
+    expect(confirmBlocker(batch, oneKept)).toBeNull();
+  });
+
+  it('writes counts and states in pt-BR', () => {
+    expect(undecidedMessage(0)).toBe('Nenhuma possível duplicidade a decidir.');
+    expect(undecidedMessage(2)).toContain('2 possíveis duplicidades a decidir');
+    expect(skippedMessage(1, true)).toBe(
+      '1 linha mantida como existente não foi importada.',
+    );
+    expect(skippedMessage(3, false)).toBe(
+      '3 linhas mantidas como existentes não serão importadas.',
+    );
+    expect(duplicateStateLabel(row)).toBeNull();
+    expect(duplicateStateLabel(suspicious)).toBe(
+      'Possível duplicidade: a decidir',
+    );
+    expect(
+      duplicateStateLabel({
+        ...suspicious,
+        duplicate: { ...suspicion, decision: 'keep_existing', status: 'exact' },
+      }),
+    ).toBe('Duplicidade (mesmo identificador externo): Manter a existente');
+    expect(decisionSavedMessage(4, 'keep_both')).toBe(
+      'Linha 4: decisão “Manter ambas” salva. Nada foi lançado ainda.',
+    );
+  });
+
+  it('names the compared record, an entry or a row of the same file', () => {
+    expect(candidateLabel(suspicion.evidence.candidate)).toBe(
+      'Lançamento já registrado na conta',
+    );
+    expect(
+      candidateLabel({
+        ...suspicion.evidence.candidate,
+        id: null,
+        kind: 'staged_row',
+        rowNumber: 2,
+      }),
+    ).toBe('Linha 2 deste arquivo');
+  });
+
+  it('compares the two records side by side with the matched fields in words', () => {
+    const lines = comparisonLines(suspicious, 'BRL', 2);
+    expect(lines.map((line) => line.field)).toEqual([
+      'occurredOn',
+      'kind',
+      'amount',
+      'description',
+      'counterpartyName',
+    ]);
+    expect(lines[0]).toMatchObject({
+      existing: '05/10/2026',
+      incoming: '05/10/2026',
+      matched: true,
+    });
+    expect(lines[2]).toMatchObject({
+      existing: '45,90 BRL',
+      incoming: '45,90 BRL',
+      matched: true,
+    });
+    expect(lines[3]).toMatchObject({
+      existing: 'Mercado do bairro',
+      incoming: 'MERCADO  do bairro',
+      matched: true,
+    });
+    expect(lines[4]).toMatchObject({ matched: false });
+    const exact = comparisonLines(
+      {
+        ...suspicious,
+        duplicate: {
+          ...suspicion,
+          evidence: { ...suspicion.evidence, matchedFields: ['externalId'] },
+          status: 'exact',
+        },
+        externalId: 'FIT-9',
+      },
+      'BRL',
+      2,
+    );
+    expect(exact[0]).toEqual({
+      existing: 'FIT-9',
+      field: 'externalId',
+      incoming: 'FIT-9',
+      label: 'Identificador externo',
+      matched: true,
+    });
+    expect(comparisonLines(row, 'BRL', 2)).toEqual([]);
+  });
+
+  it('keeps the optional reason within 200 characters', () => {
+    expect(checkDecisionReason('   ')).toEqual({ ok: true, reason: null });
+    expect(checkDecisionReason(' Duas compras ')).toEqual({
+      ok: true,
+      reason: 'Duas compras',
+    });
+    expect(checkDecisionReason('é'.repeat(200))).toMatchObject({ ok: true });
+    expect(checkDecisionReason('x'.repeat(201))).toMatchObject({ ok: false });
+  });
+
+  it('accepts the US-075 shapes and refuses malformed suspicions', () => {
+    const page = {
+      batch,
+      rows: { items: [suspicious], limit: 50, offset: 0, totalCount: 1 },
+      summary,
+    };
+    expect(isBatchDetails(page)).toBe(true);
+    expect(
+      isRowReview({
+        batch,
+        row: { ...suspicious, duplicate: { ...suspicion, reason: 'Ok' } },
+        summary,
+      }),
+    ).toBe(true);
+    const broken = (duplicate: unknown): boolean =>
+      isBatchDetails({
+        ...page,
+        rows: { ...page.rows, items: [{ ...suspicious, duplicate }] },
+      });
+    expect(broken({ ...suspicion, status: 'maybe' })).toBe(false);
+    expect(broken({ ...suspicion, decision: 'replace' })).toBe(false);
+    expect(broken({ ...suspicion, reason: 3 })).toBe(false);
+    expect(
+      broken({
+        ...suspicion,
+        evidence: { ...suspicion.evidence, matchedFields: ['category'] },
+      }),
+    ).toBe(false);
+    expect(
+      broken({
+        ...suspicion,
+        evidence: {
+          ...suspicion.evidence,
+          candidate: { ...suspicion.evidence.candidate, amount: 45.9 },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      isBatchDetails({
+        ...page,
+        rows: {
+          ...page.rows,
+          items: [{ ...suspicious, duplicate: undefined }],
+        },
+      }),
+    ).toBe(false);
+  });
+
+  it('reads the saved reason when the API sends it', () => {
+    expect(savedDecisionReason(suspicion)).toBeNull();
+    expect(
+      savedDecisionReason({
+        ...suspicion,
+        reason: 'Duas compras iguais',
+      } as ImportRowDuplicate),
+    ).toBe('Duas compras iguais');
+  });
+
+  it('explains duplicate failures in pt-BR', () => {
+    expect(
+      reviewErrorMessage('confirm', 409, 'IMPORT_BATCH_DUPLICATES_CHANGED'),
+    ).toBe(
+      'Um lançamento comparado mudou depois da sua revisão. Revise as duplicidades marcadas de novo.',
+    );
+    expect(
+      reviewErrorMessage('decide', 422, 'IMPORT_ROW_NOT_DUPLICATE'),
+    ).toContain('não tem mais');
+    expect(reviewErrorMessage('decide', 400)).toContain('decisão é inválida');
+    expect(reviewErrorMessage('decide', 503)).toContain('salvar a decisão');
   });
 });

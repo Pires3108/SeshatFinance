@@ -8,7 +8,13 @@ import {
   type RefObject,
 } from 'react';
 
-import type { ImportBatchDetails, ImportRow } from './import-contract';
+import { DuplicateReview } from './duplicate-review';
+import {
+  savedDecisionReason,
+  type ImportBatchDetails,
+  type ImportDuplicateDecision,
+  type ImportRow,
+} from './import-contract';
 import { ImportEffects } from './import-effects';
 import {
   failureMessage,
@@ -26,10 +32,17 @@ import {
   kindLabel,
 } from './import-presentation';
 import {
+  candidateLabel,
+  duplicateStateLabel,
+  matchesFilter,
+  needsDecision,
   needsReview,
   remainingMessage,
+  skippedMessage,
+  undecidedMessage,
   type EditValues,
   type ReviewControlIds,
+  type RowFilter,
 } from './import-review';
 import { RowEditForm } from './row-edit-form';
 
@@ -67,8 +80,17 @@ type Props = Readonly<{
   onCancelEdit: () => void;
   onSaveRow: (row: ImportRow, values: EditValues) => Promise<void>;
   onToggleExclusion: (row: ImportRow) => Promise<void>;
-  onlyNeedingReview: boolean;
-  onFilterChange: (only: boolean) => void;
+  /** Row whose duplicate comparison is open (US-075). */
+  decidingRowId: string | null;
+  onStartDecide: (rowId: string) => void;
+  onCancelDecide: () => void;
+  onDecide: (
+    row: ImportRow,
+    decision: ImportDuplicateDecision,
+    reason: string | null,
+  ) => Promise<void>;
+  filter: RowFilter;
+  onFilterChange: (filter: RowFilter) => void;
 }>;
 
 function templateLabel(
@@ -82,7 +104,27 @@ function templateLabel(
 function rowState(row: ImportRow): string {
   if (row.excluded) return 'Excluída';
   if (row.errors.length > 0) return 'Com problemas';
+  if (row.duplicate?.decision === 'keep_existing')
+    return 'Mantida a existente: não será lançada';
+  if (needsDecision(row)) return 'Possível duplicidade: a decidir';
   return row.edited ? 'Válida (corrigida)' : 'Válida';
+}
+
+/** "mostrando 2 com problemas", "mostrando 1 duplicidade a decidir". */
+function filterLabel(filter: RowFilter, count: number): string {
+  const parts = [
+    ...(filter.problems ? ['com problemas'] : []),
+    ...(filter.undecided
+      ? [
+          count === 1
+            ? 'com duplicidade a decidir'
+            : 'com duplicidades a decidir',
+        ]
+      : []),
+  ];
+  return parts.length === 0
+    ? ''
+    : `, mostrando ${String(count)} ${parts.join(' e ')}`;
 }
 
 /**
@@ -108,7 +150,11 @@ export function BatchPreview({
   onCancelEdit,
   onSaveRow,
   onToggleExclusion,
-  onlyNeedingReview,
+  decidingRowId,
+  onStartDecide,
+  onCancelDecide,
+  onDecide,
+  filter,
   onFilterChange,
 }: Props): ReactNode {
   const summaryId = useId();
@@ -118,22 +164,41 @@ export function BatchPreview({
   const first = rows.totalCount === 0 ? 0 : offset + 1;
   const last = Math.min(offset + rows.items.length, rows.totalCount);
   const pageNeedingReview = rows.items.filter(needsReview).length;
-  const shown = onlyNeedingReview ? rows.items.filter(needsReview) : rows.items;
+  const pageUndecided = rows.items.filter(needsDecision).length;
+  const filtering = filter.problems || filter.undecided;
+  const shown = rows.items.filter((row) => matchesFilter(row, filter));
+  const { duplicates } = summary;
+  const hasDuplicates =
+    duplicates.exact + duplicates.suspected > 0 ||
+    rows.items.some((row) => row.duplicate !== null);
   const page = Math.floor(offset / ROWS_PAGE_SIZE) + 1;
   const pages = Math.max(1, Math.ceil(rows.totalCount / ROWS_PAGE_SIZE));
   const editing =
     editingRowId === null
       ? undefined
       : rows.items.find((row) => row.id === editingRowId);
+  const deciding =
+    decidingRowId === null
+      ? undefined
+      : rows.items.find((row) => row.id === decidingRowId);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const decideButtons = useRef(new Map<string, HTMLButtonElement>());
   /** Row whose "Corrigir" button gets focus back once the form closes. */
   const returnFocusTo = useRef<string | null>(null);
+  /** Row whose "Comparar" button gets focus back once the comparison closes. */
+  const returnDecideFocusTo = useRef<string | null>(null);
 
   useEffect(() => {
     if (editingRowId !== null || returnFocusTo.current === null) return;
     editButtons.current.get(returnFocusTo.current)?.focus();
     returnFocusTo.current = null;
   }, [editingRowId]);
+
+  useEffect(() => {
+    if (decidingRowId !== null || returnDecideFocusTo.current === null) return;
+    decideButtons.current.get(returnDecideFocusTo.current)?.focus();
+    returnDecideFocusTo.current = null;
+  }, [decidingRowId]);
 
   return (
     <>
@@ -171,6 +236,18 @@ export function BatchPreview({
           <dt>Excluídas</dt>
           <dd>{summary.excluded}</dd>
         </div>
+        {hasDuplicates && (
+          <>
+            <div>
+              <dt>Possíveis duplicidades</dt>
+              <dd>{duplicates.exact + duplicates.suspected}</dd>
+            </div>
+            <div>
+              <dt>Mantidas como existentes</dt>
+              <dd>{duplicates.keptExisting}</dd>
+            </div>
+          </>
+        )}
       </dl>
       {batch.status !== 'failed' && (
         <section
@@ -179,9 +256,14 @@ export function BatchPreview({
         >
           <h3 id={ids.summaryHeading}>Efeito previsto</h3>
           <p className="field-note">
-            Considera só as linhas válidas incluídas. Linhas excluídas ou com
-            problemas não entram.
+            Considera só as linhas válidas incluídas. Linhas excluídas, com
+            problemas ou mantidas como existentes não entram.
           </p>
+          {duplicates.keptExisting > 0 && (
+            <p className="field-note">
+              {skippedMessage(duplicates.keptExisting, false)}
+            </p>
+          )}
           <ImportEffects
             accountName={accountName}
             caption="Efeito previsto por conta e moeda"
@@ -251,16 +333,50 @@ export function BatchPreview({
             <label htmlFor={ids.filter}>
               <input
                 aria-describedby={ids.remaining}
-                checked={onlyNeedingReview}
+                checked={filter.problems}
                 id={ids.filter}
                 onChange={(event) => {
-                  onFilterChange(event.target.checked);
+                  onFilterChange({ ...filter, problems: event.target.checked });
                 }}
                 type="checkbox"
               />{' '}
               Mostrar só linhas com problemas a resolver
             </label>
           </div>
+          {hasDuplicates && (
+            <>
+              <p
+                aria-live="polite"
+                className={
+                  duplicates.undecided > 0
+                    ? 'form-message error'
+                    : 'form-message'
+                }
+                id={ids.undecided}
+              >
+                {undecidedMessage(duplicates.undecided)}
+                {duplicates.undecided > 0 &&
+                  ` Nesta página: ${String(pageUndecided)}.`}
+              </p>
+              <div className="field import-filter">
+                <label htmlFor={ids.duplicateFilter}>
+                  <input
+                    aria-describedby={ids.undecided}
+                    checked={filter.undecided}
+                    id={ids.duplicateFilter}
+                    onChange={(event) => {
+                      onFilterChange({
+                        ...filter,
+                        undecided: event.target.checked,
+                      });
+                    }}
+                    type="checkbox"
+                  />{' '}
+                  Mostrar só duplicidades a decidir
+                </label>
+              </div>
+            </>
+          )}
           {feedback !== null && (
             <p
               className={
@@ -275,18 +391,30 @@ export function BatchPreview({
               {feedback.text}
             </p>
           )}
-          {onlyNeedingReview && pageNeedingReview === 0 && (
+          {filter.problems && !filter.undecided && pageNeedingReview === 0 && (
             <p className="field-note">
               {summary.invalid > 0
                 ? 'Nenhuma linha com problemas nesta página. Use as páginas abaixo para ver as demais.'
                 : 'Nenhuma linha com problemas a resolver.'}
             </p>
           )}
+          {filter.undecided && !filter.problems && pageUndecided === 0 && (
+            <p className="field-note">
+              {duplicates.undecided > 0
+                ? 'Nenhuma duplicidade a decidir nesta página. Use as páginas abaixo para ver as demais.'
+                : 'Nenhuma duplicidade a decidir.'}
+            </p>
+          )}
+          {filter.problems && filter.undecided && shown.length === 0 && (
+            <p className="field-note">
+              Nenhuma linha nesta página tem problemas e duplicidade a decidir
+              ao mesmo tempo.
+            </p>
+          )}
           {/* Outside the scroll region so the label is never clipped. */}
           <p className="import-rows-label" id={ids.rowsCaption}>
             Linhas da prévia ({first}–{last} de {rows.totalCount})
-            {onlyNeedingReview &&
-              `, mostrando ${String(shown.length)} com problemas`}
+            {filtering && filterLabel(filter, shown.length)}
           </p>
           <div
             aria-labelledby={ids.rowsCaption}
@@ -308,6 +436,7 @@ export function BatchPreview({
                   <th scope="col">Valor</th>
                   <th scope="col">Identificador externo</th>
                   <th scope="col">Contraparte</th>
+                  {hasDuplicates && <th scope="col">Duplicidade</th>}
                   <th scope="col">Problemas</th>
                   {reviewable && (
                     <th className="import-row-actions-cell" scope="col">
@@ -348,6 +477,11 @@ export function BatchPreview({
                     <td data-label="Contraparte">
                       {row.counterpartyName ?? '—'}
                     </td>
+                    {hasDuplicates && (
+                      <td data-label="Duplicidade">
+                        <DuplicateCell row={row} />
+                      </td>
+                    )}
                     <td data-label="Problemas">
                       {row.errors.length === 0 ? (
                         'Nenhum'
@@ -367,6 +501,28 @@ export function BatchPreview({
                         data-label="Ações"
                       >
                         <div className="import-row-actions">
+                          {!row.excluded && row.duplicate !== null && (
+                            <button
+                              aria-disabled={reviewBusy}
+                              aria-expanded={decidingRowId === row.id}
+                              aria-label={
+                                row.duplicate.decision === null
+                                  ? `Comparar e decidir a linha ${String(row.rowNumber)}`
+                                  : `Comparar e rever a decisão da linha ${String(row.rowNumber)}`
+                              }
+                              onClick={() => {
+                                if (!reviewBusy) onStartDecide(row.id);
+                              }}
+                              ref={(element) => {
+                                if (element === null)
+                                  decideButtons.current.delete(row.id);
+                                else decideButtons.current.set(row.id, element);
+                              }}
+                              type="button"
+                            >
+                              Comparar
+                            </button>
+                          )}
                           {!row.excluded && (
                             <button
                               aria-disabled={reviewBusy}
@@ -447,8 +603,39 @@ export function BatchPreview({
               scale={batch.currencyMinorUnitScale}
             />
           )}
+          {reviewable && deciding?.duplicate != null && !deciding.excluded && (
+            <DuplicateReview
+              busy={reviewBusy}
+              currencyCode={batch.currencyCode}
+              ids={ids}
+              key={deciding.id}
+              onCancel={() => {
+                returnDecideFocusTo.current = deciding.id;
+                onCancelDecide();
+              }}
+              onSave={(decision, reason) =>
+                onDecide(deciding, decision, reason)
+              }
+              row={deciding}
+              scale={batch.currencyMinorUnitScale}
+            />
+          )}
         </>
       )}
+    </>
+  );
+}
+
+/** The row's suspicion in the table: state, compared record, saved reason. */
+function DuplicateCell({ row }: Readonly<{ row: ImportRow }>): ReactNode {
+  const { duplicate } = row;
+  const state = duplicateStateLabel(row);
+  if (duplicate === null || state === null) return 'Nenhuma';
+  const reason = savedDecisionReason(duplicate);
+  return (
+    <>
+      {state}. Comparada com: {candidateLabel(duplicate.evidence.candidate)}.
+      {duplicate.decision !== null && reason !== null && <> Motivo: {reason}</>}
     </>
   );
 }

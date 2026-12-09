@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MULTIPART_MAX_BYTES } from '../../../lib/forward-multipart-to-api';
 import { POST as confirm } from './[batchId]/confirm/route';
 import { POST as discard } from './[batchId]/discard/route';
+import { POST as decideDuplicate } from './[batchId]/rows/[rowId]/duplicate-decision/route';
 import { POST as excludeRow } from './[batchId]/rows/[rowId]/exclude/route';
 import { POST as includeRow } from './[batchId]/rows/[rowId]/include/route';
 import { PUT as editRow } from './[batchId]/rows/[rowId]/route';
@@ -582,6 +583,7 @@ describe('import review and confirmation proxies (US-074)', () => {
     [422, 'IMPORT_BATCH_NOTHING_TO_CONFIRM'],
     [422, 'IMPORT_ACCOUNT_UNAVAILABLE'],
     [422, 'IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES'],
+    [409, 'IMPORT_BATCH_DUPLICATES_CHANGED'],
   ])(
     'passes the allow-listed confirmation refusal %i %s',
     async (status, code) => {
@@ -618,6 +620,109 @@ describe('import review and confirmation proxies (US-074)', () => {
     const conflict = await confirm(request(), batchParams);
     expect(await conflict.json()).toEqual({ error: 'conflict' });
     const down = await confirm(request(), batchParams);
+    expect(down.status).toBe(503);
+  });
+});
+
+describe('import duplicate decision proxy (US-075)', () => {
+  const rowId = '7d1f8e0a-2c4b-4e6f-9a8b-1c2d3e4f5a6b';
+  const rowParams = { params: Promise.resolve({ batchId, rowId }) };
+  const url = `/api/imports/${batchId}/rows/${rowId}/duplicate-decision`;
+  const decision = {
+    decision: 'keep_both',
+    reason: 'Duas compras',
+    version: 3,
+  };
+
+  function post(body: unknown, withSession = true): Request {
+    return new Request(`http://localhost:3000${url}`, {
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+      headers: withSession ? { cookie: `theme=dark; ${session}` } : {},
+      method: 'POST',
+    });
+  }
+
+  it('forwards the decision with only the session cookie and no caching', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ batch: {}, row: {}, summary: {} }));
+    vi.stubGlobal('fetch', fetch);
+    const response = await decideDuplicate(post(decision), rowParams);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const [target, init] = fetch.mock.calls[0] as [URL, RequestInit];
+    expect(target.pathname).toBe(
+      `/api/v1/imports/${batchId}/rows/${rowId}/duplicate-decision`,
+    );
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({
+      Cookie: session,
+      'Content-Type': 'application/json',
+    });
+    expect(JSON.parse(init.body as string)).toEqual(decision);
+  });
+
+  it('refuses bad ids, a missing session, non-JSON and bodies over 16 KB', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    expect(
+      (
+        await decideDuplicate(post(decision), {
+          params: Promise.resolve({ batchId: 'x', rowId }),
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await decideDuplicate(post(decision), {
+          params: Promise.resolve({ batchId, rowId: '../exclude' }),
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (await decideDuplicate(post(decision, false), rowParams)).status,
+    ).toBe(401);
+    expect(
+      (await decideDuplicate(post('decision=keep_both'), rowParams)).status,
+    ).toBe(400);
+    expect(
+      (
+        await decideDuplicate(
+          post({ ...decision, reason: 'x'.repeat(17_000) }),
+          rowParams,
+        )
+      ).status,
+    ).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [409, 'IMPORT_BATCH_VERSION_CONFLICT', 'conflict'],
+    [422, 'IMPORT_BATCH_NOT_STAGED', 'unprocessable'],
+    [422, 'IMPORT_ROW_NOT_DUPLICATE', 'unprocessable'],
+  ])('passes the allow-listed code %i %s', async (status, code, error) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(upstream(status, code)));
+    const response = await decideDuplicate(post(decision), rowParams);
+    expect(response.status).toBe(status);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(await response.json()).toEqual({ code, error });
+  });
+
+  it('hides other codes, never echoes the upstream message and reports outages', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(upstream(422, 'IMPORT_BATCH_HAS_INVALID_ROWS'))
+        .mockResolvedValueOnce(upstream(404, 'IMPORT_BATCH_NOT_FOUND'))
+        .mockRejectedValueOnce(new Error('down')),
+    );
+    const hidden = await decideDuplicate(post(decision), rowParams);
+    expect(await hidden.json()).toEqual({ error: 'unprocessable' });
+    const missing = await decideDuplicate(post(decision), rowParams);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'not_found' });
+    const down = await decideDuplicate(post(decision), rowParams);
     expect(down.status).toBe(503);
   });
 });

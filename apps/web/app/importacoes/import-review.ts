@@ -1,11 +1,18 @@
 import type {
   ImportBatch,
   ImportBatchDetails,
+  ImportDuplicateCandidate,
+  ImportDuplicateDecision,
+  ImportDuplicateMatchField,
   ImportRow,
   ImportRowEdit,
   ImportSummary,
 } from './import-contract';
-import { formatImportAmount } from './import-presentation';
+import {
+  formatCivilDate,
+  formatImportAmount,
+  kindLabel,
+} from './import-presentation';
 
 /**
  * Pure helpers for reviewing and confirming a staged batch (US-074).
@@ -185,26 +192,44 @@ export function needsReview(row: ImportRow): boolean {
   return !row.excluded && row.errors.length > 0;
 }
 
-export type ReviewAction = 'edit' | 'exclude' | 'include' | 'confirm';
+/** Included rows with a duplicate suspicion still waiting for a decision. */
+export function needsDecision(row: ImportRow): boolean {
+  return (
+    !row.excluded && row.duplicate !== null && row.duplicate.decision === null
+  );
+}
+
+/** Entries a confirmation records: valid rows minus those kept as existing. */
+export function rowsToRecord(summary: ImportSummary): number {
+  return Math.max(0, summary.valid - summary.duplicates.keptExisting);
+}
+
+export type ReviewAction =
+  'edit' | 'exclude' | 'include' | 'decide' | 'confirm';
 
 const reviewCodeMessages: Readonly<Record<string, string>> = {
   IMPORT_ACCOUNT_UNAVAILABLE:
     'A conta de destino não está mais ativa nesta moeda. Nada foi lançado.',
   IMPORT_BATCH_HAS_INVALID_ROWS:
     'Ainda há linhas com problemas incluídas. Corrija ou exclua essas linhas antes de confirmar.',
+  IMPORT_BATCH_DUPLICATES_CHANGED:
+    'Um lançamento comparado mudou depois da sua revisão. Revise as duplicidades marcadas de novo.',
   IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES:
     'Há possíveis lançamentos duplicados sem decisão. Decida cada um antes de confirmar.',
   IMPORT_BATCH_NOTHING_TO_CONFIRM:
-    'Não há linhas incluídas para confirmar. Inclua ao menos uma linha válida.',
+    'Não há lançamentos a registrar: todas as linhas incluídas foram excluídas ou mantidas como existentes. Inclua ao menos uma linha válida ou mude uma decisão.',
   IMPORT_BATCH_NOT_STAGED:
     'Esta importação não está mais em prévia. A tela foi atualizada.',
   IMPORT_BATCH_VERSION_CONFLICT:
     'A prévia foi alterada em outra aba ou sessão. Ela foi recarregada: revise e tente de novo.',
+  IMPORT_ROW_NOT_DUPLICATE:
+    'Esta linha não tem mais uma possível duplicidade. A prévia foi recarregada.',
 };
 
 const reviewFallbacks: Readonly<Record<ReviewAction, string>> = {
   confirm:
     'Não foi possível confirmar a importação. Tente novamente; a mesma confirmação não será duplicada.',
+  decide: 'Não foi possível salvar a decisão. Tente novamente.',
   edit: 'Não foi possível salvar a linha. Tente novamente.',
   exclude: 'Não foi possível excluir a linha. Tente novamente.',
   include: 'Não foi possível incluir a linha. Tente novamente.',
@@ -227,7 +252,9 @@ export function reviewErrorMessage(
   if (status === 400)
     return action === 'edit'
       ? 'Os dados da linha são inválidos. Confira os campos.'
-      : 'O pedido é inválido. Recarregue a página e tente de novo.';
+      : action === 'decide'
+        ? 'A decisão é inválida. Confira a opção e o motivo.'
+        : 'O pedido é inválido. Recarregue a página e tente de novo.';
   if (status === 422)
     return 'Esta ação não é possível no estado atual da importação.';
   if (status === 429)
@@ -252,8 +279,15 @@ export function confirmBlocker(
     return summary.invalid === 1
       ? 'Há 1 linha com problemas incluída. Corrija ou exclua essa linha para confirmar.'
       : `Há ${String(summary.invalid)} linhas com problemas incluídas. Corrija ou exclua essas linhas para confirmar.`;
+  const { undecided } = summary.duplicates;
+  if (undecided > 0)
+    return undecided === 1
+      ? 'Há 1 possível duplicidade sem decisão. Decida essa linha para confirmar.'
+      : `Há ${String(undecided)} possíveis duplicidades sem decisão. Decida essas linhas para confirmar.`;
   if (summary.valid === 0)
     return 'Não há linhas incluídas para confirmar. Inclua ao menos uma linha válida.';
+  if (rowsToRecord(summary) === 0)
+    return 'Todas as linhas válidas foram mantidas como existentes: não há lançamentos a registrar. Mude uma decisão para confirmar.';
   return null;
 }
 
@@ -282,6 +316,25 @@ export function importedMessage(count: number): string {
   return count === 1
     ? '1 lançamento importado.'
     : `${String(count)} lançamentos importados.`;
+}
+
+/** "1 linha mantida como existente não foi importada." */
+export function skippedMessage(count: number, done: boolean): string {
+  if (count === 1)
+    return done
+      ? '1 linha mantida como existente não foi importada.'
+      : '1 linha mantida como existente não será importada.';
+  return done
+    ? `${String(count)} linhas mantidas como existentes não foram importadas.`
+    : `${String(count)} linhas mantidas como existentes não serão importadas.`;
+}
+
+/** Batch-wide count of duplicate suspicions still waiting for a decision. */
+export function undecidedMessage(undecided: number): string {
+  if (undecided === 0) return 'Nenhuma possível duplicidade a decidir.';
+  return undecided === 1
+    ? '1 possível duplicidade a decidir em toda a importação.'
+    : `${String(undecided)} possíveis duplicidades a decidir em toda a importação.`;
 }
 
 export function remainingMessage(invalid: number): string {
@@ -314,21 +367,35 @@ export function confirmKeyFor(
     : { batchId, key: newKey(), version };
 }
 
+/** Page-local filters of the preview rows; both on means both apply. */
+export type RowFilter = Readonly<{
+  /** Only included rows with problems. */
+  problems: boolean;
+  /** Only included rows with an undecided duplicate suspicion. */
+  undecided: boolean;
+}>;
+
+export function matchesFilter(row: ImportRow, filter: RowFilter): boolean {
+  return (
+    (!filter.problems || needsReview(row)) &&
+    (!filter.undecided || needsDecision(row))
+  );
+}
+
 /**
- * Whether a row leaves the list once reviewed: with "only rows to fix" on,
- * a row that no longer needs review disappears, so focus must move to the
- * message that announces the change instead of falling to the page.
+ * Whether a row leaves the list once reviewed: with a filter on, a row that
+ * no longer matches it disappears, so focus must move to the message that
+ * announces the change instead of falling to the page.
  */
-export function leavesFilteredView(
-  row: ImportRow,
-  onlyNeedingReview: boolean,
-): boolean {
-  return onlyNeedingReview && !needsReview(row);
+export function leavesFilteredView(row: ImportRow, filter: RowFilter): boolean {
+  return !matchesFilter(row, filter);
 }
 
 export type ConfirmedImport = Readonly<{
   accountId: string;
   count: number;
+  /** Rows kept as the existing entry, not recorded. */
+  skipped: number;
 }>;
 
 /**
@@ -339,11 +406,24 @@ export function confirmedImport(
   details: ImportBatchDetails,
 ): ConfirmedImport | null {
   if (details.batch.status !== 'confirmed') return null;
-  return { accountId: details.batch.accountId, count: details.summary.valid };
+  return {
+    accountId: details.batch.accountId,
+    count: rowsToRecord(details.summary),
+    skipped: details.summary.duplicates.keptExisting,
+  };
 }
 
 export type ReviewControlIds = Readonly<{
   filter: string;
+  duplicateFilter: string;
+  undecided: string;
+  decideHeading: string;
+  decideCaption: string;
+  decideOption: (decision: ImportDuplicateDecision) => string;
+  decideReason: string;
+  decideReasonHint: string;
+  decideReasonError: string;
+  decideStatus: string;
   summaryHeading: string;
   effectsCaption: string;
   confirmEffectsCaption: string;
@@ -363,6 +443,16 @@ export type ReviewControlIds = Readonly<{
 export function reviewControlIds(base: string): ReviewControlIds {
   return {
     confirmBlocker: `${base}-confirm-blocker`,
+    decideCaption: `${base}-decide-caption`,
+    decideHeading: `${base}-decide-heading`,
+    decideOption: (decision: ImportDuplicateDecision) =>
+      `${base}-decide-${decision}`,
+    decideReason: `${base}-decide-reason`,
+    decideReasonError: `${base}-decide-reason-error`,
+    decideReasonHint: `${base}-decide-reason-hint`,
+    decideStatus: `${base}-decide-status`,
+    duplicateFilter: `${base}-duplicate-filter`,
+    undecided: `${base}-undecided`,
     confirmStepBlocker: `${base}-confirm-step-blocker`,
     confirmError: `${base}-confirm-error`,
     confirmHeading: `${base}-confirm-heading`,
@@ -377,4 +467,165 @@ export function reviewControlIds(base: string): ReviewControlIds {
     rowsCaption: `${base}-rows-caption`,
     summaryHeading: `${base}-summary-heading`,
   };
+}
+
+/* Duplicate review (US-075). */
+
+export const DUPLICATE_REASON_MAX_LENGTH = 200;
+
+export const duplicateDecisions: readonly ImportDuplicateDecision[] = [
+  'keep_existing',
+  'import_new',
+  'keep_both',
+];
+
+export const decisionLabels: Readonly<Record<ImportDuplicateDecision, string>> =
+  {
+    import_new: 'Importar a nova',
+    keep_both: 'Manter ambas',
+    keep_existing: 'Manter a existente',
+  };
+
+export const decisionHints: Readonly<Record<ImportDuplicateDecision, string>> =
+  {
+    import_new:
+      'A linha do arquivo é registrada. O lançamento comparado não é alterado.',
+    keep_both:
+      'As duas ficam: a linha do arquivo é registrada e o lançamento comparado continua como está.',
+    keep_existing:
+      'A linha do arquivo não é registrada. O lançamento comparado continua como está.',
+  };
+
+/** Short state of a row's suspicion, for the table and the comparison. */
+export function duplicateStateLabel(row: ImportRow): string | null {
+  const { duplicate } = row;
+  if (duplicate === null) return null;
+  const kind =
+    duplicate.status === 'exact'
+      ? 'Duplicidade (mesmo identificador externo)'
+      : 'Possível duplicidade';
+  return duplicate.decision === null
+    ? `${kind}: a decidir`
+    : `${kind}: ${decisionLabels[duplicate.decision]}`;
+}
+
+/** Who the row is compared with: an entry of the account or a file row. */
+export function candidateLabel(candidate: ImportDuplicateCandidate): string {
+  return candidate.kind === 'staged_row' && candidate.rowNumber !== null
+    ? `Linha ${String(candidate.rowNumber)} deste arquivo`
+    : candidate.kind === 'staged_row'
+      ? 'Outra linha deste arquivo'
+      : 'Lançamento já registrado na conta';
+}
+
+export type ComparisonField = Exclude<ImportDuplicateMatchField, 'currency'>;
+
+export type ComparisonLine = Readonly<{
+  field: ComparisonField;
+  label: string;
+  incoming: string;
+  existing: string;
+  /** The rule matched on this field: written as text, never color only. */
+  matched: boolean;
+}>;
+
+const comparisonLabels: Readonly<Record<ComparisonField, string>> = {
+  amount: 'Valor',
+  counterpartyName: 'Contraparte',
+  description: 'Descrição',
+  externalId: 'Identificador externo',
+  kind: 'Tipo',
+  occurredOn: 'Data',
+};
+
+/**
+ * Side by side values of a suspicious row and its candidate. The candidate
+ * has no external id in the evidence: when the rule matched on it, it is the
+ * same as the row's.
+ */
+export function comparisonLines(
+  row: ImportRow,
+  currencyCode: string,
+  scale: number,
+): readonly ComparisonLine[] {
+  const { duplicate } = row;
+  if (duplicate === null) return [];
+  const { candidate, matchedFields } = duplicate.evidence;
+  const matched = new Set<ImportDuplicateMatchField>(matchedFields);
+  const text = (value: string | null): string =>
+    value === null || value.trim().length === 0 ? '—' : value;
+  const lines: ComparisonLine[] = [
+    {
+      existing: formatCivilDate(candidate.occurredOn),
+      field: 'occurredOn',
+      incoming: formatCivilDate(row.occurredOn),
+      label: comparisonLabels.occurredOn,
+      matched: matched.has('occurredOn'),
+    },
+    {
+      existing: kindLabel(candidate.entryKind),
+      field: 'kind',
+      incoming: kindLabel(row.kind),
+      label: comparisonLabels.kind,
+      matched: matched.has('kind'),
+    },
+    {
+      existing: formatImportAmount(
+        candidate.amount,
+        candidate.currencyCode,
+        // Candidates are entries of the same account: same currency scale.
+        scale,
+      ),
+      field: 'amount',
+      incoming: formatImportAmount(row.amount, currencyCode, scale),
+      label: comparisonLabels.amount,
+      matched: matched.has('amount') && matched.has('currency'),
+    },
+    {
+      existing: text(candidate.description),
+      field: 'description',
+      incoming: text(row.description),
+      label: comparisonLabels.description,
+      matched: matched.has('description'),
+    },
+    {
+      existing: text(candidate.counterpartyName),
+      field: 'counterpartyName',
+      incoming: text(row.counterpartyName),
+      label: comparisonLabels.counterpartyName,
+      matched: matched.has('counterpartyName'),
+    },
+  ];
+  if (row.externalId !== null || matched.has('externalId'))
+    lines.unshift({
+      existing: matched.has('externalId') ? text(row.externalId) : '—',
+      field: 'externalId',
+      incoming: text(row.externalId),
+      label: comparisonLabels.externalId,
+      matched: matched.has('externalId'),
+    });
+  return lines;
+}
+
+export type DecisionCheck =
+  | Readonly<{ ok: true; reason: string | null }>
+  | Readonly<{ ok: false; message: string }>;
+
+/** The optional reason: trimmed, null when blank, at most 200 characters. */
+export function checkDecisionReason(text: string): DecisionCheck {
+  const reason = text.trim();
+  if (Array.from(reason).length > DUPLICATE_REASON_MAX_LENGTH)
+    return {
+      message: `Use no máximo ${String(DUPLICATE_REASON_MAX_LENGTH)} caracteres.`,
+      ok: false,
+    };
+  return { ok: true, reason: reason.length === 0 ? null : reason };
+}
+
+/** "Linha 4: Manter ambas. Nada foi lançado ainda." */
+export function decisionSavedMessage(
+  rowNumber: number,
+  decision: ImportDuplicateDecision,
+): string {
+  return `Linha ${String(rowNumber)}: decisão “${decisionLabels[decision]}” salva. Nada foi lançado ainda.`;
 }
