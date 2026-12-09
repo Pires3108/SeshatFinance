@@ -1,10 +1,15 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import {
+  appliedColumns,
   applyTemplateMapping,
   columnLetter,
   columnOptionLabel,
   draftFromMapping,
+  mappingControlIds,
   validateDraft,
   type MappingDraft,
 } from './import-mapping';
@@ -259,5 +264,91 @@ describe('column labels', () => {
   it('adds the header text when there is one', () => {
     expect(columnOptionLabel(2, ' Quanto ')).toBe('Coluna C – Quanto');
     expect(columnOptionLabel(0, '')).toBe('Coluna A');
+  });
+});
+
+describe('applied mapping summary', () => {
+  it('lists mapped columns in field order with header names when known', () => {
+    expect(
+      appliedColumns(
+        {
+          columns: { counterparty: 3, date: 0, description: 1, amount: 2 },
+          dateFormat: 'auto',
+          decimalConvention: 'pt-BR',
+          headerRow: 1,
+          version: 1,
+        },
+        ['Data', 'Histórico', ''],
+      ),
+    ).toEqual([
+      { columnLabel: 'Coluna A – Data', field: 'date', fieldLabel: 'Data' },
+      {
+        columnLabel: 'Coluna B – Histórico',
+        field: 'description',
+        fieldLabel: 'Descrição',
+      },
+      { columnLabel: 'Coluna C', field: 'amount', fieldLabel: 'Valor' },
+      {
+        columnLabel: 'Coluna D',
+        field: 'counterparty',
+        fieldLabel: 'Contraparte',
+      },
+    ]);
+  });
+});
+
+describe('mapping step control ids (GuardianGate B-01)', () => {
+  const allFields = [
+    'date',
+    'description',
+    'amount',
+    'debit',
+    'credit',
+    'kind',
+    'externalId',
+    'counterparty',
+  ] as const;
+
+  it('derives a distinct id for every control, field, error and note', () => {
+    const ids = mappingControlIds(':r1:');
+    const values = [
+      ids.template,
+      ids.templateName,
+      ids.sheet,
+      ids.headerRow,
+      ids.headerRowNote,
+      ids.headerRowError,
+      ids.amountMode,
+      ids.decimalConvention,
+      ids.dateFormat,
+      ids.sample,
+      ...allFields.flatMap((field) => [
+        ids.column(field),
+        ids.columnError(field),
+      ]),
+    ];
+    expect(new Set(values).size).toBe(values.length);
+    expect(ids.column('date')).not.toBe(ids.dateFormat);
+  });
+
+  it('points each label of the step at its own control id', () => {
+    const source = readFileSync(
+      fileURLToPath(new URL('./mapping-step.tsx', import.meta.url)),
+      'utf8',
+    );
+    // Every id, label target and description comes from the helper.
+    expect(source).not.toMatch(/\$\{id\}/u);
+    const ids = [...source.matchAll(/\bid=\{([^}]+)\}/gu)].map(
+      (match) => match[1],
+    );
+    const labels = [...source.matchAll(/htmlFor=\{([^}]+)\}/gu)].map(
+      (match) => match[1],
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels.length).toBeGreaterThanOrEqual(7);
+    for (const label of labels) expect(ids).toContain(label);
+    expect(labels).toContain('ids.column(field)');
+    expect(labels).toContain('ids.dateFormat');
   });
 });

@@ -1031,3 +1031,29 @@ li[tabindex='-1']:focus {
   padding-left: 1.1rem;
   color: #a52d2d;
 }
+/*
+ * Mapping sample (US-073): cells are raw spreadsheet values, so amounts and
+ * dates never break mid-token ("300|0,00") at any width; the table scrolls
+ * inside its focusable .table-scroll region instead (GuardianGate B-02,
+ * same defect class as US-063 B-01).
+ */
+.forecast-page .import-sample th,
+.forecast-page .import-sample td {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.import-mapping-summary {
+  margin: 1.25rem 0;
+}
+.import-mapping-summary h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+}
+.import-mapping-summary ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+}
+.import-mapping-summary li {
+  overflow-wrap: anywhere;
+}

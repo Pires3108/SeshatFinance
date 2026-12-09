@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 
 import type { ImportBatchDetails } from './import-contract';
 import {
@@ -8,6 +8,11 @@ import {
   rowErrorMessage,
   statusLabel,
 } from './import-messages';
+import {
+  appliedColumns,
+  dateFormatLabels,
+  decimalConventionLabels,
+} from './import-mapping';
 import {
   formatCivilDate,
   formatImportAmount,
@@ -21,7 +26,19 @@ type Props = Readonly<{
   offset: number;
   loadingRows: boolean;
   onPage: (offset: number) => void;
+  /** Header names of the mapped sheet, from the inspection (row 1). */
+  columnNames: readonly string[];
+  /** Name of the saved template the batch was staged with, when known. */
+  templateName: string | null;
 }>;
+
+function templateLabel(
+  templateId: string | null,
+  templateName: string | null,
+): string {
+  if (templateId === null) return 'Nenhum (mapeamento manual)';
+  return templateName ?? 'Modelo salvo';
+}
 
 /**
  * Step 3 (US-073): the staged rows, read-only. Imported text is rendered as
@@ -32,8 +49,12 @@ export function BatchPreview({
   offset,
   loadingRows,
   onPage,
+  columnNames,
+  templateName,
 }: Props): ReactNode {
+  const summaryId = useId();
   const { batch, rows } = details;
+  const { mapping } = batch;
   const first = rows.totalCount === 0 ? 0 : offset + 1;
   const last = Math.min(offset + rows.items.length, rows.totalCount);
   return (
@@ -67,6 +88,42 @@ export function BatchPreview({
           <dd>{batch.totals.invalid}</dd>
         </div>
       </dl>
+      {mapping !== null && (
+        <section aria-labelledby={summaryId} className="import-mapping-summary">
+          <h3 id={summaryId}>Mapeamento aplicado</h3>
+          <dl className="import-summary">
+            {batch.format === 'xlsx' && (
+              <div>
+                <dt>Planilha</dt>
+                <dd>{mapping.sheet ?? 'Primeira planilha'}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Linha do cabeçalho</dt>
+              <dd>{mapping.headerRow}</dd>
+            </div>
+            <div>
+              <dt>Separador decimal</dt>
+              <dd>{decimalConventionLabels[mapping.decimalConvention]}</dd>
+            </div>
+            <div>
+              <dt>Formato da data</dt>
+              <dd>{dateFormatLabels[mapping.dateFormat]}</dd>
+            </div>
+            <div>
+              <dt>Modelo</dt>
+              <dd>{templateLabel(batch.mappingTemplateId, templateName)}</dd>
+            </div>
+          </dl>
+          <ul aria-label="Colunas mapeadas">
+            {appliedColumns(mapping, columnNames).map((pair) => (
+              <li key={pair.field}>
+                {pair.fieldLabel}: {pair.columnLabel}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {batch.status === 'failed' && (
         <p className="form-message error" role="alert">
           {failureMessage(batch.failureCode)}
@@ -95,6 +152,7 @@ export function BatchPreview({
                   <th scope="col">Tipo</th>
                   <th scope="col">Valor</th>
                   <th scope="col">Identificador externo</th>
+                  <th scope="col">Contraparte</th>
                   <th scope="col">Problemas</th>
                 </tr>
               </thead>
@@ -116,6 +174,9 @@ export function BatchPreview({
                     </td>
                     <td data-label="Identificador externo">
                       {row.externalId ?? '—'}
+                    </td>
+                    <td data-label="Contraparte">
+                      {row.counterpartyName ?? '—'}
                     </td>
                     <td data-label="Problemas">
                       {row.errors.length === 0 ? (

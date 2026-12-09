@@ -54,6 +54,20 @@ async function errorCode(response: Response): Promise<string | undefined> {
   }
 }
 
+/** Header names (row 1) of the sheet the batch was mapped from, if known. */
+function previewColumnNames(
+  inspection: ImportInspection | null,
+  details: ImportBatchDetails,
+): readonly string[] {
+  if (inspection === null) return [];
+  const sheetName = details.batch.mapping?.sheet;
+  const sheet =
+    sheetName === undefined
+      ? inspection.sheets[0]
+      : inspection.sheets.find((item) => item.name === sheetName);
+  return sheet?.columns ?? [];
+}
+
 /**
  * Import of a statement file (US-073). The browser keeps the File and sends
  * it twice: once to inspect it, once with the mapping to stage a preview.
@@ -713,10 +727,16 @@ export function ImportWizard(): ReactNode {
               </p>
             )}
             <BatchPreview
+              columnNames={previewColumnNames(inspection, details)}
               details={details}
               loadingRows={rowsState === 'loading'}
               offset={offset}
               onPage={(next) => void loadRows(details.batch.id, next)}
+              templateName={
+                templates.find(
+                  (template) => template.id === details.batch.mappingTemplateId,
+                )?.name ?? null
+              }
             />
             {previewError !== null && (
               <p className="form-message error" role="alert">

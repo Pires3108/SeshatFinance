@@ -231,3 +231,69 @@ export function columnOptionLabel(index: number, header: string): string {
   const label = header.trim();
   return `Coluna ${columnLetter(index)}${label === '' ? '' : ` – ${label}`}`;
 }
+
+export type AppliedColumn = Readonly<{
+  field: MappingField;
+  fieldLabel: string;
+  columnLabel: string;
+}>;
+
+/**
+ * The column → field pairs of a staged mapping, in display order, for the
+ * read-only summary on the preview (CA-015). Header names come from the
+ * inspected sheet when known; otherwise only the column letter is shown.
+ */
+export function appliedColumns(
+  mapping: ImportMapping,
+  columnNames: readonly string[],
+): readonly AppliedColumn[] {
+  const pairs: AppliedColumn[] = [];
+  for (const field of allFields) {
+    const index = mapping.columns[field];
+    if (index === undefined) continue;
+    pairs.push({
+      columnLabel: columnOptionLabel(index, columnNames[index] ?? ''),
+      field,
+      fieldLabel: fieldLabels[field],
+    });
+  }
+  return pairs;
+}
+
+/**
+ * The DOM ids of every control, label target and note on the mapping step,
+ * derived from one `useId` base. Each id has its own suffix family so a
+ * canonical field such as `date` can never share an id with another control
+ * such as the date format (GuardianGate B-01).
+ */
+export type MappingControlIds = Readonly<{
+  template: string;
+  templateName: string;
+  sheet: string;
+  headerRow: string;
+  headerRowNote: string;
+  headerRowError: string;
+  amountMode: string;
+  column: (field: MappingField) => string;
+  columnError: (field: MappingField) => string;
+  decimalConvention: string;
+  dateFormat: string;
+  sample: string;
+}>;
+
+export function mappingControlIds(base: string): MappingControlIds {
+  return {
+    template: `${base}-template`,
+    templateName: `${base}-template-name`,
+    sheet: `${base}-sheet`,
+    headerRow: `${base}-header-row`,
+    headerRowNote: `${base}-header-row-note`,
+    headerRowError: `${base}-header-row-error`,
+    amountMode: `${base}-amount-mode`,
+    column: (field: MappingField) => `${base}-column-${field}`,
+    columnError: (field: MappingField) => `${base}-column-${field}-error`,
+    decimalConvention: `${base}-decimal-convention`,
+    dateFormat: `${base}-date-format`,
+    sample: `${base}-sample-caption`,
+  };
+}

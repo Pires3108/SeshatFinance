@@ -98,6 +98,8 @@ function isRow(value: unknown): value is ImportRow {
       value.kind === 'expense') &&
     (value.description === null || typeof value.description === 'string') &&
     (value.externalId === null || typeof value.externalId === 'string') &&
+    (value.counterpartyName === null ||
+      typeof value.counterpartyName === 'string') &&
     Array.isArray(value.errors) &&
     value.errors.every(
       (error) =>

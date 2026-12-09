@@ -13,6 +13,7 @@ import {
   decimalConventionLabels,
   fieldLabels,
   fieldsFor,
+  mappingControlIds,
   MAX_COLUMNS,
   requiredFieldsFor,
   type AmountMode,
@@ -86,7 +87,7 @@ export function MappingStep({
   onSaveTemplate,
   onRetryTemplates,
 }: Props): ReactNode {
-  const id = useId();
+  const ids = mappingControlIds(useId());
   const [chosenTemplate, setChosenTemplate] = useState('');
   const [saving, setSaving] = useState(false);
   const [templateName, setTemplateName] = useState('');
@@ -130,9 +131,9 @@ export function MappingStep({
         )}
         {templatesState === 'ready' && matching.length > 0 && (
           <div className="import-inline">
-            <label htmlFor={`${id}-template`}>Modelo salvo</label>
+            <label htmlFor={ids.template}>Modelo salvo</label>
             <select
-              id={`${id}-template`}
+              id={ids.template}
               onChange={(event) => {
                 setChosenTemplate(event.target.value);
               }}
@@ -174,10 +175,10 @@ export function MappingStep({
           </button>
         ) : (
           <div className="import-inline">
-            <label htmlFor={`${id}-template-name`}>Nome do modelo</label>
+            <label htmlFor={ids.templateName}>Nome do modelo</label>
             <input
               autoComplete="off"
-              id={`${id}-template-name`}
+              id={ids.templateName}
               maxLength={80}
               onChange={(event) => {
                 setTemplateName(event.target.value);
@@ -227,9 +228,9 @@ export function MappingStep({
         <legend>Colunas do arquivo</legend>
         {isXlsx && inspection.sheets.length > 0 && (
           <>
-            <label htmlFor={`${id}-sheet`}>Planilha</label>
+            <label htmlFor={ids.sheet}>Planilha</label>
             <select
-              id={`${id}-sheet`}
+              id={ids.sheet}
               onChange={(event) => {
                 onChange({ ...draft, sheet: event.target.value });
               }}
@@ -243,15 +244,15 @@ export function MappingStep({
             </select>
           </>
         )}
-        <label htmlFor={`${id}-header`}>Linha do cabeçalho</label>
+        <label htmlFor={ids.headerRow}>Linha do cabeçalho</label>
         <input
           aria-describedby={
             headerIssue === undefined
-              ? `${id}-header-note`
-              : `${id}-header-note ${id}-header-error`
+              ? ids.headerRowNote
+              : `${ids.headerRowNote} ${ids.headerRowError}`
           }
           aria-invalid={headerIssue !== undefined}
-          id={`${id}-header`}
+          id={ids.headerRow}
           inputMode="numeric"
           max={100}
           min={1}
@@ -261,12 +262,12 @@ export function MappingStep({
           type="number"
           value={draft.headerRow}
         />
-        <p className="field-note" id={`${id}-header-note`}>
+        <p className="field-note" id={ids.headerRowNote}>
           As linhas abaixo dela são lidas como lançamentos. Os nomes das colunas
           na lista vêm da linha 1.
         </p>
         {headerIssue !== undefined && (
-          <p className="form-message error" id={`${id}-header-error`}>
+          <p className="form-message error" id={ids.headerRowError}>
             {headerIssue}
           </p>
         )}
@@ -282,7 +283,7 @@ export function MappingStep({
             <label key={mode}>
               <input
                 checked={draft.amountMode === mode}
-                name={`${id}-amount-mode`}
+                name={ids.amountMode}
                 onChange={() => {
                   onChange({ ...draft, amountMode: mode });
                 }}
@@ -299,17 +300,17 @@ export function MappingStep({
           const isRequired = required.includes(field);
           return (
             <div className="import-field" key={field}>
-              <label htmlFor={`${id}-${field}`}>
+              <label htmlFor={ids.column(field)}>
                 {fieldLabels[field]}
                 {isRequired ? ' (obrigatório)' : ' (opcional)'}
               </label>
               <select
                 aria-describedby={
-                  issue === undefined ? undefined : `${id}-${field}-error`
+                  issue === undefined ? undefined : ids.columnError(field)
                 }
                 aria-invalid={issue !== undefined}
                 aria-required={isRequired}
-                id={`${id}-${field}`}
+                id={ids.column(field)}
                 onChange={(event) => {
                   setColumn(field, event.target.value);
                 }}
@@ -325,7 +326,7 @@ export function MappingStep({
                 ))}
               </select>
               {issue !== undefined && (
-                <p className="form-message error" id={`${id}-${field}-error`}>
+                <p className="form-message error" id={ids.columnError(field)}>
                   {issue}
                 </p>
               )}
@@ -333,9 +334,9 @@ export function MappingStep({
           );
         })}
 
-        <label htmlFor={`${id}-decimal`}>Separador decimal</label>
+        <label htmlFor={ids.decimalConvention}>Separador decimal</label>
         <select
-          id={`${id}-decimal`}
+          id={ids.decimalConvention}
           onChange={(event) => {
             onChange({
               ...draft,
@@ -350,9 +351,9 @@ export function MappingStep({
             </option>
           ))}
         </select>
-        <label htmlFor={`${id}-date`}>Formato da data</label>
+        <label htmlFor={ids.dateFormat}>Formato da data</label>
         <select
-          id={`${id}-date`}
+          id={ids.dateFormat}
           onChange={(event) => {
             onChange({
               ...draft,
@@ -371,13 +372,13 @@ export function MappingStep({
 
       {sheet !== undefined && count > 0 && (
         <div
-          aria-labelledby={`${id}-sample`}
+          aria-labelledby={ids.sample}
           className="table-scroll"
           role="region"
           tabIndex={0}
         >
-          <table>
-            <caption id={`${id}-sample`}>
+          <table className="import-sample">
+            <caption id={ids.sample}>
               Amostra do arquivo: linha 1 e as primeiras linhas seguintes
             </caption>
             <thead>
