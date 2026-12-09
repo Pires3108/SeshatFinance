@@ -253,7 +253,7 @@ export class ConfirmImportBatchUseCase {
       | 'findIdempotentResponse'
       | 'findByIdForOwner'
       | 'listAllRowsForOwner'
-      | 'confirmAtomically'
+      | 'confirmImportAtomically'
     >,
     private readonly accounts: ImportAccountDirectory,
     private readonly calendar: ImportOwnerCalendar,
@@ -342,7 +342,7 @@ export class ConfirmImportBatchUseCase {
         resourceType: 'import-batch',
       }),
     );
-    const stored = await this.batches.confirmAtomically(
+    const stored = await this.batches.confirmImportAtomically(
       request,
       { auditEvents, batch, expectedVersion, transactions },
       () =>

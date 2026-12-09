@@ -93,7 +93,7 @@ export abstract class InMemoryImportReview {
     });
   }
 
-  public confirmAtomically(
+  public confirmImportAtomically(
     request: IdempotencyRequest,
     write: ImportConfirmationWrite,
     serialize: () => string,

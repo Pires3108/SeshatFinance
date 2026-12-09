@@ -356,10 +356,10 @@ describe('import preview and confirmation in PostgreSQL (US-074, INV-030, INV-03
     const failing: ImportBatchRepository = Object.assign(
       Object.create(real) as PrismaImportBatchRepository,
       {
-        confirmAtomically: (
-          ...args: Parameters<ImportBatchRepository['confirmAtomically']>
+        confirmImportAtomically: (
+          ...args: Parameters<ImportBatchRepository['confirmImportAtomically']>
         ): Promise<string> =>
-          real.confirmAtomically(args[0], args[1], () => {
+          real.confirmImportAtomically(args[0], args[1], () => {
             throw new Error('Synthetic failure after the inserts.');
           }),
       },

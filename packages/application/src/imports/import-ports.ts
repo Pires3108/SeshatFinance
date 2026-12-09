@@ -206,7 +206,7 @@ export interface ImportBatchRepository {
    * the stored response on a replay; throws ImportBatchConflictError when
    * the batch changed, so nothing is written.
    */
-  confirmAtomically(
+  confirmImportAtomically(
     request: IdempotencyRequest,
     write: ImportConfirmationWrite,
     serialize: () => string,

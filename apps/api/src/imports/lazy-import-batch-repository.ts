@@ -106,12 +106,16 @@ export class LazyImportBatchRepository implements ImportBatchRepository {
     return this.getRepository().summarizeRowsForOwner(batchId, ownerId);
   }
 
-  public confirmAtomically(
+  public confirmImportAtomically(
     request: IdempotencyRequest,
     write: ImportConfirmationWrite,
     serialize: () => string,
   ): Promise<string> {
-    return this.getRepository().confirmAtomically(request, write, serialize);
+    return this.getRepository().confirmImportAtomically(
+      request,
+      write,
+      serialize,
+    );
   }
 
   private getRepository(): PrismaImportBatchRepository {

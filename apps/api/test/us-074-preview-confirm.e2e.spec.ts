@@ -72,11 +72,11 @@ class InMemoryImportBatches
     return Promise.resolve(this.confirmResponses.get(key) ?? null);
   }
 
-  public override confirmAtomically(
-    ...args: Parameters<InMemoryImportReview['confirmAtomically']>
+  public override confirmImportAtomically(
+    ...args: Parameters<InMemoryImportReview['confirmImportAtomically']>
   ): Promise<string> {
     const [request] = args;
-    return super.confirmAtomically(...args).then((response) => {
+    return super.confirmImportAtomically(...args).then((response) => {
       this.responses.set(
         `${request.ownerId}:${request.operation}:${request.key}`,
         { payload: JSON.stringify(request.payload), response },

@@ -269,7 +269,7 @@ export class PrismaImportBatchRepository implements ImportBatchRepository {
     };
   }
 
-  public confirmAtomically(
+  public confirmImportAtomically(
     request: IdempotencyRequest,
     write: ImportConfirmationWrite,
     serialize: () => string,

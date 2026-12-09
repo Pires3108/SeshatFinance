@@ -200,7 +200,7 @@ export class InMemoryImportBatches implements ImportBatchRepository {
     });
   }
 
-  public confirmAtomically(
+  public confirmImportAtomically(
     request: IdempotencyRequest,
     write: ImportConfirmationWrite,
     serialize: () => string,
