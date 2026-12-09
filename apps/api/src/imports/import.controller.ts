@@ -9,6 +9,7 @@ import {
   ImportFileRejectedError,
   ImportFileTooLargeError,
   ImportFormatUnavailableError,
+  ImportMappingNotApplicableError,
   ImportMappingTemplateFormatMismatchError,
   ImportMappingTemplateNotFoundError,
   ImportRowLimitExceededError,
@@ -656,6 +657,9 @@ function mapError(error: unknown): Error {
   }
   if (error instanceof ImportAccountUnavailableError) {
     return new NotFoundException('Account not found.');
+  }
+  if (error instanceof ImportMappingNotApplicableError) {
+    return new BadRequestException('Invalid import request.');
   }
   if (error instanceof ImportMappingTemplateNotFoundError) {
     return new NotFoundException('Import mapping template not found.');

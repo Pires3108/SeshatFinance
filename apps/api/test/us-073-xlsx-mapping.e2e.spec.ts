@@ -1,4 +1,4 @@
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 
 import {
   GetOwnedAccountUseCase,
@@ -30,7 +30,7 @@ const accountA = '7c2c7a54-73fe-49a3-b0ea-19034bf22baf';
 const keyOne = '0f1d8b5e-8a3c-4d1e-9c4b-2b0b6b3f9a10';
 const keyTwo = '5a7c1e2d-3b4f-4a6e-8d9c-0e1f2a3b4c5d';
 
-/** A plain synthetic ZIP (CRC left at 0: the reader does not check it). */
+/** A plain synthetic ZIP with real CRC-32 values. */
 function zip(
   entries: readonly Readonly<{ name: string; data: string | Buffer }>[],
 ): Buffer {
@@ -46,6 +46,7 @@ function zip(
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
     local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc32(raw), 14);
     local.writeUInt32LE(body.byteLength, 18);
     local.writeUInt32LE(raw.byteLength, 22);
     local.writeUInt16LE(name.byteLength, 26);
@@ -54,6 +55,7 @@ function zip(
     central.writeUInt16LE(20, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(crc32(raw), 16);
     central.writeUInt32LE(body.byteLength, 20);
     central.writeUInt32LE(raw.byteLength, 24);
     central.writeUInt16LE(name.byteLength, 28);
@@ -504,6 +506,58 @@ describe('US-073 XLSX and column mapping (HTTP)', () => {
     });
     expect(update.statusCode).toBe(404);
     expect(batches.stageCalls).toBe(0);
+  });
+
+  it('answers 404 when another owner deletes a template, and keeps it', async () => {
+    const templateId = await saveTemplate();
+    currentOwner = ownerB;
+    const removed = await app.inject({
+      headers: { authorization: 'Bearer token-b' },
+      method: 'DELETE',
+      url: `/api/v1/import-mapping-templates/${templateId}`,
+    });
+    expect(removed.statusCode).toBe(404);
+    expect(templates.items.has(templateId)).toBe(true);
+    currentOwner = ownerA;
+    const own = await app.inject({
+      headers: { authorization: 'Bearer token-a' },
+      method: 'DELETE',
+      url: `/api/v1/import-mapping-templates/${templateId}`,
+    });
+    expect(own.statusCode).toBe(204);
+    expect(templates.items.size).toBe(0);
+  });
+
+  it('answers 422 for a template of another format', async () => {
+    const templateId = await saveTemplate();
+    const response = await send('/api/v1/imports', [
+      account,
+      { name: 'templateId', value: templateId },
+      file('extrato.csv', 'Quando;O quê;Quanto\n01/11/2026;x;1,00\n'),
+    ]);
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toMatchObject({
+      error: { code: 'IMPORT_TEMPLATE_FORMAT_MISMATCH' },
+    });
+    expect(batches.stageCalls).toBe(0);
+  });
+
+  it('answers 400 for a sheet in a CSV mapping or template', async () => {
+    const upload = await send('/api/v1/imports', [
+      account,
+      { name: 'mapping', value: JSON.stringify(mapping) },
+      file('extrato.csv', 'Quando;O quê;Quanto\n01/11/2026;x;1,00\n'),
+    ]);
+    expect(upload.statusCode).toBe(400);
+    const template = await app.inject({
+      headers: { authorization: 'Bearer token-a' },
+      method: 'POST',
+      payload: { format: 'csv', mapping, name: 'Synthetic CSV' },
+      url: '/api/v1/import-mapping-templates',
+    });
+    expect(template.statusCode).toBe(400);
+    expect(batches.stageCalls).toBe(0);
+    expect(templates.items.size).toBe(0);
   });
 
   it('answers 409 for a stale template version and a reused name', async () => {
