@@ -1,0 +1,21 @@
+{
+  "format": "seshat-import",
+  "version": 1,
+  "currency": "BRL",
+  "transactions": [
+    {
+      "date": "2026-11-05",
+      "description": "Synthetic salary",
+      "amount": "1500.00",
+      "kind": "income",
+      "externalId": "SYN-JSON-1",
+      "counterparty": "Synthetic Employer"
+    },
+    {
+      "date": "2026-11-30",
+      "description": "Synthetic rent",
+      "amount": "1234.56",
+      "kind": "expense"
+    }
+  ]
+}
