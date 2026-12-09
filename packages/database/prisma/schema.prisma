@@ -1224,6 +1224,10 @@ model ImportStagedRow {
   duplicateCandidateTransactionId String?     @map("duplicate_candidate_transaction_id") @db.Uuid
   duplicateEvidence               Json?       @map("duplicate_evidence")
   duplicateDecision               String?     @map("duplicate_decision") @db.VarChar(16)
+  /// US-075: author, instant and optional reason of the duplicate decision.
+  duplicateDecidedBy              String?     @map("duplicate_decided_by") @db.Uuid
+  duplicateDecidedAt              DateTime?   @map("duplicate_decided_at") @db.Timestamptz(6)
+  duplicateDecisionReason         String?     @map("duplicate_decision_reason") @db.VarChar(200)
 
   @@unique([batchId, rowNumber])
   @@map("import_staged_rows")

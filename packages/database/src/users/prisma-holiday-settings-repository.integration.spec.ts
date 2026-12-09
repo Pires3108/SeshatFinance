@@ -43,6 +43,7 @@ describe('PrismaHolidaySettingsRepository', () => {
       '../../prisma/migrations/20261208120000_add_import_batches_and_staging/migration.sql',
       '../../prisma/migrations/20261209120000_add_import_batch_mapping/migration.sql',
       '../../prisma/migrations/20261210090000_import_preview_confirmation/migration.sql',
+      '../../prisma/migrations/20261211090000_import_duplicate_decisions/migration.sql',
       '../../prisma/migrations/20261112130000_trash_elimination/migration.sql',
       '../../prisma/migrations/20261113100000_card_cycle_and_holiday_settings/migration.sql',
     ]) {
