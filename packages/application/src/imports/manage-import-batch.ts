@@ -32,6 +32,10 @@ import type {
   StatementParseFailure,
   StatementSheetPreview,
 } from './import-ports.js';
+import {
+  reviseImportDuplicates,
+  withImportDuplicates,
+} from './import-duplicates.js';
 import { ImportMappingTemplateNotFoundError } from './manage-import-mapping-template.js';
 import {
   summarizeImportBatch,
@@ -263,12 +267,24 @@ export class CreateImportBatchUseCase {
     } else if (parsed.rows.length === 0) {
       batch.fail('no_rows', at);
     } else {
-      rows = parsed.rows.map((raw) => ({
+      const staged: StagedRowRecord[] = parsed.rows.map((raw) => ({
         ...stageImportRow(raw, currency),
+        duplicate: null,
         editedAt: null,
         excluded: false,
         id: this.identifiers.generate(),
       }));
+      // Duplicate suspicions (US-075): owner and account only. The
+      // confirmation checks the candidates again inside its transaction.
+      const candidates = await this.batches.findDuplicateCandidates(
+        command.actorId,
+        batch.toSnapshot().accountId,
+        staged,
+      );
+      rows = withImportDuplicates(
+        staged,
+        reviseImportDuplicates(staged, candidates, currency),
+      );
       const valid = rows.filter(isStagedRowValid).length;
       batch.presentPreview(
         { invalid: rows.length - valid, rows: rows.length, valid },
