@@ -222,6 +222,31 @@ describe('stageImportRow (RF-077, RN-038)', () => {
     ]);
   });
 
+  it('names the mapped field of a formula cell and stages nothing there', () => {
+    const row = stageImportRow(
+      {
+        amount: '999',
+        date: '2026-01-02',
+        description: 'x',
+        issues: [{ code: 'formula_cell', field: 'amount' }],
+        rowNumber: 1,
+      },
+      brl,
+    );
+    expect(row).toMatchObject({
+      amount: null,
+      kind: null,
+      occurredOn: '2026-01-02',
+    });
+    expect(row.errors).toEqual([
+      {
+        action: 'replace_formula_with_value',
+        code: 'formula_cell',
+        field: 'amount',
+      },
+    ]);
+  });
+
   it('stages nothing from a row the parser could not read', () => {
     const row = stageImportRow(
       {

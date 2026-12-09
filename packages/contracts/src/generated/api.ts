@@ -642,6 +642,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/imports/inspect": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Read a statement file in memory and return its sheets, columns and a suggested mapping (nothing is stored) */
+        readonly post: operations["ImportController_inspect"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/imports/{batchId}": {
         readonly parameters: {
             readonly query?: never;
@@ -671,6 +688,42 @@ export type paths = {
         /** Discard an unconfirmed import batch and delete its staged rows */
         readonly post: operations["ImportController_discard"];
         readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/import-mapping-templates": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List the saved column mappings of the holder */
+        readonly get: operations["ImportMappingTemplateController_list"];
+        readonly put?: never;
+        /** Save a column mapping under a name */
+        readonly post: operations["ImportMappingTemplateController_create"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/import-mapping-templates/{id}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        /** Replace a saved column mapping (optimistic version) */
+        readonly put: operations["ImportMappingTemplateController_update"];
+        readonly post?: never;
+        /** Delete a saved column mapping (batches keep their mapping snapshot) */
+        readonly delete: operations["ImportMappingTemplateController_remove"];
         readonly options?: never;
         readonly head?: never;
         readonly patch?: never;
@@ -7021,6 +7074,33 @@ export interface operations {
                             readonly format: "ofx" | "csv" | "json" | "xlsx";
                             /** Format: uuid */
                             readonly id: string;
+                            /** @description Column mapping the rows were staged with (CSV, XLSX). */
+                            readonly mapping: {
+                                readonly columns: {
+                                    readonly date: number;
+                                    readonly description: number;
+                                    readonly amount?: number;
+                                    readonly debit?: number;
+                                    readonly credit?: number;
+                                    readonly kind?: number;
+                                    readonly externalId?: number;
+                                    readonly counterparty?: number;
+                                };
+                                /** @enum {string} */
+                                readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                                /** @enum {string} */
+                                readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                                readonly headerRow: number;
+                                /** @description XLSX sheet name; the first sheet when absent. */
+                                readonly sheet?: string;
+                                /** @enum {integer} */
+                                readonly version: 1;
+                            } | null;
+                            /**
+                             * Format: uuid
+                             * @description Template the mapping came from, kept for traceability.
+                             */
+                            readonly mappingTemplateId: string | null;
                             /** @enum {string} */
                             readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
                             readonly totals: {
@@ -7069,6 +7149,13 @@ export interface operations {
                      * @enum {string}
                      */
                     readonly format?: "ofx" | "csv" | "json" | "xlsx";
+                    /** @description Optional column mapping v1 as a JSON string (CSV, XLSX; ignored for OFX and JSON). See ImportMapping. */
+                    readonly mapping?: string;
+                    /**
+                     * Format: uuid
+                     * @description Optional saved mapping template of the holder; not with mapping.
+                     */
+                    readonly templateId?: string;
                 };
             };
         };
@@ -7098,6 +7185,33 @@ export interface operations {
                         readonly format: "ofx" | "csv" | "json" | "xlsx";
                         /** Format: uuid */
                         readonly id: string;
+                        /** @description Column mapping the rows were staged with (CSV, XLSX). */
+                        readonly mapping: {
+                            readonly columns: {
+                                readonly date: number;
+                                readonly description: number;
+                                readonly amount?: number;
+                                readonly debit?: number;
+                                readonly credit?: number;
+                                readonly kind?: number;
+                                readonly externalId?: number;
+                                readonly counterparty?: number;
+                            };
+                            /** @enum {string} */
+                            readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                            /** @enum {string} */
+                            readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                            readonly headerRow: number;
+                            /** @description XLSX sheet name; the first sheet when absent. */
+                            readonly sheet?: string;
+                            /** @enum {integer} */
+                            readonly version: 1;
+                        } | null;
+                        /**
+                         * Format: uuid
+                         * @description Template the mapping came from, kept for traceability.
+                         */
+                        readonly mappingTemplateId: string | null;
                         /** @enum {string} */
                         readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
                         readonly totals: {
@@ -7125,7 +7239,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Owned active account not found */
+            /** @description Owned active account or mapping template not found */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -7153,8 +7267,109 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Over 10 000 rows, or format not available yet */
+            /** @description Over 10 000 rows, format not available yet, or a template of another format */
             readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportController_inspect: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description One .ofx, .csv, .json or .xlsx file up to 5 MiB.
+                     */
+                    readonly file: string;
+                    /**
+                     * @description Optional hint; must match the file extension.
+                     * @enum {string}
+                     */
+                    readonly format?: "ofx" | "csv" | "json" | "xlsx";
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /**
+                         * @description Why the content could not be read; null when it was.
+                         * @enum {string|null}
+                         */
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                        /** @enum {string} */
+                        readonly format: "ofx" | "csv" | "json" | "xlsx";
+                        /** @description Whether a column mapping applies (CSV, XLSX). */
+                        readonly mappingApplicable: boolean;
+                        readonly sheets: readonly {
+                            /** @description Labels of row 1, by 0-based column index. */
+                            readonly columns: readonly string[];
+                            readonly name: string;
+                            /** @description Up to 5 rows after row 1, as text. */
+                            readonly sampleRows: readonly (readonly string[])[];
+                        }[];
+                        /** @description Mapping from the known header aliases; null when none match. */
+                        readonly suggestedMapping: {
+                            readonly columns: {
+                                readonly date: number;
+                                readonly description: number;
+                                readonly amount?: number;
+                                readonly debit?: number;
+                                readonly credit?: number;
+                                readonly kind?: number;
+                                readonly externalId?: number;
+                                readonly counterparty?: number;
+                            };
+                            /** @enum {string} */
+                            readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                            /** @enum {string} */
+                            readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                            readonly headerRow: number;
+                            /** @description XLSX sheet name; the first sheet when absent. */
+                            readonly sheet?: string;
+                            /** @enum {integer} */
+                            readonly version: 1;
+                        } | null;
+                    };
+                };
+            };
+            /** @description Missing file or invalid fields */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description File over 5 MiB */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not multipart, or file type, extension, archive or content rejected */
+            readonly 415: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
@@ -7205,6 +7420,33 @@ export interface operations {
                             readonly format: "ofx" | "csv" | "json" | "xlsx";
                             /** Format: uuid */
                             readonly id: string;
+                            /** @description Column mapping the rows were staged with (CSV, XLSX). */
+                            readonly mapping: {
+                                readonly columns: {
+                                    readonly date: number;
+                                    readonly description: number;
+                                    readonly amount?: number;
+                                    readonly debit?: number;
+                                    readonly credit?: number;
+                                    readonly kind?: number;
+                                    readonly externalId?: number;
+                                    readonly counterparty?: number;
+                                };
+                                /** @enum {string} */
+                                readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                                /** @enum {string} */
+                                readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                                readonly headerRow: number;
+                                /** @description XLSX sheet name; the first sheet when absent. */
+                                readonly sheet?: string;
+                                /** @enum {integer} */
+                                readonly version: 1;
+                            } | null;
+                            /**
+                             * Format: uuid
+                             * @description Template the mapping came from, kept for traceability.
+                             */
+                            readonly mappingTemplateId: string | null;
                             /** @enum {string} */
                             readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
                             readonly totals: {
@@ -7228,9 +7470,9 @@ export interface operations {
                                 /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                                 readonly errors: readonly {
                                     /** @enum {string} */
-                                    readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account";
+                                    readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
                                     /** @enum {string} */
-                                    readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row";
+                                    readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
                                     /** @enum {string} */
                                     readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                                 }[];
@@ -7299,6 +7541,33 @@ export interface operations {
                         readonly format: "ofx" | "csv" | "json" | "xlsx";
                         /** Format: uuid */
                         readonly id: string;
+                        /** @description Column mapping the rows were staged with (CSV, XLSX). */
+                        readonly mapping: {
+                            readonly columns: {
+                                readonly date: number;
+                                readonly description: number;
+                                readonly amount?: number;
+                                readonly debit?: number;
+                                readonly credit?: number;
+                                readonly kind?: number;
+                                readonly externalId?: number;
+                                readonly counterparty?: number;
+                            };
+                            /** @enum {string} */
+                            readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                            /** @enum {string} */
+                            readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                            readonly headerRow: number;
+                            /** @description XLSX sheet name; the first sheet when absent. */
+                            readonly sheet?: string;
+                            /** @enum {integer} */
+                            readonly version: 1;
+                        } | null;
+                        /**
+                         * Format: uuid
+                         * @description Template the mapping came from, kept for traceability.
+                         */
+                        readonly mappingTemplateId: string | null;
                         /** @enum {string} */
                         readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
                         readonly totals: {
@@ -7335,6 +7604,317 @@ export interface operations {
             };
             /** @description Batch already confirmed or discarded */
             readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportMappingTemplateController_list: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        readonly items: readonly {
+                            /** @enum {string} */
+                            readonly format: "csv" | "xlsx";
+                            /** @description Column mapping v1: 0-based column indexes and a 1-based header row. Map either amount or both debit and credit; each column once. */
+                            readonly mapping: {
+                                readonly columns: {
+                                    readonly date: number;
+                                    readonly description: number;
+                                    readonly amount?: number;
+                                    readonly debit?: number;
+                                    readonly credit?: number;
+                                    readonly kind?: number;
+                                    readonly externalId?: number;
+                                    readonly counterparty?: number;
+                                };
+                                /** @enum {string} */
+                                readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                                /** @enum {string} */
+                                readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                                readonly headerRow: number;
+                                /** @description XLSX sheet name; the first sheet when absent. */
+                                readonly sheet?: string;
+                                /** @enum {integer} */
+                                readonly version: 1;
+                            };
+                            readonly name: string;
+                            /** Format: date-time */
+                            readonly createdAt: string;
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            readonly version: number;
+                        }[];
+                    };
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportMappingTemplateController_create: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** @enum {string} */
+                    readonly format: "csv" | "xlsx";
+                    /** @description Column mapping v1: 0-based column indexes and a 1-based header row. Map either amount or both debit and credit; each column once. */
+                    readonly mapping: {
+                        readonly columns: {
+                            readonly date: number;
+                            readonly description: number;
+                            readonly amount?: number;
+                            readonly debit?: number;
+                            readonly credit?: number;
+                            readonly kind?: number;
+                            readonly externalId?: number;
+                            readonly counterparty?: number;
+                        };
+                        /** @enum {string} */
+                        readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                        /** @enum {string} */
+                        readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                        readonly headerRow: number;
+                        /** @description XLSX sheet name; the first sheet when absent. */
+                        readonly sheet?: string;
+                        /** @enum {integer} */
+                        readonly version: 1;
+                    };
+                    readonly name: string;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @enum {string} */
+                        readonly format: "csv" | "xlsx";
+                        /** @description Column mapping v1: 0-based column indexes and a 1-based header row. Map either amount or both debit and credit; each column once. */
+                        readonly mapping: {
+                            readonly columns: {
+                                readonly date: number;
+                                readonly description: number;
+                                readonly amount?: number;
+                                readonly debit?: number;
+                                readonly credit?: number;
+                                readonly kind?: number;
+                                readonly externalId?: number;
+                                readonly counterparty?: number;
+                            };
+                            /** @enum {string} */
+                            readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                            /** @enum {string} */
+                            readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                            readonly headerRow: number;
+                            /** @description XLSX sheet name; the first sheet when absent. */
+                            readonly sheet?: string;
+                            /** @enum {integer} */
+                            readonly version: 1;
+                        };
+                        readonly name: string;
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        readonly version: number;
+                    };
+                };
+            };
+            /** @description Invalid name, format or mapping */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid bearer token */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Name already used by the holder */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportMappingTemplateController_update: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** @enum {string} */
+                    readonly format: "csv" | "xlsx";
+                    /** @description Column mapping v1: 0-based column indexes and a 1-based header row. Map either amount or both debit and credit; each column once. */
+                    readonly mapping: {
+                        readonly columns: {
+                            readonly date: number;
+                            readonly description: number;
+                            readonly amount?: number;
+                            readonly debit?: number;
+                            readonly credit?: number;
+                            readonly kind?: number;
+                            readonly externalId?: number;
+                            readonly counterparty?: number;
+                        };
+                        /** @enum {string} */
+                        readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                        /** @enum {string} */
+                        readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                        readonly headerRow: number;
+                        /** @description XLSX sheet name; the first sheet when absent. */
+                        readonly sheet?: string;
+                        /** @enum {integer} */
+                        readonly version: 1;
+                    };
+                    readonly name: string;
+                    readonly version: number;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @enum {string} */
+                        readonly format: "csv" | "xlsx";
+                        /** @description Column mapping v1: 0-based column indexes and a 1-based header row. Map either amount or both debit and credit; each column once. */
+                        readonly mapping: {
+                            readonly columns: {
+                                readonly date: number;
+                                readonly description: number;
+                                readonly amount?: number;
+                                readonly debit?: number;
+                                readonly credit?: number;
+                                readonly kind?: number;
+                                readonly externalId?: number;
+                                readonly counterparty?: number;
+                            };
+                            /** @enum {string} */
+                            readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                            /** @enum {string} */
+                            readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                            readonly headerRow: number;
+                            /** @description XLSX sheet name; the first sheet when absent. */
+                            readonly sheet?: string;
+                            /** @enum {integer} */
+                            readonly version: 1;
+                        };
+                        readonly name: string;
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        readonly version: number;
+                    };
+                };
+            };
+            /** @description Invalid name, format or mapping */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid bearer token */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned template not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale version or name already used */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportMappingTemplateController_remove: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Deleted */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid bearer token */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned template not found */
+            readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

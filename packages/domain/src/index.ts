@@ -540,8 +540,34 @@ export {
   type ImportFormat,
 } from './imports/import-batch.js';
 export {
+  canonicalImportMappingJson,
+  IMPORT_MAPPING_MAX_COLUMNS,
+  IMPORT_MAPPING_MAX_HEADER_ROW,
+  IMPORT_MAPPING_VERSION,
+  importMappingColumnKeys,
+  importMappingDateFormats,
+  importMappingDecimalConventions,
+  InvalidImportMappingError,
+  parseImportMapping,
+  type ImportMapping,
+  type ImportMappingColumnKey,
+  type ImportMappingColumns,
+  type ImportMappingDateFormat,
+  type ImportMappingDecimalConvention,
+} from './imports/import-mapping.js';
+export {
+  IMPORT_MAPPING_TEMPLATE_NAME_MAX_LENGTH,
+  ImportMappingTemplate,
+  importMappingTemplateFormats,
+  InvalidImportMappingTemplateError,
+  isImportMappingTemplateFormat,
+  type ImportMappingTemplateFormat,
+  type ImportMappingTemplateSnapshot,
+} from './imports/import-mapping-template.js';
+export {
   InvalidStagedRowError,
   isStagedRowErrorCode,
+  isStagedRowErrorField,
   isStagedRowValid,
   stagedRowError,
   stagedRowErrorActions,
@@ -553,5 +579,6 @@ export {
   type StagedRowErrorAction,
   type StagedRowErrorCode,
   type StagedRowErrorField,
+  type StagedRowIssue,
   type StagedRowSnapshot,
 } from './imports/staged-row.js';

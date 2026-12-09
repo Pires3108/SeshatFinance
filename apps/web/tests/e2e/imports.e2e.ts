@@ -1,0 +1,582 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { crc32, deflateRawSync } from 'node:zlib';
+
+import { expect, test, type Response as PageResponse } from '@playwright/test';
+import {
+  PostgreSqlContainer,
+  type StartedPostgreSqlContainer,
+} from '@testcontainers/postgresql';
+import { Client } from 'pg';
+
+import { acquireSharedApiPort, stopApi } from './support/shared-api-port';
+
+const apiUrl = 'http://localhost:3101';
+const token = randomBytes(32).toString('base64url');
+const cookie = `__Host-seshat_session=${token}`;
+let container: StartedPostgreSqlContainer | undefined;
+let api: ChildProcess | undefined;
+let releaseApiPort: (() => Promise<void>) | undefined;
+
+/** Synthetic statement: headers no alias matches, one row with a bad date. */
+const csv = [
+  'Quando;O que;Quanto;Codigo',
+  '05/10/2026;Mercado do bairro;-45,90;A1',
+  '06/10/2026;Salário sintético;3000,00;A2',
+  '32/13/2026;Linha com data ruim;10,00;A3',
+].join('\n');
+
+/**
+ * A minimal synthetic XLSX (ZIP of the workbook parts), built here because
+ * the web app does not depend on the importers package. Cells are inline
+ * strings or numbers; there are no shared strings or styles.
+ */
+function xlsx(
+  sheets: readonly { name: string; rows: readonly (string | number)[][] }[],
+): Buffer {
+  const xml = (text: string): string =>
+    text.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
+  const head = '<?xml version="1.0" encoding="UTF-8"?>';
+  const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const rel =
+    'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const cell = (
+    value: string | number,
+    row: number,
+    column: number,
+  ): string => {
+    const reference = `${String.fromCharCode(65 + column)}${String(row)}`;
+    return typeof value === 'number'
+      ? `<c r="${reference}"><v>${String(value)}</v></c>`
+      : `<c r="${reference}" t="inlineStr"><is><t>${xml(value)}</t></is></c>`;
+  };
+  const parts: [string, string][] = [
+    [
+      '[Content_Types].xml',
+      `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets
+        .map(
+          (_, index) =>
+            `<Override PartName="/xl/worksheets/sheet${String(index + 1)}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+        )
+        .join('')}</Types>`,
+    ],
+    [
+      '_rels/.rels',
+      `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    ],
+    [
+      'xl/workbook.xml',
+      `${head}<workbook xmlns="${main}" xmlns:r="${rel}"><workbookPr/><sheets>${sheets
+        .map(
+          (sheet, index) =>
+            `<sheet name="${xml(sheet.name)}" sheetId="${String(index + 1)}" r:id="rId${String(index + 1)}"/>`,
+        )
+        .join('')}</sheets></workbook>`,
+    ],
+    [
+      'xl/_rels/workbook.xml.rels',
+      `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets
+        .map(
+          (_, index) =>
+            `<Relationship Id="rId${String(index + 1)}" Type="${rel}/worksheet" Target="worksheets/sheet${String(index + 1)}.xml"/>`,
+        )
+        .join('')}</Relationships>`,
+    ],
+    ...sheets.map((sheet, index): [string, string] => [
+      `xl/worksheets/sheet${String(index + 1)}.xml`,
+      `${head}<worksheet xmlns="${main}"><sheetData>${sheet.rows
+        .map(
+          (values, rowIndex) =>
+            `<row r="${String(rowIndex + 1)}">${values
+              .map((value, column) => cell(value, rowIndex + 1, column))
+              .join('')}</row>`,
+        )
+        .join('')}</sheetData></worksheet>`,
+    ]),
+  ];
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const [entryName, text] of parts) {
+    const raw = Buffer.from(text, 'utf8');
+    const body = deflateRawSync(raw);
+    const name = Buffer.from(entryName, 'utf8');
+    const checksum = crc32(raw);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(checksum, 14);
+    local.writeUInt32LE(body.byteLength, 18);
+    local.writeUInt32LE(raw.byteLength, 22);
+    local.writeUInt16LE(name.byteLength, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(checksum, 16);
+    central.writeUInt32LE(body.byteLength, 20);
+    central.writeUInt32LE(raw.byteLength, 24);
+    central.writeUInt16LE(name.byteLength, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, name, body);
+    centrals.push(central, name);
+    offset += local.byteLength + name.byteLength + body.byteLength;
+  }
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(parts.length, 8);
+  end.writeUInt16LE(parts.length, 10);
+  end.writeUInt32LE(directory.byteLength, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+
+/** Synthetic workbook: a summary sheet first, the statement on the second. */
+const workbook = xlsx([
+  {
+    name: 'Resumo',
+    rows: [
+      ['Observação', 'Contagem'],
+      ['Planilha sintética', 2],
+    ],
+  },
+  {
+    name: 'Lançamentos',
+    rows: [
+      ['Quando', 'O que', 'Quanto', 'Codigo'],
+      ['05/10/2026', 'Feira sintética', -45.9, 'X1'],
+      ['06/10/2026', 'Bônus sintético', 3000, 'X2'],
+    ],
+  },
+]);
+
+test.beforeAll(async (): Promise<void> => {
+  test.setTimeout(660_000);
+  releaseApiPort = await acquireSharedApiPort();
+  container = await new PostgreSqlContainer('postgres:17-alpine').start();
+  const client = new Client({ connectionString: container.getConnectionUri() });
+  await client.connect();
+  try {
+    const migrations = resolve(
+      process.cwd(),
+      '../../packages/database/prisma/migrations',
+    );
+    for (const directory of (await readdir(migrations)).sort()) {
+      if (/^\d/u.test(directory)) {
+        await client.query(
+          await readFile(
+            resolve(migrations, directory, 'migration.sql'),
+            'utf8',
+          ),
+        );
+      }
+    }
+    await client.query(
+      'INSERT INTO user_sessions (id, user_id, token_hash, created_at, last_seen_at) VALUES ($1, $2, $3, now(), now())',
+      [
+        randomUUID(),
+        randomUUID(),
+        createHash('sha256').update(token).digest('hex'),
+      ],
+    );
+  } finally {
+    await client.end();
+  }
+  api = spawn(
+    process.execPath,
+    [resolve(process.cwd(), '../api/dist/main.js')],
+    {
+      env: {
+        ...process.env,
+        API_PORT: '3101',
+        DATABASE_URL: container.getConnectionUri(),
+      },
+      stdio: 'ignore',
+      windowsHide: true,
+    },
+  );
+  await expect
+    .poll(
+      async () => {
+        if (api?.exitCode !== null)
+          throw new Error('API exited before readiness');
+        return fetch(`${apiUrl}/api/v1/health`)
+          .then((response) => response.ok)
+          .catch(() => false);
+      },
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+});
+
+test.afterAll(async (): Promise<void> => {
+  await stopApi(api);
+  await container?.stop();
+  await releaseApiPort?.();
+});
+
+test('a CSV with unknown headers is mapped, saved as a template, previewed without touching the balance and discarded', async ({
+  page,
+  context,
+  request,
+}) => {
+  const headers = { Cookie: cookie };
+  const created = await request.post(`${apiUrl}/api/v1/accounts`, {
+    headers,
+    data: {
+      name: 'Conta de importação',
+      typeKey: 'checking-account',
+      initialBalance: '1000.00',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      color: null,
+      description: null,
+      icon: null,
+      institution: null,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const account = (await created.json()) as { id: string };
+  const balance = async (): Promise<unknown> =>
+    (
+      await request.get(`${apiUrl}/api/v1/accounts/${account.id}/balance`, {
+        headers,
+      })
+    ).json();
+  expect(await balance()).toMatchObject({ amount: '1000.00' });
+
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  await page.goto('/importacoes');
+  await expect(
+    page.getByRole('heading', { name: 'Importar extrato' }),
+  ).toBeVisible();
+
+  // 1. Account and file.
+  await page.getByLabel('Conta', { exact: true }).selectOption(account.id);
+  await page.getByLabel('Arquivo do extrato').setInputFiles({
+    name: 'extrato-sintetico.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv, 'utf8'),
+  });
+  await page.getByRole('button', { name: 'Analisar arquivo' }).click();
+
+  // 2. No alias matched: map every column by hand.
+  const mapping = page.getByRole('heading', { name: '2. Mapear colunas' });
+  await expect(mapping).toBeVisible();
+  await expect(mapping).toBeFocused();
+  await expect(
+    page.getByRole('cell', { name: 'Mercado do bairro' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  await expect(
+    page.getByText('Revise o mapeamento: há campos obrigatórios'),
+  ).toBeVisible();
+  await page
+    .getByLabel('Data (obrigatório)')
+    .selectOption({ label: 'Coluna A – Quando' });
+  await page
+    .getByLabel('Descrição (obrigatório)')
+    .selectOption({ label: 'Coluna B – O que' });
+  await page
+    .getByLabel('Valor (obrigatório)')
+    .selectOption({ label: 'Coluna C – Quanto' });
+  await page
+    .getByLabel('Identificador externo (opcional)')
+    .selectOption({ label: 'Coluna D – Codigo' });
+  await page
+    .getByLabel('Separador decimal')
+    .selectOption({ label: 'Vírgula decimal (1.234,56)' });
+  await page
+    .getByLabel('Formato da data')
+    .selectOption({ label: 'dd/mm/aaaa' });
+
+  // Save the mapping as a template.
+  await page.getByRole('button', { name: 'Salvar como modelo' }).click();
+  await page.getByLabel('Nome do modelo').fill('Banco sintético');
+  await page.getByRole('button', { name: 'Salvar modelo' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Modelo “Banco sintético” salvo.',
+  );
+  const templates = await request.get(
+    `${apiUrl}/api/v1/import-mapping-templates`,
+    { headers },
+  );
+  expect(await templates.json()).toMatchObject({
+    items: [{ format: 'csv', name: 'Banco sintético' }],
+  });
+
+  // 3. Send.
+  const uploaded = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/imports' &&
+      response.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  const uploadResponse = await uploaded;
+  expect(uploadResponse.status()).toBe(201);
+  const batch = (await uploadResponse.json()) as {
+    id: string;
+    mappingTemplateId: string | null;
+  };
+  expect(batch.mappingTemplateId).not.toBeNull();
+
+  // 4. Preview rows and the row error.
+  await expect(
+    page.getByRole('heading', { name: '3. Prévia da importação' }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Nada foi lançado ainda: a prévia não altera saldos.'),
+  ).toBeVisible();
+  const rows = page.getByRole('table', { name: /Linhas da prévia/u });
+  await expect(rows.getByRole('row')).toHaveCount(4);
+  const groceries = rows.getByRole('row').filter({
+    hasText: 'Mercado do bairro',
+  });
+  await expect(groceries).toContainText('05/10/2026');
+  await expect(groceries).toContainText('Despesa');
+  await expect(groceries).toContainText('45,90 BRL');
+  await expect(groceries).toContainText('A1');
+  await expect(
+    rows.getByRole('row').filter({ hasText: 'Salário sintético' }),
+  ).toContainText('3.000,00 BRL');
+  await expect(
+    rows.getByRole('row').filter({ hasText: 'Linha com data ruim' }),
+  ).toContainText('Data: data inválida.');
+
+  // 5. Nothing was posted: the balance is unchanged.
+  expect(await balance()).toMatchObject({ amount: '1000.00' });
+
+  // 6. Discard.
+  page.on('dialog', (dialog) => {
+    void dialog.accept();
+  });
+  await page.getByRole('button', { name: 'Descartar' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    'Importação descartada. Nada foi lançado.',
+  );
+  const discarded = await request.get(`${apiUrl}/api/v1/imports/${batch.id}`, {
+    headers,
+  });
+  expect(await discarded.json()).toMatchObject({
+    batch: { status: 'discarded' },
+  });
+  expect(await balance()).toMatchObject({ amount: '1000.00' });
+});
+
+test('an XLSX statement on the second sheet is mapped, saved as a template, previewed, remapped with the template and discarded', async ({
+  page,
+  context,
+  request,
+}) => {
+  const headers = { Cookie: cookie };
+  const created = await request.post(`${apiUrl}/api/v1/accounts`, {
+    headers,
+    data: {
+      name: 'Conta de planilha',
+      typeKey: 'checking-account',
+      initialBalance: '1000.00',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      color: null,
+      description: null,
+      icon: null,
+      institution: null,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const account = (await created.json()) as { id: string };
+  const balance = async (): Promise<unknown> =>
+    (
+      await request.get(`${apiUrl}/api/v1/accounts/${account.id}/balance`, {
+        headers,
+      })
+    ).json();
+  expect(await balance()).toMatchObject({ amount: '1000.00' });
+
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  await page.goto('/importacoes');
+  await expect(
+    page.getByRole('heading', { name: 'Importar extrato' }),
+  ).toBeVisible();
+
+  // 1. Account and file.
+  await page.getByLabel('Conta', { exact: true }).selectOption(account.id);
+  await page.getByLabel('Arquivo do extrato').setInputFiles({
+    name: 'extrato-sintetico.xlsx',
+    mimeType:
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: workbook,
+  });
+  await page.getByRole('button', { name: 'Analisar arquivo' }).click();
+
+  // 2. The first sheet is shown; pick the statement sheet and map it.
+  const mapping = page.getByRole('heading', { name: '2. Mapear colunas' });
+  await expect(mapping).toBeVisible();
+  await expect(mapping).toBeFocused();
+  const sheet = page.getByLabel('Planilha', { exact: true });
+  await expect(sheet).toHaveValue('Resumo');
+  await expect(
+    page.getByRole('cell', { name: 'Planilha sintética' }),
+  ).toBeVisible();
+  await sheet.selectOption('Lançamentos');
+  await expect(
+    page.getByRole('cell', { name: 'Feira sintética' }),
+  ).toBeVisible();
+  await page
+    .getByLabel('Data (obrigatório)')
+    .selectOption({ label: 'Coluna A – Quando' });
+  await page
+    .getByLabel('Descrição (obrigatório)')
+    .selectOption({ label: 'Coluna B – O que' });
+  await page
+    .getByLabel('Valor (obrigatório)')
+    .selectOption({ label: 'Coluna C – Quanto' });
+  await page
+    .getByLabel('Identificador externo (opcional)')
+    .selectOption({ label: 'Coluna D – Codigo' });
+  await page
+    .getByLabel('Formato da data')
+    .selectOption({ label: 'dd/mm/aaaa' });
+
+  // Save the mapping, with its sheet, as a template.
+  await page.getByRole('button', { name: 'Salvar como modelo' }).click();
+  await page.getByLabel('Nome do modelo').fill('Planilha sintética');
+  await page.getByRole('button', { name: 'Salvar modelo' }).click();
+  await expect(
+    page.getByText('Modelo “Planilha sintética” salvo.'),
+  ).toBeVisible();
+  const templates = (await (
+    await request.get(`${apiUrl}/api/v1/import-mapping-templates`, {
+      headers,
+    })
+  ).json()) as { items: { id: string; format: string }[] };
+  const saved = templates.items.filter((item) => item.format === 'xlsx');
+  expect(saved).toMatchObject([
+    { name: 'Planilha sintética', mapping: { sheet: 'Lançamentos' } },
+  ]);
+  const templateId = saved[0]?.id;
+
+  // 3. Send.
+  const uploadedResponse = (): Promise<PageResponse> =>
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/api/imports' &&
+        response.request().method() === 'POST',
+    );
+  const uploaded = uploadedResponse();
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  const uploadResponse = await uploaded;
+  expect(uploadResponse.status()).toBe(201);
+  const batch = (await uploadResponse.json()) as {
+    id: string;
+    mappingTemplateId: string | null;
+  };
+  expect(batch.mappingTemplateId).toBe(templateId);
+
+  // 4. Read-only preview of the second sheet.
+  await expect(
+    page.getByRole('heading', { name: '3. Prévia da importação' }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Nada foi lançado ainda: a prévia não altera saldos.'),
+  ).toBeVisible();
+  const rows = page.getByRole('table', { name: /Linhas da prévia/u });
+  await expect(rows.getByRole('row')).toHaveCount(3);
+  const market = rows.getByRole('row').filter({ hasText: 'Feira sintética' });
+  await expect(market).toContainText('05/10/2026');
+  await expect(market).toContainText('Despesa');
+  await expect(market).toContainText('45,90 BRL');
+  await expect(market).toContainText('X1');
+  await expect(
+    rows.getByRole('row').filter({ hasText: 'Bônus sintético' }),
+  ).toContainText('3.000,00 BRL');
+  expect(await balance()).toMatchObject({ amount: '1000.00' });
+
+  // 5. Change the mapping: move away from the sheet, then apply the template.
+  await page.getByRole('button', { name: 'Alterar mapeamento' }).click();
+  await expect(mapping).toBeVisible();
+  await sheet.selectOption('Resumo');
+  await expect(
+    page.getByRole('cell', { name: 'Feira sintética' }),
+  ).toBeHidden();
+  await page.getByLabel('Modelo salvo').selectOption({
+    label: 'Planilha sintética',
+  });
+  await page.getByRole('button', { name: 'Aplicar modelo' }).click();
+  await expect(
+    page.getByText('Modelo “Planilha sintética” aplicado.'),
+  ).toBeVisible();
+  await expect(sheet).toHaveValue('Lançamentos');
+  await expect(
+    page.getByRole('cell', { name: 'Feira sintética' }),
+  ).toBeVisible();
+  await expect(page.getByLabel('Data (obrigatório)')).toHaveValue('0');
+
+  const resent = uploadedResponse();
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  const resendResponse = await resent;
+  expect(resendResponse.status()).toBe(201);
+  const remapped = (await resendResponse.json()) as {
+    id: string;
+    mappingTemplateId: string | null;
+  };
+  expect(remapped.id).not.toBe(batch.id);
+  expect(remapped.mappingTemplateId).toBe(templateId);
+  await expect(
+    page.getByRole('heading', { name: '3. Prévia da importação' }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Nada foi lançado ainda: a prévia não altera saldos.'),
+  ).toBeVisible();
+  await expect(rows.getByRole('row')).toHaveCount(3);
+  // The replaced preview was discarded.
+  const replaced = await request.get(`${apiUrl}/api/v1/imports/${batch.id}`, {
+    headers,
+  });
+  expect(await replaced.json()).toMatchObject({
+    batch: { status: 'discarded' },
+  });
+  expect(await balance()).toMatchObject({ amount: '1000.00' });
+
+  // 6. Discard.
+  page.on('dialog', (dialog) => {
+    void dialog.accept();
+  });
+  await page.getByRole('button', { name: 'Descartar' }).click();
+  await expect(
+    page.getByText('Importação descartada. Nada foi lançado.'),
+  ).toBeVisible();
+  const discarded = await request.get(
+    `${apiUrl}/api/v1/imports/${remapped.id}`,
+    { headers },
+  );
+  expect(await discarded.json()).toMatchObject({
+    batch: { status: 'discarded' },
+  });
+  expect(await balance()).toMatchObject({ amount: '1000.00' });
+});

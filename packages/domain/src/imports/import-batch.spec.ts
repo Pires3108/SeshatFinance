@@ -96,6 +96,39 @@ describe('ImportBatch (RF-079, ADR-051)', () => {
     }).toThrow(ImportBatchStateError);
   });
 
+  it('keeps the mapping and template id it was staged with (US-073)', () => {
+    const mapping = {
+      columns: { amount: 2, date: 0, description: 1 },
+      dateFormat: 'auto',
+      decimalConvention: 'auto',
+      headerRow: 1,
+      version: 1,
+    } as const;
+    const value = ImportBatch.receive({
+      accountId: 'account-1',
+      contentSha256: digest,
+      currency: Currency.create('BRL', 2),
+      fileName: 'extrato.xlsx',
+      format: 'xlsx',
+      id: 'batch-1',
+      mapping,
+      mappingTemplateId: 'template-1',
+      ownerId: 'owner-1',
+      receivedAt,
+    });
+    expect(value.toSnapshot()).toMatchObject({
+      mapping,
+      mappingTemplateId: 'template-1',
+    });
+    expect(batch().toSnapshot()).toMatchObject({
+      mapping: null,
+      mappingTemplateId: null,
+    });
+    expect(() =>
+      ImportBatch.restore({ ...batch().toSnapshot(), mappingTemplateId: 't' }),
+    ).toThrow(InvalidImportBatchError);
+  });
+
   it('requires a SHA-256 content digest', () => {
     expect(() =>
       ImportBatch.restore({ ...batch().toSnapshot(), contentSha256: 'x' }),

@@ -20,3 +20,11 @@ export {
   normalizeOfxDate,
   OfxStatementParser,
 } from './ofx/ofx-statement-parser.js';
+export {
+  mapTable,
+  normalizeMappedDate,
+  normalizeSpreadsheetNumber,
+  spreadsheetSerialToCivilDate,
+  suggestMapping,
+} from './table/column-mapping.js';
+export { XlsxStatementParser } from './xlsx/xlsx-statement-parser.js';

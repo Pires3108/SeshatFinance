@@ -6,7 +6,7 @@ const noStore = { 'Cache-Control': 'no-store' };
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const MAX_BODY_BYTES = 16_384;
-const UUID_V4 =
+export const UUID_V4 =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 /** `3`, `"3"` or `W/"3"`: the resource version the browser last read. */
 const IF_MATCH = /^(?:W\/)?"?\d{1,9}"?$/u;
@@ -19,6 +19,8 @@ export type ForwardError =
   | 'conflict'
   | 'unprocessable'
   | 'precondition_required'
+  | 'payload_too_large'
+  | 'unsupported_media_type'
   | 'rate_limited'
   | 'unavailable';
 
@@ -27,11 +29,13 @@ const errorStatus: Readonly<Record<ForwardError, number>> = {
   forbidden: 403,
   invalid_input: 400,
   not_found: 404,
+  payload_too_large: 413,
   precondition_required: 428,
   rate_limited: 429,
   unauthorized: 401,
   unprocessable: 422,
   unavailable: 503,
+  unsupported_media_type: 415,
 };
 
 export function isUuid(value: string): boolean {
@@ -71,7 +75,7 @@ async function allowedCode(
   }
 }
 
-function sessionCookie(request: Request): string | undefined {
+export function sessionCookie(request: Request): string | undefined {
   return /(?:^|;\s*)(__Host-seshat_session=[A-Za-z0-9_-]{43})(?:;|$)/u.exec(
     request.headers.get('cookie') ?? '',
   )?.[1];
@@ -84,6 +88,8 @@ function upstreamError(status: number): ForwardError {
   if (status === 400) return 'invalid_input';
   if (status === 422) return 'unprocessable';
   if (status === 409) return 'conflict';
+  if (status === 413) return 'payload_too_large';
+  if (status === 415) return 'unsupported_media_type';
   if (status === 428) return 'precondition_required';
   if (status === 429) return 'rate_limited';
   return 'unavailable';
@@ -145,19 +151,30 @@ export async function forwardToApi(
         ...(body === undefined ? {} : { body }),
       },
     );
-    if (!response.ok)
-      return errorResponse(
-        upstreamError(response.status),
-        await allowedCode(response, options.publicCodes),
-      );
-    if (response.status === 204)
-      return new NextResponse(null, { status: 204, headers: noStore });
-    const data: unknown = await response.json();
-    return NextResponse.json(data, {
-      headers: noStore,
-      status: response.status,
-    });
+    return await relayApiResponse(response, options.publicCodes);
   } catch {
     return errorResponse('unavailable');
   }
+}
+
+/**
+ * The browser's view of an API response: allow-listed error codes only, JSON
+ * success bodies as they are, never cached.
+ */
+export async function relayApiResponse(
+  response: Response,
+  publicCodes?: readonly string[],
+): Promise<NextResponse> {
+  if (!response.ok)
+    return errorResponse(
+      upstreamError(response.status),
+      await allowedCode(response, publicCodes),
+    );
+  if (response.status === 204)
+    return new NextResponse(null, { status: 204, headers: noStore });
+  const data: unknown = await response.json();
+  return NextResponse.json(data, {
+    headers: noStore,
+    status: response.status,
+  });
 }

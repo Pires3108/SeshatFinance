@@ -202,7 +202,7 @@ Jobs devem possuir idempotência, retry limitado, backoff e dead-letter queue. A
 
 - OFX: parser dedicado.
 - CSV: parser streaming com mapeamento.
-- XLSX: ExcelJS.
+- XLSX: leitor próprio sobre `node:zlib`, com limites explícitos de ZIP (ADR-051; substitui o ExcelJS previsto originalmente).
 - JSON: schema versionado.
 - PDF digital: extração no worker.
 - PDF escaneado: Tesseract OCR no worker.

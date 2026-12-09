@@ -45,6 +45,12 @@ import {
   CreateBudgetUseCase,
   ListBudgetsUseCase,
   CreateImportBatchUseCase,
+  CreateImportMappingTemplateUseCase,
+  DeleteOwnedImportMappingTemplateUseCase,
+  InspectImportFileUseCase,
+  ListOwnedImportMappingTemplatesUseCase,
+  UpdateOwnedImportMappingTemplateUseCase,
+  type ImportMappingTemplateRepository,
   DiscardOwnedImportBatchUseCase,
   GetOwnedImportBatchUseCase,
   ListOwnedImportBatchesUseCase,
@@ -242,6 +248,7 @@ import {
 import {
   CsvStatementParser,
   JsonStatementParser,
+  XlsxStatementParser,
   OfxStatementParser,
   Sha256ContentDigest,
   SignatureImportFileInspector,
@@ -264,7 +271,9 @@ import { LazyGoalRepository } from './goals/lazy-goal-repository.js';
 import { BudgetController } from './budgets/budget.controller.js';
 import { LazyBudgetRepository } from './budgets/lazy-budget-repository.js';
 import { ImportController } from './imports/import.controller.js';
+import { ImportMappingTemplateController } from './imports/import-mapping-template.controller.js';
 import { LazyImportBatchRepository } from './imports/lazy-import-batch-repository.js';
+import { LazyImportMappingTemplateRepository } from './imports/lazy-import-mapping-template-repository.js';
 import { GoalContributionController } from './goals/goal-contribution.controller.js';
 import { LazyGoalContributionRepository } from './goals/lazy-goal-contribution-repository.js';
 import { AccountReserveController } from './reserves/account-reserve.controller.js';
@@ -361,6 +370,16 @@ import { UserProfileController } from './users/user-profile.controller.js';
 import { HolidaySettingsController } from './users/holiday-settings.controller.js';
 import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-repository.js';
 
+/** ADR-051 / US-073: every statement format the importer reads. */
+function statementParsers(): StatementParserRegistry {
+  return new StatementParserRegistry([
+    new OfxStatementParser(),
+    new CsvStatementParser(),
+    new JsonStatementParser(),
+    new XlsxStatementParser(),
+  ]);
+}
+
 @Module({
   controllers: [
     AccountBalanceController,
@@ -377,6 +396,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     GoalContributionController,
     BudgetController,
     ImportController,
+    ImportMappingTemplateController,
     CardInvoiceController,
     InvoiceSettlementController,
     CounterpartyController,
@@ -865,26 +885,76 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     LazyAccountReserveRepository,
     LazyBudgetRepository,
     LazyImportBatchRepository,
+    LazyImportMappingTemplateRepository,
     {
-      inject: [LazyImportBatchRepository, GetOwnedAccountUseCase],
+      inject: [
+        LazyImportBatchRepository,
+        GetOwnedAccountUseCase,
+        LazyImportMappingTemplateRepository,
+      ],
       provide: CreateImportBatchUseCase,
       useFactory: (
         batches: ImportBatchRepository,
         accounts: GetOwnedAccountUseCase,
+        templates: ImportMappingTemplateRepository,
       ): CreateImportBatchUseCase =>
         new CreateImportBatchUseCase(
           batches,
           new OwnedImportAccountDirectory(accounts),
           new SignatureImportFileInspector(),
-          new StatementParserRegistry([
-            new OfxStatementParser(),
-            new CsvStatementParser(),
-            new JsonStatementParser(),
-          ]),
+          statementParsers(),
           new Sha256ContentDigest(),
           new SystemClock(),
           new SystemIdentifierGenerator(),
+          templates,
         ),
+    },
+    {
+      provide: InspectImportFileUseCase,
+      useFactory: (): InspectImportFileUseCase =>
+        new InspectImportFileUseCase(
+          new SignatureImportFileInspector(),
+          statementParsers(),
+        ),
+    },
+    {
+      inject: [LazyImportMappingTemplateRepository],
+      provide: CreateImportMappingTemplateUseCase,
+      useFactory: (
+        templates: ImportMappingTemplateRepository,
+      ): CreateImportMappingTemplateUseCase =>
+        new CreateImportMappingTemplateUseCase(
+          templates,
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [LazyImportMappingTemplateRepository],
+      provide: ListOwnedImportMappingTemplatesUseCase,
+      useFactory: (
+        templates: ImportMappingTemplateRepository,
+      ): ListOwnedImportMappingTemplatesUseCase =>
+        new ListOwnedImportMappingTemplatesUseCase(templates),
+    },
+    {
+      inject: [LazyImportMappingTemplateRepository],
+      provide: UpdateOwnedImportMappingTemplateUseCase,
+      useFactory: (
+        templates: ImportMappingTemplateRepository,
+      ): UpdateOwnedImportMappingTemplateUseCase =>
+        new UpdateOwnedImportMappingTemplateUseCase(
+          templates,
+          new SystemClock(),
+        ),
+    },
+    {
+      inject: [LazyImportMappingTemplateRepository],
+      provide: DeleteOwnedImportMappingTemplateUseCase,
+      useFactory: (
+        templates: ImportMappingTemplateRepository,
+      ): DeleteOwnedImportMappingTemplateUseCase =>
+        new DeleteOwnedImportMappingTemplateUseCase(templates),
     },
     {
       inject: [LazyImportBatchRepository],

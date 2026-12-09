@@ -12105,6 +12105,16 @@
                     "description": "Optional hint; must match the file extension.",
                     "enum": ["ofx", "csv", "json", "xlsx"],
                     "type": "string"
+                  },
+                  "mapping": {
+                    "description": "Optional column mapping v1 as a JSON string (CSV, XLSX; ignored for OFX and JSON). See ImportMapping.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "templateId": {
+                    "description": "Optional saved mapping template of the holder; not with mapping.",
+                    "format": "uuid",
+                    "type": "string"
                   }
                 },
                 "required": ["accountId", "file"],
@@ -12169,6 +12179,99 @@
                       "format": "uuid",
                       "type": "string"
                     },
+                    "mapping": {
+                      "description": "Column mapping the rows were staged with (CSV, XLSX).",
+                      "properties": {
+                        "columns": {
+                          "properties": {
+                            "date": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "description": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "amount": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "debit": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "credit": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "kind": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "externalId": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "counterparty": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["date", "description"],
+                          "type": "object"
+                        },
+                        "dateFormat": {
+                          "enum": [
+                            "auto",
+                            "dd/mm/yyyy",
+                            "yyyy-mm-dd",
+                            "mm/dd/yyyy"
+                          ],
+                          "type": "string"
+                        },
+                        "decimalConvention": {
+                          "enum": ["auto", "pt-BR", "dot"],
+                          "type": "string"
+                        },
+                        "headerRow": {
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "sheet": {
+                          "description": "XLSX sheet name; the first sheet when absent.",
+                          "maxLength": 100,
+                          "type": "string"
+                        },
+                        "version": {
+                          "enum": [1],
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "headerRow",
+                        "columns",
+                        "decimalConvention",
+                        "dateFormat"
+                      ],
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "mappingTemplateId": {
+                      "description": "Template the mapping came from, kept for traceability.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "status": {
                       "enum": [
                         "received",
@@ -12217,6 +12320,8 @@
                     "fileName",
                     "format",
                     "id",
+                    "mapping",
+                    "mappingTemplateId",
                     "status",
                     "totals",
                     "updatedAt",
@@ -12234,7 +12339,7 @@
             "description": "Bearer token missing or invalid"
           },
           "404": {
-            "description": "Owned active account not found"
+            "description": "Owned active account or mapping template not found"
           },
           "409": {
             "description": "Idempotency key reused or in use"
@@ -12246,7 +12351,7 @@
             "description": "Not multipart, or file type, extension or content rejected"
           },
           "422": {
-            "description": "Over 10 000 rows, or format not available yet"
+            "description": "Over 10 000 rows, format not available yet, or a template of another format"
           }
         },
         "security": [
@@ -12351,6 +12456,99 @@
                             "format": "uuid",
                             "type": "string"
                           },
+                          "mapping": {
+                            "description": "Column mapping the rows were staged with (CSV, XLSX).",
+                            "properties": {
+                              "columns": {
+                                "properties": {
+                                  "date": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "description": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "amount": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "debit": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "credit": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "kind": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "externalId": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "counterparty": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": ["date", "description"],
+                                "type": "object"
+                              },
+                              "dateFormat": {
+                                "enum": [
+                                  "auto",
+                                  "dd/mm/yyyy",
+                                  "yyyy-mm-dd",
+                                  "mm/dd/yyyy"
+                                ],
+                                "type": "string"
+                              },
+                              "decimalConvention": {
+                                "enum": ["auto", "pt-BR", "dot"],
+                                "type": "string"
+                              },
+                              "headerRow": {
+                                "maximum": 100,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "sheet": {
+                                "description": "XLSX sheet name; the first sheet when absent.",
+                                "maxLength": 100,
+                                "type": "string"
+                              },
+                              "version": {
+                                "enum": [1],
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "version",
+                              "headerRow",
+                              "columns",
+                              "decimalConvention",
+                              "dateFormat"
+                            ],
+                            "type": "object",
+                            "nullable": true
+                          },
+                          "mappingTemplateId": {
+                            "description": "Template the mapping came from, kept for traceability.",
+                            "format": "uuid",
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "status": {
                             "enum": [
                               "received",
@@ -12399,6 +12597,8 @@
                           "fileName",
                           "format",
                           "id",
+                          "mapping",
+                          "mappingTemplateId",
                           "status",
                           "totals",
                           "updatedAt",
@@ -12425,6 +12625,213 @@
           }
         ],
         "summary": "List import batches of the holder, newest first",
+        "tags": ["imports"]
+      }
+    },
+    "/api/v1/imports/inspect": {
+      "post": {
+        "operationId": "ImportController_inspect",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "description": "One .ofx, .csv, .json or .xlsx file up to 5 MiB.",
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "format": {
+                    "description": "Optional hint; must match the file extension.",
+                    "enum": ["ofx", "csv", "json", "xlsx"],
+                    "type": "string"
+                  }
+                },
+                "required": ["file"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "failureCode": {
+                      "description": "Why the content could not be read; null when it was.",
+                      "enum": [
+                        "unreadable_content",
+                        "unrecognized_layout",
+                        "unknown_columns",
+                        "unsupported_version",
+                        "unsafe_content",
+                        "no_rows"
+                      ],
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "format": {
+                      "enum": ["ofx", "csv", "json", "xlsx"],
+                      "type": "string"
+                    },
+                    "mappingApplicable": {
+                      "description": "Whether a column mapping applies (CSV, XLSX).",
+                      "type": "boolean"
+                    },
+                    "sheets": {
+                      "items": {
+                        "properties": {
+                          "columns": {
+                            "description": "Labels of row 1, by 0-based column index.",
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "sampleRows": {
+                            "description": "Up to 5 rows after row 1, as text.",
+                            "items": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "maxItems": 5,
+                            "type": "array"
+                          }
+                        },
+                        "required": ["name", "columns", "sampleRows"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "suggestedMapping": {
+                      "description": "Mapping from the known header aliases; null when none match.",
+                      "properties": {
+                        "columns": {
+                          "properties": {
+                            "date": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "description": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "amount": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "debit": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "credit": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "kind": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "externalId": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "counterparty": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["date", "description"],
+                          "type": "object"
+                        },
+                        "dateFormat": {
+                          "enum": [
+                            "auto",
+                            "dd/mm/yyyy",
+                            "yyyy-mm-dd",
+                            "mm/dd/yyyy"
+                          ],
+                          "type": "string"
+                        },
+                        "decimalConvention": {
+                          "enum": ["auto", "pt-BR", "dot"],
+                          "type": "string"
+                        },
+                        "headerRow": {
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "sheet": {
+                          "description": "XLSX sheet name; the first sheet when absent.",
+                          "maxLength": 100,
+                          "type": "string"
+                        },
+                        "version": {
+                          "enum": [1],
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "headerRow",
+                        "columns",
+                        "decimalConvention",
+                        "dateFormat"
+                      ],
+                      "type": "object",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "failureCode",
+                    "format",
+                    "mappingApplicable",
+                    "sheets",
+                    "suggestedMapping"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing file or invalid fields"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "413": {
+            "description": "File over 5 MiB"
+          },
+          "415": {
+            "description": "Not multipart, or file type, extension, archive or content rejected"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read a statement file in memory and return its sheets, columns and a suggested mapping (nothing is stored)",
         "tags": ["imports"]
       }
     },
@@ -12518,6 +12925,99 @@
                           "format": "uuid",
                           "type": "string"
                         },
+                        "mapping": {
+                          "description": "Column mapping the rows were staged with (CSV, XLSX).",
+                          "properties": {
+                            "columns": {
+                              "properties": {
+                                "date": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "description": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "amount": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "debit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "credit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "kind": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "externalId": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "counterparty": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": ["date", "description"],
+                              "type": "object"
+                            },
+                            "dateFormat": {
+                              "enum": [
+                                "auto",
+                                "dd/mm/yyyy",
+                                "yyyy-mm-dd",
+                                "mm/dd/yyyy"
+                              ],
+                              "type": "string"
+                            },
+                            "decimalConvention": {
+                              "enum": ["auto", "pt-BR", "dot"],
+                              "type": "string"
+                            },
+                            "headerRow": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "sheet": {
+                              "description": "XLSX sheet name; the first sheet when absent.",
+                              "maxLength": 100,
+                              "type": "string"
+                            },
+                            "version": {
+                              "enum": [1],
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "headerRow",
+                            "columns",
+                            "decimalConvention",
+                            "dateFormat"
+                          ],
+                          "type": "object",
+                          "nullable": true
+                        },
+                        "mappingTemplateId": {
+                          "description": "Template the mapping came from, kept for traceability.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "status": {
                           "enum": [
                             "received",
@@ -12566,6 +13066,8 @@
                         "fileName",
                         "format",
                         "id",
+                        "mapping",
+                        "mappingTemplateId",
                         "status",
                         "totals",
                         "updatedAt",
@@ -12617,7 +13119,8 @@
                                         "quote_amount",
                                         "keep_single_amount",
                                         "shorten_text",
-                                        "choose_matching_account"
+                                        "choose_matching_account",
+                                        "replace_formula_with_value"
                                       ],
                                       "type": "string"
                                     },
@@ -12641,7 +13144,8 @@
                                         "invalid_counterparty_name",
                                         "counterparty_name_too_long",
                                         "currency_mismatch",
-                                        "invalid_row"
+                                        "invalid_row",
+                                        "formula_cell"
                                       ],
                                       "type": "string"
                                     },
@@ -12800,6 +13304,99 @@
                       "format": "uuid",
                       "type": "string"
                     },
+                    "mapping": {
+                      "description": "Column mapping the rows were staged with (CSV, XLSX).",
+                      "properties": {
+                        "columns": {
+                          "properties": {
+                            "date": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "description": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "amount": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "debit": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "credit": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "kind": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "externalId": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "counterparty": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["date", "description"],
+                          "type": "object"
+                        },
+                        "dateFormat": {
+                          "enum": [
+                            "auto",
+                            "dd/mm/yyyy",
+                            "yyyy-mm-dd",
+                            "mm/dd/yyyy"
+                          ],
+                          "type": "string"
+                        },
+                        "decimalConvention": {
+                          "enum": ["auto", "pt-BR", "dot"],
+                          "type": "string"
+                        },
+                        "headerRow": {
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "sheet": {
+                          "description": "XLSX sheet name; the first sheet when absent.",
+                          "maxLength": 100,
+                          "type": "string"
+                        },
+                        "version": {
+                          "enum": [1],
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "headerRow",
+                        "columns",
+                        "decimalConvention",
+                        "dateFormat"
+                      ],
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "mappingTemplateId": {
+                      "description": "Template the mapping came from, kept for traceability.",
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "status": {
                       "enum": [
                         "received",
@@ -12848,6 +13445,8 @@
                     "fileName",
                     "format",
                     "id",
+                    "mapping",
+                    "mappingTemplateId",
                     "status",
                     "totals",
                     "updatedAt",
@@ -12877,6 +13476,740 @@
           }
         ],
         "summary": "Discard an unconfirmed import batch and delete its staged rows",
+        "tags": ["imports"]
+      }
+    },
+    "/api/v1/import-mapping-templates": {
+      "get": {
+        "operationId": "ImportMappingTemplateController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "format": {
+                            "enum": ["csv", "xlsx"],
+                            "type": "string"
+                          },
+                          "mapping": {
+                            "description": "Column mapping v1: 0-based column indexes and a 1-based header row. Map either amount or both debit and credit; each column once.",
+                            "properties": {
+                              "columns": {
+                                "properties": {
+                                  "date": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "description": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "amount": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "debit": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "credit": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "kind": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "externalId": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "counterparty": {
+                                    "maximum": 99,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": ["date", "description"],
+                                "type": "object"
+                              },
+                              "dateFormat": {
+                                "enum": [
+                                  "auto",
+                                  "dd/mm/yyyy",
+                                  "yyyy-mm-dd",
+                                  "mm/dd/yyyy"
+                                ],
+                                "type": "string"
+                              },
+                              "decimalConvention": {
+                                "enum": ["auto", "pt-BR", "dot"],
+                                "type": "string"
+                              },
+                              "headerRow": {
+                                "maximum": 100,
+                                "minimum": 1,
+                                "type": "integer"
+                              },
+                              "sheet": {
+                                "description": "XLSX sheet name; the first sheet when absent.",
+                                "maxLength": 100,
+                                "type": "string"
+                              },
+                              "version": {
+                                "enum": [1],
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "version",
+                              "headerRow",
+                              "columns",
+                              "decimalConvention",
+                              "dateFormat"
+                            ],
+                            "type": "object"
+                          },
+                          "name": {
+                            "maxLength": 80,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "version": {
+                            "minimum": 1,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "format",
+                          "mapping",
+                          "name",
+                          "createdAt",
+                          "id",
+                          "updatedAt",
+                          "version"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["items"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the saved column mappings of the holder",
+        "tags": ["imports"]
+      },
+      "post": {
+        "operationId": "ImportMappingTemplateController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "format": {
+                    "enum": ["csv", "xlsx"],
+                    "type": "string"
+                  },
+                  "mapping": {
+                    "description": "Column mapping v1: 0-based column indexes and a 1-based header row. Map either amount or both debit and credit; each column once.",
+                    "properties": {
+                      "columns": {
+                        "properties": {
+                          "date": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "amount": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "debit": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "credit": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "externalId": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "counterparty": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": ["date", "description"],
+                        "type": "object"
+                      },
+                      "dateFormat": {
+                        "enum": [
+                          "auto",
+                          "dd/mm/yyyy",
+                          "yyyy-mm-dd",
+                          "mm/dd/yyyy"
+                        ],
+                        "type": "string"
+                      },
+                      "decimalConvention": {
+                        "enum": ["auto", "pt-BR", "dot"],
+                        "type": "string"
+                      },
+                      "headerRow": {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "sheet": {
+                        "description": "XLSX sheet name; the first sheet when absent.",
+                        "maxLength": 100,
+                        "type": "string"
+                      },
+                      "version": {
+                        "enum": [1],
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "headerRow",
+                      "columns",
+                      "decimalConvention",
+                      "dateFormat"
+                    ],
+                    "type": "object"
+                  },
+                  "name": {
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": ["format", "mapping", "name"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "format": {
+                      "enum": ["csv", "xlsx"],
+                      "type": "string"
+                    },
+                    "mapping": {
+                      "description": "Column mapping v1: 0-based column indexes and a 1-based header row. Map either amount or both debit and credit; each column once.",
+                      "properties": {
+                        "columns": {
+                          "properties": {
+                            "date": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "description": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "amount": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "debit": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "credit": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "kind": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "externalId": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "counterparty": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["date", "description"],
+                          "type": "object"
+                        },
+                        "dateFormat": {
+                          "enum": [
+                            "auto",
+                            "dd/mm/yyyy",
+                            "yyyy-mm-dd",
+                            "mm/dd/yyyy"
+                          ],
+                          "type": "string"
+                        },
+                        "decimalConvention": {
+                          "enum": ["auto", "pt-BR", "dot"],
+                          "type": "string"
+                        },
+                        "headerRow": {
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "sheet": {
+                          "description": "XLSX sheet name; the first sheet when absent.",
+                          "maxLength": 100,
+                          "type": "string"
+                        },
+                        "version": {
+                          "enum": [1],
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "headerRow",
+                        "columns",
+                        "decimalConvention",
+                        "dateFormat"
+                      ],
+                      "type": "object"
+                    },
+                    "name": {
+                      "maxLength": 80,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "format",
+                    "mapping",
+                    "name",
+                    "createdAt",
+                    "id",
+                    "updatedAt",
+                    "version"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name, format or mapping"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "409": {
+            "description": "Name already used by the holder"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Save a column mapping under a name",
+        "tags": ["imports"]
+      }
+    },
+    "/api/v1/import-mapping-templates/{id}": {
+      "put": {
+        "operationId": "ImportMappingTemplateController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "format": {
+                    "enum": ["csv", "xlsx"],
+                    "type": "string"
+                  },
+                  "mapping": {
+                    "description": "Column mapping v1: 0-based column indexes and a 1-based header row. Map either amount or both debit and credit; each column once.",
+                    "properties": {
+                      "columns": {
+                        "properties": {
+                          "date": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "description": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "amount": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "debit": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "credit": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "externalId": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "counterparty": {
+                            "maximum": 99,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": ["date", "description"],
+                        "type": "object"
+                      },
+                      "dateFormat": {
+                        "enum": [
+                          "auto",
+                          "dd/mm/yyyy",
+                          "yyyy-mm-dd",
+                          "mm/dd/yyyy"
+                        ],
+                        "type": "string"
+                      },
+                      "decimalConvention": {
+                        "enum": ["auto", "pt-BR", "dot"],
+                        "type": "string"
+                      },
+                      "headerRow": {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "sheet": {
+                        "description": "XLSX sheet name; the first sheet when absent.",
+                        "maxLength": 100,
+                        "type": "string"
+                      },
+                      "version": {
+                        "enum": [1],
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "headerRow",
+                      "columns",
+                      "decimalConvention",
+                      "dateFormat"
+                    ],
+                    "type": "object"
+                  },
+                  "name": {
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "version": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": ["format", "mapping", "name", "version"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "format": {
+                      "enum": ["csv", "xlsx"],
+                      "type": "string"
+                    },
+                    "mapping": {
+                      "description": "Column mapping v1: 0-based column indexes and a 1-based header row. Map either amount or both debit and credit; each column once.",
+                      "properties": {
+                        "columns": {
+                          "properties": {
+                            "date": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "description": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "amount": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "debit": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "credit": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "kind": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "externalId": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "counterparty": {
+                              "maximum": 99,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["date", "description"],
+                          "type": "object"
+                        },
+                        "dateFormat": {
+                          "enum": [
+                            "auto",
+                            "dd/mm/yyyy",
+                            "yyyy-mm-dd",
+                            "mm/dd/yyyy"
+                          ],
+                          "type": "string"
+                        },
+                        "decimalConvention": {
+                          "enum": ["auto", "pt-BR", "dot"],
+                          "type": "string"
+                        },
+                        "headerRow": {
+                          "maximum": 100,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "sheet": {
+                          "description": "XLSX sheet name; the first sheet when absent.",
+                          "maxLength": 100,
+                          "type": "string"
+                        },
+                        "version": {
+                          "enum": [1],
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "headerRow",
+                        "columns",
+                        "decimalConvention",
+                        "dateFormat"
+                      ],
+                      "type": "object"
+                    },
+                    "name": {
+                      "maxLength": 80,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "version": {
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "format",
+                    "mapping",
+                    "name",
+                    "createdAt",
+                    "id",
+                    "updatedAt",
+                    "version"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name, format or mapping"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "description": "Owned template not found"
+          },
+          "409": {
+            "description": "Stale version or name already used"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace a saved column mapping (optimistic version)",
+        "tags": ["imports"]
+      },
+      "delete": {
+        "operationId": "ImportMappingTemplateController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "description": "Owned template not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete a saved column mapping (batches keep their mapping snapshot)",
         "tags": ["imports"]
       }
     },

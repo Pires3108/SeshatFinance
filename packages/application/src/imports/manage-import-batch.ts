@@ -1,4 +1,5 @@
 import {
+  canonicalImportMappingJson,
   ImportBatch,
   IMPORT_MAX_FILE_BYTES,
   IMPORT_MAX_ROWS,
@@ -9,6 +10,7 @@ import {
   type Currency,
   type ImportBatchSnapshot,
   type ImportFormat,
+  type ImportMapping,
 } from '@seshat/domain';
 
 import type { Clock } from '../ports/clock.js';
@@ -23,10 +25,14 @@ import type {
   ImportBatchRepository,
   ImportFileInspector,
   ImportFileRejection,
+  ImportMappingTemplateRepository,
   ImportStagedRowPage,
   StagedRowRecord,
   StatementParser,
+  StatementParseFailure,
+  StatementSheetPreview,
 } from './import-ports.js';
+import { ImportMappingTemplateNotFoundError } from './manage-import-mapping-template.js';
 
 export const CREATE_IMPORT_BATCH_OPERATION = 'import-batch.create';
 export const IMPORT_PAGE_MAX_LIMIT = 200;
@@ -83,6 +89,24 @@ export class ImportBatchConflictError extends Error {
   }
 }
 
+export class ImportMappingTemplateFormatMismatchError extends Error {
+  public constructor() {
+    super('The mapping template belongs to another file format.');
+    this.name = 'ImportMappingTemplateFormatMismatchError';
+  }
+}
+
+/** A mapping that cannot apply to the file, such as a sheet for a CSV. */
+export class ImportMappingNotApplicableError extends Error {
+  public constructor() {
+    super('The column mapping does not apply to this file format.');
+    this.name = 'ImportMappingNotApplicableError';
+  }
+}
+
+/** Formats read as a table, where a column mapping applies (US-073). */
+const tabularFormats: readonly ImportFormat[] = ['csv', 'xlsx'];
+
 /** Parsers by format; a format without a parser is not available yet. */
 export class StatementParserRegistry {
   private readonly parsers = new Map<ImportFormat, StatementParser>();
@@ -122,6 +146,10 @@ export type CreateImportBatchCommand = Readonly<{
   /** Read in memory only; never persisted (ADR-051, RN-044). */
   bytes: Uint8Array;
   declaredFormat?: ImportFormat | undefined;
+  /** Explicit column mapping (CSV, XLSX); ignored for OFX and JSON. */
+  mapping?: ImportMapping | undefined;
+  /** Saved template whose mapping applies; owner-scoped. */
+  templateId?: string | undefined;
 }>;
 
 export type ImportPageQuery = Readonly<{ offset?: number; limit?: number }>;
@@ -146,6 +174,10 @@ export class CreateImportBatchUseCase {
     private readonly digest: ContentDigest,
     private readonly clock: Clock,
     private readonly identifiers: IdentifierGenerator,
+    private readonly templates: Pick<
+      ImportMappingTemplateRepository,
+      'findByIdForOwner'
+    > = { findByIdForOwner: () => Promise.resolve(null) },
   ) {}
 
   public async execute(
@@ -165,6 +197,7 @@ export class CreateImportBatchUseCase {
     const parser = this.parsers.get(format);
     if (parser === null) throw new ImportFormatUnavailableError();
 
+    const tabular = tabularFormats.includes(format);
     const at = this.clock.now();
     const contentSha256 = this.digest.sha256Hex(command.bytes);
     const request: IdempotencyRequest = {
@@ -175,6 +208,12 @@ export class CreateImportBatchUseCase {
         accountId: command.accountId.toLowerCase(),
         contentSha256,
         format,
+        ...(tabular && command.mapping !== undefined
+          ? { mapping: canonicalImportMappingJson(command.mapping) }
+          : {}),
+        ...(tabular && command.templateId !== undefined
+          ? { templateId: command.templateId.toLowerCase() }
+          : {}),
       },
       requestedAt: at,
     };
@@ -186,6 +225,9 @@ export class CreateImportBatchUseCase {
       command.accountId,
     );
     if (currency === null) throw new ImportAccountUnavailableError();
+    const { mapping, mappingTemplateId } = tabular
+      ? await this.resolveMapping(command, format)
+      : { mapping: null, mappingTemplateId: null };
 
     const batch = ImportBatch.receive({
       accountId: command.accountId.toLowerCase(),
@@ -194,12 +236,15 @@ export class CreateImportBatchUseCase {
       fileName: command.fileName,
       format,
       id: this.identifiers.generate(),
+      mapping,
+      mappingTemplateId,
       ownerId: command.actorId,
       receivedAt: at,
     });
     batch.startValidation(at);
     const parsed = parser.parse({
       bytes: command.bytes,
+      mapping,
       maxRows: IMPORT_MAX_ROWS,
     });
     let rows: StagedRowRecord[] = [];
@@ -230,6 +275,91 @@ export class CreateImportBatchUseCase {
       serializeImportBatchResponse,
     );
     return parseImportBatchResponse(stored);
+  }
+
+  /** An explicit mapping wins; otherwise the owner's template, if any. */
+  private async resolveMapping(
+    command: CreateImportBatchCommand,
+    format: ImportFormat,
+  ): Promise<{
+    mapping: ImportMapping | null;
+    mappingTemplateId: string | null;
+  }> {
+    if (command.mapping !== undefined) {
+      if (format === 'csv' && command.mapping.sheet !== undefined) {
+        throw new ImportMappingNotApplicableError();
+      }
+      return { mapping: command.mapping, mappingTemplateId: null };
+    }
+    if (command.templateId === undefined) {
+      return { mapping: null, mappingTemplateId: null };
+    }
+    const template = await this.templates.findByIdForOwner(
+      command.templateId,
+      command.actorId,
+    );
+    if (template === null) throw new ImportMappingTemplateNotFoundError();
+    if (template.format !== format) {
+      throw new ImportMappingTemplateFormatMismatchError();
+    }
+    return { mapping: template.mapping, mappingTemplateId: template.id };
+  }
+}
+
+export type ImportFileInspectionResult = Readonly<{
+  format: ImportFormat;
+  /** Whether a column mapping applies (CSV, XLSX). */
+  mappingApplicable: boolean;
+  sheets: readonly StatementSheetPreview[];
+  suggestedMapping: ImportMapping | null;
+  /** Why the content could not be read; null when it was. */
+  failureCode: StatementParseFailure | null;
+}>;
+
+/**
+ * Reads a file in memory to show its sheets and columns before mapping
+ * (US-073). Nothing is persisted and no content is logged (ADR-051).
+ */
+export class InspectImportFileUseCase {
+  public constructor(
+    private readonly inspector: ImportFileInspector,
+    private readonly parsers: StatementParserRegistry,
+  ) {}
+
+  public execute(
+    command: Readonly<{
+      fileName: string;
+      bytes: Uint8Array;
+      declaredFormat?: ImportFormat | undefined;
+    }>,
+  ): ImportFileInspectionResult {
+    if (command.bytes.byteLength > IMPORT_MAX_FILE_BYTES) {
+      throw new ImportFileTooLargeError();
+    }
+    const inspection = this.inspector.inspect({
+      bytes: command.bytes,
+      declaredFormat: command.declaredFormat,
+      fileName: command.fileName,
+    });
+    if (!inspection.ok) throw new ImportFileRejectedError(inspection.reason);
+    const format = inspection.format;
+    const parser = this.parsers.get(format);
+    if (parser === null) throw new ImportFormatUnavailableError();
+    const mappingApplicable = tabularFormats.includes(format);
+    const empty = { sheets: [], suggestedMapping: null };
+    if (!mappingApplicable || parser.preview === undefined) {
+      return { ...empty, failureCode: null, format, mappingApplicable };
+    }
+    const preview = parser.preview({ bytes: command.bytes });
+    return preview.ok
+      ? {
+          failureCode: null,
+          format,
+          mappingApplicable,
+          sheets: preview.sheets,
+          suggestedMapping: preview.suggestedMapping,
+        }
+      : { ...empty, failureCode: preview.reason, format, mappingApplicable };
   }
 }
 
@@ -382,9 +512,17 @@ export function parseImportBatchResponse(response: string): ImportBatch {
   const raw = JSON.parse(response) as Omit<
     ImportBatchSnapshot,
     'createdAt' | 'updatedAt' | 'discardedAt'
-  > & { createdAt: string; updatedAt: string; discardedAt: string | null };
+  > & {
+    createdAt: string;
+    updatedAt: string;
+    discardedAt: string | null;
+    mapping?: ImportBatchSnapshot['mapping'];
+    mappingTemplateId?: string | null;
+  };
   return ImportBatch.restore({
     ...raw,
+    mapping: raw.mapping ?? null,
+    mappingTemplateId: raw.mappingTemplateId ?? null,
     createdAt: new Date(raw.createdAt),
     discardedAt: raw.discardedAt === null ? null : new Date(raw.discardedAt),
     updatedAt: new Date(raw.updatedAt),

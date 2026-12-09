@@ -12,7 +12,7 @@ export const importMultipartOptions: FastifyMultipartBaseOptions = {
   limits: {
     fieldNameSize: 32,
     fields: 4,
-    fieldSize: 1024,
+    fieldSize: 2048,
     fileSize: IMPORT_MAX_FILE_BYTES,
     files: IMPORT_MAX_FILES,
     headerPairs: 50,

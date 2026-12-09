@@ -1,5 +1,10 @@
 import { Currency, type CurrencySnapshot } from '../money/currency.js';
 import {
+  canonicalImportMappingJson,
+  parseImportMapping,
+  type ImportMapping,
+} from './import-mapping.js';
+import {
   IMPORT_FILE_NAME_MAX_LENGTH,
   IMPORT_MAX_ROWS,
 } from './import-limits.js';
@@ -45,6 +50,10 @@ export type ImportBatchSnapshot = Readonly<{
   currency: CurrencySnapshot;
   contentSha256: string;
   totals: ImportBatchTotals;
+  /** Column mapping applied to a tabular file (US-073); null otherwise. */
+  mapping: ImportMapping | null;
+  /** Saved template the mapping came from, kept for traceability. */
+  mappingTemplateId: string | null;
   createdAt: Date;
   updatedAt: Date;
   discardedAt: Date | null;
@@ -118,6 +127,8 @@ export class ImportBatch {
       currency: Currency;
       contentSha256: string;
       receivedAt: Date;
+      mapping?: ImportMapping | null | undefined;
+      mappingTemplateId?: string | null | undefined;
     }>,
   ): ImportBatch {
     return new ImportBatch(
@@ -131,6 +142,8 @@ export class ImportBatch {
         fileName: minimizeImportFileName(input.fileName),
         format: input.format,
         id: input.id,
+        mapping: input.mapping ?? null,
+        mappingTemplateId: input.mappingTemplateId ?? null,
         ownerId: input.ownerId,
         status: 'received',
         totals: { invalid: 0, rows: 0, valid: 0 },
@@ -283,9 +296,18 @@ function validated(snapshot: ImportBatchSnapshot): ImportBatchSnapshot {
   if (snapshot.updatedAt.getTime() < snapshot.createdAt.getTime()) {
     throw new InvalidImportBatchError('Update cannot precede creation.');
   }
+  if (snapshot.mappingTemplateId !== null && snapshot.mapping === null) {
+    throw new InvalidImportBatchError('A template id needs its mapping.');
+  }
   return {
     ...snapshot,
     currency: { ...snapshot.currency },
+    mapping:
+      snapshot.mapping === null
+        ? null
+        : parseImportMapping(
+            JSON.parse(canonicalImportMappingJson(snapshot.mapping)),
+          ),
     totals: { ...snapshot.totals },
   };
 }
