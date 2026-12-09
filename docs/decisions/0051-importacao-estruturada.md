@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceita para a US-071 (SESHAT-87). Vale para toda a Sprint 12 (US-071 a US-075).
+Aceita para a US-071 (SESHAT-87) e ampliada na US-073 (SESHAT-89). Vale para toda a Sprint 12 (US-071 a US-075).
 
 ## Contexto
 
@@ -20,23 +20,65 @@ A arquitetura (doc 10, §10) prevê upload temporário em object storage, proces
 
 **Validação do arquivo (RNF-030).** O nome é reduzido ao nome-base, sem caminho nem caracteres de controle, com no máximo 120 caracteres. A extensão (`.ofx`, `.csv`, `.json`, `.xlsx`) define o formato. Um formato informado pelo cliente precisa coincidir com ela. O conteúdo é conferido: XLSX precisa da assinatura ZIP; CSV, OFX e JSON precisam ser texto, sem bytes nulos ou de controle e sem assinatura binária conhecida (PNG, PDF, ZIP, GIF, JPEG, executáveis). JSON começa por `{` ou `[`, e OFX tem `OFXHEADER` ou `<OFX>`. Arquivo recusado retorna 415 (`IMPORT_UNSUPPORTED_FILE`) sem gravar lote. Conteúdo com o tipo certo, mas ilegível (por exemplo, sem as colunas esperadas), gera um lote `failed` com o código do motivo e nenhuma linha.
 
-**Transporte.** `POST /api/v1/imports` recebe `multipart/form-data` (`file`, `accountId`, `format` opcional) pelo `@fastify/multipart`, com limites explícitos: `fileSize` 5 MiB, `files` 1, `fields` 4, `parts` 5, `fieldSize` 1 KiB. A requisição exige `Idempotency-Key`. A rota BFF do web fica para a US-073, porque `apps/web/lib/forward-to-api.ts` limita o JSON a 16 KB e precisa de uma rota própria para multipart.
+**Transporte.** `POST /api/v1/imports` recebe `multipart/form-data` (`file`, `accountId`, `format` opcional) pelo `@fastify/multipart`, com limites explícitos: `fileSize` 5 MiB, `files` 1, `fields` 4, `parts` 5, `fieldSize` 2 KiB (1 KiB até a US-073, que passou a enviar o mapeamento como campo). A requisição exige `Idempotency-Key`. A rota BFF do web fica para a US-073, porque `apps/web/lib/forward-to-api.ts` limita o JSON a 16 KB e precisa de uma rota própria para multipart.
 
 **Leitores.** Um novo pacote `packages/importers` (`@seshat/importers`) implementa as portas da aplicação: `ImportFileInspector` (validação do tipo real), `StatementParser` (um por formato, num registro), e `ContentDigest` (SHA-256). O pacote pode importar Domain e as portas de Application, mas não Database, apps, NestJS, Prisma, Next ou React (regra em `tools/architecture-rules.mjs`). Cada leitor recebe os bytes e devolve linhas brutas normalizadas (data ISO, valor decimal com ponto e sinal, descrição, identificador externo, contraparte) ou uma falha de leitura. A validação de cada linha é do Domain (`stageImportRow`), com a moeda da conta de destino.
 
 - CSV: `csv-parse` (US-071 entrega um leitor mínimo com cabeçalho `data,descricao,valor` ou separado por `;`, vírgula decimal pt-BR e datas ISO ou `dd/mm/aaaa`; a US-072 o completa).
   - Cada arquivo usa uma única convenção decimal. Vale a vírgula pt-BR quando algum valor tem vírgula decimal (ou `.ddd,`). Vale o ponto decimal quando algum valor termina em `.d` ou `.dd`, ou quando o separador é `,` e nenhum valor usa vírgula decimal. Sem indício, ou com indícios conflitantes, só inteiros são lidos: um `1.234` isolado nunca é adivinhado e vira `invalid_amount`.
-  - US-072: cabeçalhos aceitos sem diferença de maiúsculas, acentos ou espaços repetidos — data (`data`, `date`, `data lançamento`), descrição (`descrição`, `histórico`, `description`, `memo`), valor (`valor`, `amount`, `value`) ou as colunas `débito` e `crédito`, e opcionais `id`/`identificador`/`fitid`, `tipo`/`type` (`receita`/`despesa`, `credit`/`debit`, `C`/`D`) e `favorecido`/`contraparte`/`payee`. O separador (`,`, `;` ou tabulação) é o mais frequente no cabeçalho fora de aspas. Débito e crédito preenchidos na mesma linha geram `conflicting_amount`; crédito negativo gera `invalid_amount` (débito negativo é aceito). Um valor negativo marcado como receita na coluna de tipo gera `conflicting_kind`: o sinal nunca é invertido em silêncio. Sem as colunas obrigatórias, o lote falha com `unknown_columns` (o mapeamento chega na US-073).
+  - US-072: cabeçalhos aceitos sem diferença de maiúsculas, acentos ou espaços repetidos — data (`data`, `date`, `data lançamento`), descrição (`descrição`, `histórico`, `description`, `memo`), valor (`valor`, `amount`, `value`) ou as colunas `débito` e `crédito`, e opcionais `id`/`identificador`/`fitid`, `tipo`/`type` (`receita`/`despesa`, `credit`/`debit`, `C`/`D`) e `favorecido`/`contraparte`/`payee`. O separador (`,`, `;` ou tabulação) é o mais frequente no cabeçalho fora de aspas. Débito e crédito preenchidos na mesma linha geram `conflicting_amount`; crédito negativo gera `invalid_amount` (débito negativo é aceito). Um valor negativo marcado como receita na coluna de tipo gera `conflicting_kind`: o sinal nunca é invertido em silêncio. Sem as colunas obrigatórias e sem mapeamento, o lote falha com `unknown_columns`; com mapeamento (US-073), os apelidos não são usados. A partir da US-073, um CSV só com a coluna `débito` (sem `crédito`) também precisa de mapeamento.
 - OFX (US-072): leitor próprio, sem biblioteca XML, para OFX 1.x (SGML, com tags folha sem fechamento) e 2.x (XML). Qualquer declaração `<!` que não seja comentário (`DOCTYPE`, `ENTITY`, `CDATA`) faz o lote falhar com `unsafe_content`; só as entidades predefinidas e as referências numéricas são decodificadas. Comentários são removidos em tempo linear e um comentário sem fechamento torna o arquivo ilegível (`unreadable_content`). Uma tag cujo nome nunca aparece fechada no arquivo é folha SGML: termina com seu texto ou, vazia, na tag seguinte, sem engolir as irmãs. Um `<` que não inicia tag válida é texto. Lê `STMTTRN` de `BANKMSGSRSV1` e `CREDITCARDMSGSRSV1`. `DTPOSTED` mantém a data civil escrita, sem converter fuso. O sinal de `TRNAMT` define o tipo. `FITID` vira o identificador externo. Com `NAME` e `MEMO`, `MEMO` é a descrição e `NAME` a contraparte. `CURDEF` diferente da moeda da conta marca cada linha com `currency_mismatch`, sem recusar o arquivo. `CURRENCY/CURSYM` na transação substitui o `CURDEF` daquela linha; `ORIGCURRENCY` não, porque o valor já foi convertido para o `CURDEF` (OFX 2.1.1, §5.2). `CHARSET:1252` ou `ENCODING` definem a decodificação.
 - JSON (US-072): formato versionado `{ "format": "seshat-import", "version": 1, "currency", "transactions": [{ "date", "description", "amount", "kind", "externalId"?, "counterparty"? }] }`, validado manualmente (o pacote não depende de Zod, e a US-072 não adiciona dependências). O valor é texto decimal sem sinal e `kind` define o sinal; valor numérico vira o erro de linha `amount_must_be_string`. Raiz errada falha com `unrecognized_layout`, versão desconhecida com `unsupported_version`.
-- XLSX: ExcelJS (US-073).
+- XLSX (US-073): leitor próprio em `packages/importers/src/xlsx`, com `node:zlib` e o mesmo leitor XML linear, sem ExcelJS (desvio do doc 09, §10; ver abaixo).
+  - ZIP: lê o diretório central a partir do registro final (procurado só nos últimos 64 KiB + 22 bytes). Aceita apenas os métodos _stored_ e _deflate_. Recusa ZIP64, entradas cifradas, nomes com caminho absoluto, `..`, `\`, letra de unidade ou duplicados, mais de 200 entradas, mais de 50 MiB descompactados somados e taxa de compressão acima de 100 em entradas com mais de 64 KiB. Cada entrada é descompactada com `inflateRawSync` e `maxOutputLength` igual ao tamanho declarado: uma entrada que mente o tamanho torna o lote `unsafe_content`. O CRC não é conferido (o conteúdo é validado pelo próprio leitor).
+  - Pacote: `[Content_Types].xml` precisa declarar a planilha principal (`spreadsheetml.sheet.main+xml`). `xl/vbaProject.bin` ou tipo `macroEnabled`/`vbaProject` é recusado (415, motivo `macro_enabled`); arquivo OLE (XLS antigo) e ZIP que não é planilha são recusados como assinatura errada. As verificações de ZIP rodam já na inspeção: uma bomba de compressão retorna 415 com motivo `unsafe_archive`, sem gravar lote.
+  - Leitura: `workbook.xml` (nomes das abas, `date1904`) e suas relações (só planilhas e `sharedStrings`; destinos externos são ignorados), `sharedStrings.xml`, strings em linha e células de cada aba. Até 100 colunas, 50 abas, 4 096 caracteres por célula e as primeiras 10 000 linhas de dados (mais que isso falha com `too_many_rows`). Uma tag `<!DOCTYPE`/`<!ENTITY` falha com `unsafe_content`.
+  - Fórmulas nunca são avaliadas: célula com `<f>` numa coluna mapeada gera o erro de linha `formula_cell` (ação `replace_formula_with_value`) naquele campo, mesmo com valor em cache.
+  - Datas seriais usam aritmética inteira de dias, sem `Date` local: sistema 1900 com o dia 60 inexistente (29/02/1900 do Excel é inválido) ou `date1904`. A fração do dia é ignorada.
+  - Números são lidos como texto decimal, com expoente resolvido por aritmética de strings e arredondamento a 15 algarismos significativos (o que o Excel mostra), sem artefatos de ponto flutuante: `82.349999999999994` vira `82.35`.
+
+**Mapeamento de colunas (US-073, RF-076).** CSV e XLSX usam o mesmo modelo de tabela e o mesmo mapeamento canônico, versionado:
+
+```json
+{
+  "version": 1,
+  "sheet": "Extrato",
+  "headerRow": 1,
+  "columns": {
+    "date": 0,
+    "description": 1,
+    "amount": 2,
+    "kind": 3,
+    "externalId": 4,
+    "counterparty": 5
+  },
+  "decimalConvention": "auto",
+  "dateFormat": "auto"
+}
+```
+
+- Colunas por índice a partir de 0; `headerRow` a partir de 1 (as linhas de dados vêm depois dela; linhas vazias são ignoradas). `date` e `description` são obrigatórias; mapeia-se `amount` **ou** `debit` e `credit` juntos; cada coluna uma vez só. `decimalConvention`: `auto`, `pt-BR` ou `dot`. `dateFormat`: `auto`, `dd/mm/yyyy`, `yyyy-mm-dd` ou `mm/dd/yyyy`. `sheet` só vale para XLSX (sem ela, a primeira aba).
+- O mapeamento nunca carrega valores do extrato. Coluna mapeada além da largura do cabeçalho, ou aba inexistente, faz o lote falhar com `unknown_columns`. As regras de normalização são as do CSV (sinal, débito/crédito, tipo, `conflicting_kind`).
+- OFX e JSON ignoram o mapeamento.
+
+**Fluxo do mapeamento.** Como o arquivo não é guardado, o mapeamento acontece antes do staging:
+
+1. `POST /api/v1/imports/inspect` (multipart, mesmos limites e validações; campos `file` e `format` opcional) lê o arquivo em memória e devolve o formato, `mappingApplicable`, as abas (nome, rótulos da linha 1 por índice, até 5 linhas de amostra como texto), um mapeamento sugerido pelos apelidos de cabeçalho (ou `null`) e `failureCode` quando o conteúdo é ilegível. Não grava nada, não exige `Idempotency-Key` e não registra conteúdo em log.
+2. O navegador reenvia o arquivo em `POST /api/v1/imports` com `mapping` (JSON em texto, até 2 KiB, validado por Zod e pelo Domain) **ou** `templateId` (UUID de um modelo do titular). Os dois juntos retornam 400. Modelo de outro titular retorna 404; modelo de outro formato retorna 422 (`IMPORT_TEMPLATE_FORMAT_MISMATCH`).
+3. Mudar o mapeamento é reenviar o arquivo e descartar o lote anterior.
+
+O lote guarda o mapeamento aplicado (`import_batches.mapping`, jsonb canônico) e o modelo de origem (`mapping_template_id`, sem FK: o modelo pode ser apagado e o lote mantém a cópia), devolvidos no detalhe do lote como `mapping` e `mappingTemplateId` (RF-079). Na idempotência, o conteúdo normalizado inclui o mapeamento canônico e o `templateId` quando o formato é tabular.
+
+**Modelos de mapeamento (US-073).** `GET/POST /api/v1/import-mapping-templates` e `PUT/DELETE /api/v1/import-mapping-templates/:id`, sempre filtrados pelo titular (outro titular: 404). Nome sem espaços nas pontas, 1 a 80 caracteres, sem caracteres de controle, único por titular (409 `IMPORT_TEMPLATE_NAME_TAKEN`); formato `csv` ou `xlsx`; o mapeamento canônico vai em `column_map`. `PUT` exige a `version` atual (409 `IMPORT_TEMPLATE_VERSION_CONFLICT` quando desatualizada). A listagem é ordenada pelo nome e limitada a 200 modelos.
+
 - Célula que começa com `=`, `+`, `-` ou `@` é sempre texto. Nada é avaliado. Um valor como `=1+1` é inválido.
 
 **Modelo de dados.**
 
 - `import_batches`: titular, conta de destino (FK composta com o titular, `RESTRICT`), nome minimizado, formato, estado, código de falha, moeda e escala da conta, totais (`total_rows`, `valid_rows`, `invalid_rows`), `content_sha256`, instantes e versão.
 - `import_staged_rows`: lote (FK `CASCADE`), número da linha, campos normalizados (`occurred_on`, `kind`, `amount_minor_units` sem sinal, descrição, identificador externo, contraparte), `validation_errors` (jsonb com `{ code, field }` por erro; a ação sugerida é derivada do código, e linhas antigas com códigos simples continuam legíveis), campos editados anuláveis para a US-074 e campos de duplicidade anuláveis para a US-075 (`duplicate_status`, `duplicate_candidate_transaction_id`, `duplicate_evidence`, `duplicate_decision`).
-- `import_mapping_templates`: modelos de mapeamento por titular, nome e formato (`column_map` jsonb) para a US-073.
+- `import_mapping_templates`: modelos de mapeamento por titular, nome e formato (`column_map` jsonb com o mapeamento canônico), usados desde a US-073.
+- `import_batches.mapping` (jsonb, objeto) e `import_batches.mapping_template_id` (uuid, só com `mapping`), da migração `20261209120000_add_import_batch_mapping` (US-073).
 - `transactions.import_batch_id` (FK composta com o titular, `ON DELETE RESTRICT`) e `transactions.external_id`, ambos anuláveis. O vínculo é permanente (INV-032). O staging nunca grava `transactions` (INV-030).
 
 **Idempotência.** O upload usa a ADR-035 com a operação `import-batch.create`. O conteúdo normalizado é a conta, o formato e o SHA-256 dos bytes. O titular já faz parte da chave. Repetir a mesma chave com o mesmo arquivo devolve o mesmo lote sem duplicar o staging; outro arquivo com a mesma chave retorna 409. O lote, as linhas e o registro de idempotência são gravados numa única transação.
@@ -51,6 +93,7 @@ A arquitetura (doc 10, §10) prevê upload temporário em object storage, proces
 
 - `@fastify/multipart` (API): leitor multipart oficial do Fastify, com limites por arquivo, campo e parte que interrompem o fluxo antes de ler bytes demais. Ler multipart à mão exigiria reimplementar o parser de fronteiras.
 - `csv-parse` (importers): leitor CSV maduro, sem dependências em tempo de execução, que trata aspas, separadores, BOM e quebras de linha conforme a RFC 4180 e permite parar após N registros.
+- XLSX sem dependência nova (US-073): o ExcelJS previsto no doc 09 traria uma árvore de dependências grande, avaliação de objetos que não usamos e pouco controle sobre os limites de descompactação. O XLSX que a importação precisa (valores de células, strings compartilhadas, datas seriais) cabe num leitor pequeno sobre `node:zlib`, com os limites de ZIP explícitos acima e testes de bomba de compressão, entrada mentirosa, travessia de caminho, macros, OLE, ZIP truncado e entrada hostil de 5 MiB em menos de 1 segundo.
 
 ## Consequências
 
