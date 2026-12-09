@@ -53,7 +53,10 @@ type Props = Readonly<{
   templateName: string | null;
   ids: ReviewControlIds;
   accountName: (accountId: string) => string;
-  /** A review call (edit, exclude, include) is in flight. */
+  /**
+   * A review call (edit, exclude, include) or the confirmation is in flight:
+   * row actions wait for it.
+   */
   reviewBusy: boolean;
   feedback: ReviewFeedback | null;
   feedbackRef: RefObject<HTMLParagraphElement | null>;
@@ -279,18 +282,22 @@ export function BatchPreview({
                 : 'Nenhuma linha com problemas a resolver.'}
             </p>
           )}
+          {/* Outside the scroll region so the label is never clipped. */}
+          <p className="import-rows-label" id={ids.rowsCaption}>
+            Linhas da prévia ({first}–{last} de {rows.totalCount})
+            {onlyNeedingReview &&
+              `, mostrando ${String(shown.length)} com problemas`}
+          </p>
           <div
-            aria-labelledby="import-rows-caption"
+            aria-labelledby={ids.rowsCaption}
             className="table-scroll"
             role="region"
             tabIndex={0}
           >
-            <table className="stack-table">
-              <caption id="import-rows-caption">
-                Linhas da prévia ({first}–{last} de {rows.totalCount})
-                {onlyNeedingReview &&
-                  `, mostrando ${String(shown.length)} com problemas`}
-              </caption>
+            <table
+              aria-labelledby={ids.rowsCaption}
+              className="stack-table import-rows"
+            >
               <thead>
                 <tr>
                   <th scope="col">Linha</th>
@@ -302,7 +309,11 @@ export function BatchPreview({
                   <th scope="col">Identificador externo</th>
                   <th scope="col">Contraparte</th>
                   <th scope="col">Problemas</th>
-                  {reviewable && <th scope="col">Ações</th>}
+                  {reviewable && (
+                    <th className="import-row-actions-cell" scope="col">
+                      Ações
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody aria-busy={loadingRows}>
@@ -351,7 +362,10 @@ export function BatchPreview({
                       )}
                     </td>
                     {reviewable && (
-                      <td data-label="Ações">
+                      <td
+                        className="import-row-actions-cell"
+                        data-label="Ações"
+                      >
                         <div className="import-row-actions">
                           {!row.excluded && (
                             <button

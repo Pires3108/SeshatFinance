@@ -1,5 +1,6 @@
 import type {
   ImportBatch,
+  ImportBatchDetails,
   ImportRow,
   ImportRowEdit,
   ImportSummary,
@@ -294,16 +295,51 @@ export function remainingMessage(invalid: number): string {
  * One idempotency key per batch version: a retry of the same version reuses
  * it, any review action (which bumps the version) starts a new one.
  */
-export type ConfirmKey = Readonly<{ version: number; key: string }>;
+export type ConfirmKey = Readonly<{
+  batchId: string;
+  version: number;
+  key: string;
+}>;
 
 export function confirmKeyFor(
   current: ConfirmKey | null,
+  batchId: string,
   version: number,
   newKey: () => string,
 ): ConfirmKey {
-  return current !== null && current.version === version
+  return current !== null &&
+    current.batchId === batchId &&
+    current.version === version
     ? current
-    : { key: newKey(), version };
+    : { batchId, key: newKey(), version };
+}
+
+/**
+ * Whether a row leaves the list once reviewed: with "only rows to fix" on,
+ * a row that no longer needs review disappears, so focus must move to the
+ * message that announces the change instead of falling to the page.
+ */
+export function leavesFilteredView(
+  row: ImportRow,
+  onlyNeedingReview: boolean,
+): boolean {
+  return onlyNeedingReview && !needsReview(row);
+}
+
+export type ConfirmedImport = Readonly<{
+  accountId: string;
+  count: number;
+}>;
+
+/**
+ * A reload can find the batch already confirmed (another tab, a lost
+ * response): the screen then shows the outcome, not a dead preview.
+ */
+export function confirmedImport(
+  details: ImportBatchDetails,
+): ConfirmedImport | null {
+  if (details.batch.status !== 'confirmed') return null;
+  return { accountId: details.batch.accountId, count: details.summary.valid };
 }
 
 export type ReviewControlIds = Readonly<{
@@ -318,13 +354,16 @@ export type ReviewControlIds = Readonly<{
   confirmHeading: string;
   confirmError: string;
   confirmBlocker: string;
+  confirmStepBlocker: string;
   remaining: string;
+  rowsCaption: string;
 }>;
 
 /** Distinct ids for every control of the review step, from one useId. */
 export function reviewControlIds(base: string): ReviewControlIds {
   return {
     confirmBlocker: `${base}-confirm-blocker`,
+    confirmStepBlocker: `${base}-confirm-step-blocker`,
     confirmError: `${base}-confirm-error`,
     confirmHeading: `${base}-confirm-heading`,
     editError: (field: EditField) => `${base}-edit-${field}-error`,
@@ -335,6 +374,7 @@ export function reviewControlIds(base: string): ReviewControlIds {
     effectsCaption: `${base}-effects-caption`,
     filter: `${base}-filter`,
     remaining: `${base}-remaining`,
+    rowsCaption: `${base}-rows-caption`,
     summaryHeading: `${base}-summary-heading`,
   };
 }

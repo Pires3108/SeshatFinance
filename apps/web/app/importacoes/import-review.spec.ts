@@ -14,11 +14,13 @@ import {
 import { rowErrorMessage } from './import-messages';
 import {
   confirmBlocker,
+  confirmedImport,
   confirmKeyFor,
   editAmountText,
   editDraftFromRow,
   formatSignedAmount,
   importedMessage,
+  leavesFilteredView,
   needsReview,
   parseEditAmount,
   reloadsAfter,
@@ -268,10 +270,47 @@ describe('review state', () => {
   it('keeps one idempotency key per batch version', () => {
     let next = 0;
     const newKey = (): string => `key-${String(++next)}`;
-    const first = confirmKeyFor(null, 4, newKey);
-    expect(confirmKeyFor(first, 4, newKey)).toBe(first);
-    const bumped = confirmKeyFor(first, 5, newKey);
-    expect(bumped).toEqual({ key: 'key-2', version: 5 });
+    const first = confirmKeyFor(null, batch.id, 4, newKey);
+    expect(confirmKeyFor(first, batch.id, 4, newKey)).toBe(first);
+    const bumped = confirmKeyFor(first, batch.id, 5, newKey);
+    expect(bumped).toEqual({ batchId: batch.id, key: 'key-2', version: 5 });
+  });
+
+  it('never reuses a key for another batch at the same version', () => {
+    let next = 0;
+    const newKey = (): string => `key-${String(++next)}`;
+    const first = confirmKeyFor(null, batch.id, 4, newKey);
+    const other = confirmKeyFor(first, 'another-batch', 4, newKey);
+    expect(other).toEqual({
+      batchId: 'another-batch',
+      key: 'key-2',
+      version: 4,
+    });
+  });
+
+  it('moves focus to the message only when the filter hides the reviewed row', () => {
+    const excluded = { ...row, excluded: true };
+    const fixed = { ...row, edited: true, errors: [] };
+    expect(leavesFilteredView(excluded, true)).toBe(true);
+    expect(leavesFilteredView(fixed, true)).toBe(true);
+    expect(leavesFilteredView(row, true)).toBe(false);
+    expect(leavesFilteredView(excluded, false)).toBe(false);
+    expect(leavesFilteredView({ ...row, excluded: false }, false)).toBe(false);
+  });
+
+  it('shows the outcome when a reload finds the batch confirmed', () => {
+    const page = {
+      batch,
+      rows: { items: [row], limit: 50, offset: 0, totalCount: 1 },
+      summary: { ...summary, invalid: 0 },
+    };
+    expect(confirmedImport(page)).toBeNull();
+    expect(
+      confirmedImport({ ...page, batch: { ...batch, status: 'discarded' } }),
+    ).toBeNull();
+    expect(
+      confirmedImport({ ...page, batch: { ...batch, status: 'confirmed' } }),
+    ).toEqual({ accountId: batch.accountId, count: 2 });
   });
 
   it('explains review failures in pt-BR and reloads stale batches', () => {
@@ -360,6 +399,8 @@ describe('review control ids', () => {
       ids.confirmHeading,
       ids.confirmError,
       ids.confirmBlocker,
+      ids.confirmStepBlocker,
+      ids.rowsCaption,
       ...fields.flatMap((field) => [
         ids.editField(field),
         ids.editError(field),

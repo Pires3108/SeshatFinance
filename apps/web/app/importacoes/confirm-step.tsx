@@ -11,7 +11,12 @@ type Props = Readonly<{
   summary: ImportSummary;
   ids: ReviewControlIds;
   accountName: (accountId: string) => string;
+  /** A confirmation or a review call is in flight. */
   busy: boolean;
+  /** True while the confirmation itself is in flight. */
+  confirming: boolean;
+  /** Why the batch cannot be confirmed now (confirmBlocker); null when it can. */
+  blocker: string | null;
   error: string | null;
   onConfirm: () => void;
   onBack: () => void;
@@ -29,6 +34,8 @@ export function ConfirmStep({
   ids,
   accountName,
   busy,
+  confirming,
+  blocker,
   error,
   onConfirm,
   onBack,
@@ -80,15 +87,23 @@ export function ConfirmStep({
           {error}
         </p>
       )}
+      {blocker !== null && (
+        <p className="form-message error" id={ids.confirmStepBlocker}>
+          {blocker}
+        </p>
+      )}
       <div className="account-actions">
         <button
-          aria-busy={busy}
+          aria-busy={confirming}
+          aria-describedby={
+            blocker === null ? undefined : ids.confirmStepBlocker
+          }
           className="primary-action"
-          disabled={busy}
+          disabled={busy || blocker !== null}
           onClick={onConfirm}
           type="button"
         >
-          {busy ? 'Confirmando…' : 'Confirmar importação'}
+          {confirming ? 'Confirmando…' : 'Confirmar importação'}
         </button>
         <button disabled={busy} onClick={onBack} type="button">
           Voltar à revisão

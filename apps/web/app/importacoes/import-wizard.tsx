@@ -47,20 +47,24 @@ import { importErrorMessage, failureMessage } from './import-messages';
 import { acceptedExtensions, fileProblem } from './import-presentation';
 import {
   confirmBlocker,
+  confirmedImport,
   confirmKeyFor,
   entriesLabel,
   importedMessage,
+  leavesFilteredView,
   reloadsAfter,
   reviewControlIds,
   reviewErrorMessage,
   type ConfirmKey,
+  type ConfirmedImport,
   type EditValues,
   type ReviewAction,
 } from './import-review';
 import { MappingStep, type TemplateFeedback } from './mapping-step';
 
 type Phase = 'choose' | 'mapping' | 'preview' | 'done';
-type Confirmed = Readonly<{ accountId: string; count: number }>;
+/** `elsewhere`: a reload found the batch already confirmed. */
+type Confirmed = ConfirmedImport & Readonly<{ elsewhere: boolean }>;
 type Access = 'ok' | 'unauthorized' | 'forbidden';
 type LoadState = 'loading' | 'ready' | 'unavailable';
 
@@ -450,6 +454,16 @@ export function ImportWizard(): ReactNode {
         setDetails(data);
         setOffset(nextOffset);
         setRowsState('ready');
+        const outcome = confirmedImport(data);
+        if (outcome !== null) {
+          setEditingRowId(null);
+          setConfirmOpen(false);
+          setConfirmError(null);
+          confirmKeyRef.current = null;
+          replacedBatchRef.current = null;
+          setConfirmed({ ...outcome, elsewhere: true });
+          setPhase('done');
+        }
         return true;
       } catch {
         setRowsState('unavailable');
@@ -698,11 +712,15 @@ export function ImportWizard(): ReactNode {
   }
 
   async function toggleExclusion(row: ImportRow): Promise<void> {
+    // The final summary would be stale: any row change closes it.
+    setConfirmOpen(false);
+    setConfirmError(null);
     const result = await review(row, row.excluded ? 'include' : 'exclude');
     if (result === null) return;
     if (result.row.excluded && editingRowId === row.id) setEditingRowId(null);
     setFeedback({
-      focus: false,
+      // The toggled button stays unless the filter hides the row (R-02).
+      focus: leavesFilteredView(result.row, onlyNeedingReview),
       kind: 'success',
       text: result.row.excluded
         ? `Linha ${String(result.row.rowNumber)} excluída: não será lançada.`
@@ -726,8 +744,11 @@ export function ImportWizard(): ReactNode {
     if (details === null || confirming) return;
     const { batch, summary } = details;
     if (confirmBlocker(batch, summary) !== null) return;
-    const key = confirmKeyFor(confirmKeyRef.current, batch.version, () =>
-      crypto.randomUUID(),
+    const key = confirmKeyFor(
+      confirmKeyRef.current,
+      batch.id,
+      batch.version,
+      () => crypto.randomUUID(),
     );
     confirmKeyRef.current = key;
     setConfirming(true);
@@ -772,6 +793,7 @@ export function ImportWizard(): ReactNode {
       setConfirmed({
         accountId: data.batch.accountId,
         count: data.importedCount,
+        elsewhere: false,
       });
       setPhase('done');
     } catch {
@@ -861,6 +883,11 @@ export function ImportWizard(): ReactNode {
             <p className="form-message" role="status">
               {importedMessage(confirmed.count)}
             </p>
+            {confirmed.elsewhere && (
+              <p>
+                Esta importação já estava confirmada. Nada foi lançado de novo.
+              </p>
+            )}
             <p>
               Os lançamentos ficam ligados a esta importação e já contam no
               saldo de {accountName(confirmed.accountId)}.
@@ -1044,7 +1071,7 @@ export function ImportWizard(): ReactNode {
               }}
               onToggleExclusion={toggleExclusion}
               onlyNeedingReview={onlyNeedingReview}
-              reviewBusy={reviewBusy}
+              reviewBusy={reviewBusy || confirming}
               templateName={
                 templates.find(
                   (template) => template.id === details.batch.mappingTemplateId,
@@ -1077,7 +1104,7 @@ export function ImportWizard(): ReactNode {
                   <button
                     aria-describedby={reviewIds.confirmBlocker}
                     className="primary-action"
-                    disabled={blocker !== null || reviewBusy}
+                    disabled={blocker !== null || reviewBusy || confirming}
                     onClick={openConfirm}
                     ref={openConfirmRef}
                     type="button"
@@ -1090,7 +1117,9 @@ export function ImportWizard(): ReactNode {
               <ConfirmStep
                 accountName={accountName}
                 batch={details.batch}
-                busy={confirming}
+                blocker={blocker}
+                busy={confirming || reviewBusy}
+                confirming={confirming}
                 error={confirmError}
                 ids={reviewIds}
                 onBack={closeConfirm}
