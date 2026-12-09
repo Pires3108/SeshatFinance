@@ -7014,7 +7014,7 @@ export interface operations {
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
@@ -7091,7 +7091,7 @@ export interface operations {
                          * @description Why a readable file produced no staged rows.
                          * @enum {string|null}
                          */
-                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "no_rows" | null;
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
                         /** @description Base name only; the file itself is never stored. */
                         readonly fileName: string;
                         /** @enum {string} */
@@ -7198,7 +7198,7 @@ export interface operations {
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
@@ -7225,7 +7225,15 @@ export interface operations {
                                 readonly amount: string | null;
                                 readonly counterpartyName: string | null;
                                 readonly description: string | null;
-                                readonly errors: readonly ("missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "missing_description" | "description_too_long" | "external_id_too_long" | "counterparty_name_too_long")[];
+                                /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
+                                readonly errors: readonly {
+                                    /** @enum {string} */
+                                    readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account";
+                                    /** @enum {string} */
+                                    readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row";
+                                    /** @enum {string} */
+                                    readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
+                                }[];
                                 readonly externalId: string | null;
                                 /** Format: uuid */
                                 readonly id: string;
@@ -7284,7 +7292,7 @@ export interface operations {
                          * @description Why a readable file produced no staged rows.
                          * @enum {string|null}
                          */
-                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "no_rows" | null;
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
                         /** @description Base name only; the file itself is never stored. */
                         readonly fileName: string;
                         /** @enum {string} */

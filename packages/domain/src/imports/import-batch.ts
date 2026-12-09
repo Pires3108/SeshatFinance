@@ -21,6 +21,9 @@ export type ImportBatchStatus = (typeof importBatchStatuses)[number];
 export const importFailureCodes = [
   'unreadable_content',
   'unrecognized_layout',
+  'unknown_columns',
+  'unsupported_version',
+  'unsafe_content',
   'no_rows',
 ] as const;
 export type ImportFailureCode = (typeof importFailureCodes)[number];

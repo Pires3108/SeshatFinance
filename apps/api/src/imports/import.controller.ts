@@ -18,7 +18,9 @@ import {
   importBatchStatuses,
   importFailureCodes,
   importFormats,
+  stagedRowErrorActions,
   stagedRowErrorCodes,
+  stagedRowErrorFields,
   type ImportBatch,
 } from '@seshat/domain';
 import {
@@ -143,7 +145,17 @@ const rowProperties: Record<string, SchemaObject> = {
   counterpartyName: { nullable: true, type: 'string' },
   description: { nullable: true, type: 'string' },
   errors: {
-    items: { enum: [...stagedRowErrorCodes], type: 'string' },
+    description:
+      'Row errors: the field, the reason and the suggested action. Codes only; never values from the file.',
+    items: {
+      properties: {
+        action: { enum: [...stagedRowErrorActions], type: 'string' },
+        code: { enum: [...stagedRowErrorCodes], type: 'string' },
+        field: { enum: [...stagedRowErrorFields], type: 'string' },
+      },
+      required: ['field', 'code', 'action'],
+      type: 'object',
+    },
     type: 'array',
   },
   externalId: { nullable: true, type: 'string' },
@@ -366,7 +378,11 @@ export class ImportController {
             amount: row.amount,
             counterpartyName: row.counterpartyName,
             description: row.description,
-            errors: [...row.errors],
+            errors: row.errors.map(({ action, code, field }) => ({
+              action,
+              code,
+              field,
+            })),
             externalId: row.externalId,
             id: row.id,
             kind: row.kind,

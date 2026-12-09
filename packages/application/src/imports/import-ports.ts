@@ -34,8 +34,20 @@ export interface ImportFileInspector {
   ): ImportFileInspection;
 }
 
+/**
+ * Why a parser produced no rows. `unknown_columns`: no known header (US-073
+ * adds mapping); `unsupported_version`: a versioned format with an unknown
+ * version; `unsafe_content`: a construct refused for safety (DOCTYPE,
+ * ENTITY, external references).
+ */
 export type StatementParseFailure =
-  'unreadable_content' | 'unrecognized_layout' | 'no_rows' | 'too_many_rows';
+  | 'unreadable_content'
+  | 'unrecognized_layout'
+  | 'unknown_columns'
+  | 'unsupported_version'
+  | 'unsafe_content'
+  | 'no_rows'
+  | 'too_many_rows';
 
 export type StatementParseResult =
   | Readonly<{ ok: true; rows: readonly RawStatementRow[] }>

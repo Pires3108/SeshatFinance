@@ -4,10 +4,15 @@ import { Currency } from '../money/currency.js';
 import {
   InvalidStagedRowError,
   isStagedRowValid,
+  stagedRowError,
   stageImportRow,
+  type StagedRowErrorCode,
 } from './staged-row.js';
 
 const brl = Currency.create('BRL', 2);
+const codesOf = (row: {
+  errors: readonly { code: StagedRowErrorCode }[];
+}): readonly StagedRowErrorCode[] => row.errors.map((error) => error.code);
 
 describe('stageImportRow (RF-077, RN-038)', () => {
   it('normalizes a valid expense with the batch currency scale', () => {
@@ -61,18 +66,24 @@ describe('stageImportRow (RF-077, RN-038)', () => {
       occurredOn: null,
     });
     expect(row.errors).toEqual([
-      'invalid_date',
-      'invalid_amount',
-      'missing_description',
+      { action: 'fix_format', code: 'invalid_date', field: 'date' },
+      { action: 'fix_format', code: 'invalid_amount', field: 'amount' },
+      {
+        action: 'provide_value',
+        code: 'missing_description',
+        field: 'description',
+      },
     ]);
   });
 
   it('rejects zero, missing and over-precise amounts', () => {
     const at = (amount: string | null): readonly string[] =>
-      stageImportRow(
-        { amount, date: '2026-01-02', description: 'x', rowNumber: 1 },
-        brl,
-      ).errors;
+      codesOf(
+        stageImportRow(
+          { amount, date: '2026-01-02', description: 'x', rowNumber: 1 },
+          brl,
+        ),
+      );
     expect(at('0.00')).toEqual(['zero_amount']);
     expect(at(null)).toEqual(['missing_amount']);
     expect(at('1.001')).toEqual(['invalid_amount']);
@@ -91,7 +102,7 @@ describe('stageImportRow (RF-077, RN-038)', () => {
       },
       brl,
     );
-    expect(row.errors).toEqual([
+    expect(codesOf(row)).toEqual([
       'missing_date',
       'counterparty_name_too_long',
       'description_too_long',
@@ -122,7 +133,7 @@ describe('stageImportRow (RF-077, RN-038)', () => {
         },
         brl,
       ).errors,
-    ).toEqual(['missing_description']);
+    ).toEqual([stagedRowError('missing_description')]);
   });
 
   it('keeps formula-like descriptions as plain text', () => {
@@ -137,6 +148,76 @@ describe('stageImportRow (RF-077, RN-038)', () => {
         brl,
       ).description,
     ).toBe('=HYPERLINK("x")');
+  });
+
+  it('flags every row whose declared currency differs from the batch', () => {
+    const row = stageImportRow(
+      {
+        amount: '-10.00',
+        currency: 'usd',
+        date: '2026-01-02',
+        description: 'x',
+        rowNumber: 1,
+      },
+      brl,
+    );
+    expect(row.errors).toEqual([
+      {
+        action: 'choose_matching_account',
+        code: 'currency_mismatch',
+        field: 'currency',
+      },
+    ]);
+    expect(isStagedRowValid(row)).toBe(false);
+    expect(
+      stageImportRow(
+        {
+          amount: '1',
+          currency: 'BRL',
+          date: '2026-01-02',
+          description: 'x',
+          rowNumber: 1,
+        },
+        brl,
+      ).errors,
+    ).toEqual([]);
+  });
+
+  it('keeps parser issues and stages nothing for the fields they name', () => {
+    const row = stageImportRow(
+      {
+        amount: '10',
+        date: '2026-01-02',
+        description: 'x',
+        issues: ['amount_must_be_string', 'invalid_kind'],
+        rowNumber: 1,
+      },
+      brl,
+    );
+    expect(row).toMatchObject({ amount: null, kind: null });
+    expect(row.errors).toEqual([
+      {
+        action: 'quote_amount',
+        code: 'amount_must_be_string',
+        field: 'amount',
+      },
+      { action: 'fix_value', code: 'invalid_kind', field: 'kind' },
+    ]);
+  });
+
+  it('stages nothing from a row the parser could not read', () => {
+    const row = stageImportRow(
+      {
+        amount: null,
+        date: null,
+        description: null,
+        issues: ['invalid_row'],
+        rowNumber: 4,
+      },
+      brl,
+    );
+    expect(codesOf(row)).toEqual(['invalid_row']);
+    expect(row.occurredOn).toBeNull();
   });
 
   it('rejects row numbers outside the batch limit', () => {

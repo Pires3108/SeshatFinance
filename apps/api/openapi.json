@@ -12148,6 +12148,9 @@
                       "enum": [
                         "unreadable_content",
                         "unrecognized_layout",
+                        "unknown_columns",
+                        "unsupported_version",
+                        "unsafe_content",
                         "no_rows"
                       ],
                       "nullable": true,
@@ -12327,6 +12330,9 @@
                             "enum": [
                               "unreadable_content",
                               "unrecognized_layout",
+                              "unknown_columns",
+                              "unsupported_version",
+                              "unsafe_content",
                               "no_rows"
                             ],
                             "nullable": true,
@@ -12491,6 +12497,9 @@
                           "enum": [
                             "unreadable_content",
                             "unrecognized_layout",
+                            "unknown_columns",
+                            "unsupported_version",
+                            "unsafe_content",
                             "no_rows"
                           ],
                           "nullable": true,
@@ -12597,19 +12606,60 @@
                                 "type": "string"
                               },
                               "errors": {
+                                "description": "Row errors: the field, the reason and the suggested action. Codes only; never values from the file.",
                                 "items": {
-                                  "enum": [
-                                    "missing_date",
-                                    "invalid_date",
-                                    "missing_amount",
-                                    "invalid_amount",
-                                    "zero_amount",
-                                    "missing_description",
-                                    "description_too_long",
-                                    "external_id_too_long",
-                                    "counterparty_name_too_long"
-                                  ],
-                                  "type": "string"
+                                  "properties": {
+                                    "action": {
+                                      "enum": [
+                                        "provide_value",
+                                        "fix_format",
+                                        "fix_value",
+                                        "quote_amount",
+                                        "keep_single_amount",
+                                        "shorten_text",
+                                        "choose_matching_account"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "code": {
+                                      "enum": [
+                                        "missing_date",
+                                        "invalid_date",
+                                        "missing_amount",
+                                        "invalid_amount",
+                                        "zero_amount",
+                                        "amount_must_be_string",
+                                        "conflicting_amount",
+                                        "missing_kind",
+                                        "invalid_kind",
+                                        "missing_description",
+                                        "invalid_description",
+                                        "description_too_long",
+                                        "invalid_external_id",
+                                        "external_id_too_long",
+                                        "invalid_counterparty_name",
+                                        "counterparty_name_too_long",
+                                        "currency_mismatch",
+                                        "invalid_row"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "field": {
+                                      "enum": [
+                                        "row",
+                                        "date",
+                                        "amount",
+                                        "kind",
+                                        "description",
+                                        "externalId",
+                                        "counterpartyName",
+                                        "currency"
+                                      ],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["field", "code", "action"],
+                                  "type": "object"
                                 },
                                 "type": "array"
                               },
@@ -12728,6 +12778,9 @@
                       "enum": [
                         "unreadable_content",
                         "unrecognized_layout",
+                        "unknown_columns",
+                        "unsupported_version",
+                        "unsafe_content",
                         "no_rows"
                       ],
                       "nullable": true,
