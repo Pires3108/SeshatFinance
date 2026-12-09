@@ -371,39 +371,42 @@ export function MappingStep({
       </fieldset>
 
       {sheet !== undefined && count > 0 && (
-        <div
-          aria-labelledby={ids.sample}
-          className="table-scroll"
-          role="region"
-          tabIndex={0}
-        >
-          <table className="import-sample">
-            <caption id={ids.sample}>
-              Amostra do arquivo: linha 1 e as primeiras linhas seguintes
-            </caption>
-            <thead>
-              <tr>
-                {Array.from({ length: count }, (_, index) => (
-                  <th key={index} scope="col">
-                    {columnLetter(index)}
-                    {(sheet.columns[index] ?? '') === ''
-                      ? ''
-                      : `: ${sheet.columns[index] ?? ''}`}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {sheet.sampleRows.map((row, rowIndex) => (
-                <tr key={rowIndex}>
+        <>
+          {/* Outside the scroll region so the label wraps at narrow widths. */}
+          <p className="import-sample-label" id={ids.sample}>
+            Amostra do arquivo: linha 1 e as primeiras linhas seguintes
+          </p>
+          <div
+            aria-labelledby={ids.sample}
+            className="table-scroll"
+            role="region"
+            tabIndex={0}
+          >
+            <table aria-labelledby={ids.sample} className="import-sample">
+              <thead>
+                <tr>
                   {Array.from({ length: count }, (_, index) => (
-                    <td key={index}>{row[index] ?? ''}</td>
+                    <th key={index} scope="col">
+                      {columnLetter(index)}
+                      {(sheet.columns[index] ?? '') === ''
+                        ? ''
+                        : `: ${sheet.columns[index] ?? ''}`}
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {sheet.sampleRows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {Array.from({ length: count }, (_, index) => (
+                      <td key={index}>{row[index] ?? ''}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </div>
   );
