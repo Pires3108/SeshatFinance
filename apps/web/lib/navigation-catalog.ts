@@ -38,6 +38,12 @@ export const navigationCatalog: readonly NavigationEntry[] = [
     keywords: ['receitas', 'despesas', 'extrato', 'lançamentos', 'calendário'],
   },
   {
+    route: '/importacoes',
+    label: 'Importar extrato',
+    description: 'Arquivos OFX, CSV, JSON ou XLSX com prévia antes de lançar.',
+    keywords: ['importação', 'extrato', 'planilha', 'csv', 'xlsx', 'ofx'],
+  },
+  {
     route: '/cartoes',
     label: 'Cartões',
     description: 'Cartões de crédito, compras, parcelas e faturas.',

@@ -924,3 +924,110 @@ li[tabindex='-1']:focus {
   text-align: left;
   font-weight: 600;
 }
+
+/* Importar extrato (US-073): steps, mapping fields and the staged rows. */
+.import-page section + section {
+  margin-top: 2.5rem;
+  border-top: 1px solid #c9d6d4;
+  padding-top: 1.25rem;
+}
+.import-page h2:focus,
+.import-page h1:focus {
+  outline: none;
+}
+.import-page h2:focus-visible,
+.import-page h1:focus-visible {
+  outline: 3px solid #176a61;
+  outline-offset: 3px;
+}
+.import-page .primary-action {
+  max-width: 24rem;
+  margin-top: 1.25rem;
+}
+.import-fieldset {
+  min-width: 0;
+  margin: 1.25rem 0 0;
+  border: 1px solid #b8ceca;
+  padding: 1rem clamp(0.75rem, 2vw, 1.25rem) 1.25rem;
+}
+.import-fieldset legend {
+  padding: 0 0.35rem;
+  font-weight: 700;
+}
+.import-radios {
+  min-width: 0;
+  margin: 1rem 0 0.25rem;
+  border: 0;
+  padding: 0;
+}
+.import-radios legend {
+  margin-bottom: 0.35rem;
+  font-weight: 650;
+}
+.import-radios label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  font-weight: 400;
+}
+.forecast-page .import-radios input {
+  width: auto;
+  min-height: 0;
+}
+.import-field {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.import-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin: 0.5rem 0 0.75rem;
+}
+.import-inline label {
+  flex-basis: 100%;
+  font-weight: 650;
+}
+.import-inline input,
+.import-inline select {
+  min-height: 2.75rem;
+  min-width: 0;
+  flex: 1 1 14rem;
+  padding: 0.4rem 0.6rem;
+  font: inherit;
+}
+.import-inline button,
+.import-fieldset p > button {
+  min-height: 2.75rem;
+  border: 1px solid #176a61;
+  padding: 0.5rem 0.9rem;
+  background: #fff;
+  color: #10534d;
+  font-weight: 650;
+  cursor: pointer;
+}
+.import-inline button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.import-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1rem;
+  margin: 1.25rem 0;
+}
+.import-summary dt {
+  font-weight: 650;
+}
+.import-summary dd {
+  margin: 0.3rem 0 0;
+  overflow-wrap: anywhere;
+}
+.import-row-errors {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: #a52d2d;
+}

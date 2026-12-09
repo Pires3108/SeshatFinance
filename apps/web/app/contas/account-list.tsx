@@ -187,6 +187,7 @@ export function AccountList(): ReactNode {
         <Link href="/visao-geral">Visão geral</Link>
         <Link href="/cartoes">Cartões</Link>
         <Link href="/emprestimos">Empréstimos</Link>
+        <Link href="/importacoes">Importações</Link>
         <Link href="/entrar">Minha sessão</Link>
         <Link href="/pesquisa">Pesquisar</Link>
       </header>

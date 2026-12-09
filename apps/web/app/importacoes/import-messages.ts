@@ -1,0 +1,150 @@
+import type {
+  ImportFailureCode,
+  ImportRowError,
+  ImportStatus,
+} from './import-contract';
+
+/**
+ * pt-BR copy for the import screens (US-073). Messages are keyed by status
+ * and public code only: server text is never shown.
+ */
+
+const codeMessages: Readonly<Record<string, string>> = {
+  IMPORT_FILE_TOO_LARGE: 'O arquivo excede o limite de 5 MB.',
+  IMPORT_FORMAT_UNAVAILABLE:
+    'Este formato de importação ainda não está disponível.',
+  IMPORT_TEMPLATE_FORMAT_MISMATCH:
+    'O modelo escolhido é de outro formato de arquivo. Escolha um modelo do mesmo formato.',
+  IMPORT_TEMPLATE_NAME_TAKEN:
+    'Já existe um modelo com este nome. Escolha outro nome.',
+  IMPORT_TEMPLATE_VERSION_CONFLICT:
+    'O modelo foi alterado em outra sessão. Recarregue a página e tente de novo.',
+  IMPORT_TOO_MANY_ROWS:
+    'O arquivo tem mais de 10.000 linhas. Divida-o em arquivos menores.',
+  IMPORT_UNSUPPORTED_FILE:
+    'O arquivo não é de um tipo aceito (OFX, CSV, JSON ou XLSX) ou o conteúdo não corresponde à extensão.',
+};
+
+export type ImportAction = 'inspect' | 'upload' | 'template';
+
+const fallbacks: Readonly<Record<ImportAction, string>> = {
+  inspect: 'Não foi possível analisar o arquivo. Tente novamente.',
+  template: 'Não foi possível salvar o modelo. Tente novamente.',
+  upload:
+    'Não foi possível enviar o arquivo. Tente novamente; o mesmo envio não será duplicado.',
+};
+
+/** The message for a failed call, from the allow-listed code or status. */
+export function importErrorMessage(
+  action: ImportAction,
+  status: number,
+  code?: string,
+): string {
+  if (code !== undefined) {
+    const message = codeMessages[code];
+    if (message !== undefined) return message;
+  }
+  if (status === 413) return codeMessages.IMPORT_FILE_TOO_LARGE ?? '';
+  if (status === 415) return codeMessages.IMPORT_UNSUPPORTED_FILE ?? '';
+  if (status === 400)
+    return action === 'template'
+      ? 'Informe um nome de até 80 caracteres e um mapeamento válido.'
+      : 'O envio é inválido. Confira o arquivo e o mapeamento.';
+  if (status === 404)
+    return action === 'upload'
+      ? 'A conta ou o modelo escolhido não foi encontrado. Atualize a página e escolha de novo.'
+      : 'Registro não encontrado.';
+  if (status === 409)
+    return action === 'template'
+      ? 'Este modelo conflita com outro. Recarregue a página e tente de novo.'
+      : 'Este envio já está em andamento. Aguarde um instante e tente novamente.';
+  if (status === 422) return 'O arquivo não pode ser importado.';
+  if (status === 429)
+    return 'Muitas tentativas seguidas. Aguarde um pouco e tente novamente.';
+  return fallbacks[action];
+}
+
+const failureMessages: Readonly<Record<ImportFailureCode, string>> = {
+  no_rows: 'O arquivo não tem linhas para importar.',
+  unknown_columns:
+    'As colunas do arquivo não correspondem ao mapeamento. Ajuste o mapeamento e envie de novo.',
+  unreadable_content: 'Não foi possível ler o conteúdo do arquivo.',
+  unrecognized_layout: 'O layout do arquivo não foi reconhecido.',
+  unsafe_content:
+    'O arquivo tem conteúdo não permitido, como macros ou objetos incorporados.',
+  unsupported_version: 'A versão deste arquivo não é suportada.',
+};
+
+export function failureMessage(code: string | null): string {
+  if (code === null) return 'A importação falhou.';
+  return (
+    (failureMessages as Readonly<Record<string, string>>)[code] ??
+    'A importação falhou.'
+  );
+}
+
+const statusLabels: Readonly<Record<ImportStatus, string>> = {
+  confirmed: 'Confirmada',
+  discarded: 'Descartada',
+  failed: 'Falhou',
+  preview: 'Prévia pronta',
+  received: 'Recebida',
+  validating: 'Em validação',
+};
+
+export function statusLabel(status: ImportStatus): string {
+  return statusLabels[status];
+}
+
+const rowFieldLabels: Readonly<Record<string, string>> = {
+  amount: 'Valor',
+  counterpartyName: 'Contraparte',
+  currency: 'Moeda',
+  date: 'Data',
+  description: 'Descrição',
+  externalId: 'Identificador externo',
+  kind: 'Tipo',
+  row: 'Linha',
+};
+
+const rowCodeMessages: Readonly<Record<string, string>> = {
+  amount_must_be_string: 'valor numérico sem formato de texto',
+  conflicting_amount: 'débito e crédito preenchidos ao mesmo tempo',
+  conflicting_kind: 'o tipo contradiz o sinal do valor',
+  counterparty_name_too_long: 'nome muito longo',
+  currency_mismatch: 'moeda diferente da conta',
+  description_too_long: 'texto muito longo',
+  external_id_too_long: 'identificador muito longo',
+  formula_cell: 'célula com fórmula',
+  invalid_amount: 'valor inválido',
+  invalid_counterparty_name: 'nome inválido',
+  invalid_date: 'data inválida',
+  invalid_description: 'descrição inválida',
+  invalid_external_id: 'identificador inválido',
+  invalid_kind: 'tipo não reconhecido',
+  invalid_row: 'linha ilegível',
+  missing_amount: 'valor ausente',
+  missing_date: 'data ausente',
+  missing_description: 'descrição ausente',
+  missing_kind: 'tipo ausente',
+  zero_amount: 'valor igual a zero',
+};
+
+const rowActionMessages: Readonly<Record<string, string>> = {
+  choose_matching_account: 'Importe na conta da mesma moeda.',
+  fix_format: 'Corrija o formato no arquivo.',
+  fix_value: 'Corrija o valor no arquivo.',
+  keep_single_amount: 'Mantenha só débito ou só crédito.',
+  provide_value: 'Preencha o campo no arquivo.',
+  quote_amount: 'Grave o valor como texto no arquivo.',
+  replace_formula_with_value: 'Substitua a fórmula pelo valor.',
+  shorten_text: 'Encurte o texto no arquivo.',
+};
+
+/** "Data: data inválida. Corrija o formato no arquivo." */
+export function rowErrorMessage(error: ImportRowError): string {
+  const field = rowFieldLabels[error.field] ?? 'Linha';
+  const reason = rowCodeMessages[error.code] ?? 'problema não identificado';
+  const action = rowActionMessages[error.action];
+  return `${field}: ${reason}.${action === undefined ? '' : ` ${action}`}`;
+}
