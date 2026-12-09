@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import {
   CsvStatementParser,
   detectCsvDecimalConvention,
+  detectCsvDelimiter,
   normalizeCsvAmount,
   normalizeCsvDate,
 } from './csv-statement-parser.js';
@@ -10,7 +13,7 @@ import {
 const parser = new CsvStatementParser();
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
-describe('CsvStatementParser (US-071)', () => {
+describe('CsvStatementParser (US-071, US-072)', () => {
   it('reads a comma-separated statement with ISO dates and dot decimals', () => {
     const result = parser.parse({
       bytes: encode(
@@ -89,10 +92,13 @@ describe('CsvStatementParser (US-071)', () => {
     });
   });
 
-  it('reports an unrecognized layout, no rows and too many rows', () => {
+  it('reports unknown columns, no rows and too many rows', () => {
     expect(
       parser.parse({ bytes: encode('a,b,c\n1,2,3\n'), maxRows: 10 }),
-    ).toEqual({ ok: false, reason: 'unrecognized_layout' });
+    ).toEqual({ ok: false, reason: 'unknown_columns' });
+    expect(
+      parser.parse({ bytes: encode('data,descricao\n1,2\n'), maxRows: 10 }),
+    ).toEqual({ ok: false, reason: 'unknown_columns' });
     expect(
       parser.parse({ bytes: encode('data,descricao,valor\n'), maxRows: 10 }),
     ).toEqual({ ok: false, reason: 'no_rows' });
@@ -205,5 +211,153 @@ describe('CsvStatementParser (US-071)', () => {
     expect(normalizeCsvDate('01/02/2026')).toBe('2026-02-01');
     expect(normalizeCsvDate('2026-02-01')).toBe('2026-02-01');
     expect(normalizeCsvDate('1/2/26')).toBe('1/2/26');
+  });
+
+  it('accepts English and pt-BR header aliases without case or accents', () => {
+    const english = parser.parse({
+      bytes: encode(
+        'DATE,Memo,Amount,FITID,Payee\n2026-11-01,Synthetic coffee,-4.50,F-1,Synthetic Shop\n',
+      ),
+      maxRows: 10,
+    });
+    expect(english).toEqual({
+      ok: true,
+      rows: [
+        {
+          amount: '-4.50',
+          counterpartyName: 'Synthetic Shop',
+          date: '2026-11-01',
+          description: 'Synthetic coffee',
+          externalId: 'F-1',
+          rowNumber: 1,
+        },
+      ],
+    });
+    const portuguese = parser.parse({
+      bytes: encode(
+        'DATA  LANÇAMENTO;HISTÓRICO;VALOR;Contraparte\n01/11/2026;Synthetic fee;-2,00;Synthetic Bank\n',
+      ),
+      maxRows: 10,
+    });
+    expect(portuguese).toMatchObject({
+      ok: true,
+      rows: [
+        {
+          amount: '-2.00',
+          counterpartyName: 'Synthetic Bank',
+          date: '2026-11-01',
+          description: 'Synthetic fee',
+        },
+      ],
+    });
+  });
+
+  it('reads debit and credit columns of a pt-BR statement', () => {
+    const bytes = readFileSync(
+      new URL('../../test/fixtures/statement-pt-br.csv', import.meta.url),
+    );
+    expect(parser.parse({ bytes, maxRows: 10 })).toEqual({
+      ok: true,
+      rows: [
+        {
+          amount: '1500.00',
+          counterpartyName: 'Synthetic Employer',
+          date: '2026-11-05',
+          description: 'Synthetic salary',
+          externalId: 'SYN-CSV-1',
+          rowNumber: 1,
+        },
+        {
+          amount: '-1234.56',
+          counterpartyName: 'Synthetic Owner',
+          date: '2026-11-30',
+          description: 'Synthetic rent',
+          externalId: 'SYN-CSV-2',
+          rowNumber: 2,
+        },
+      ],
+    });
+  });
+
+  it('flags a row with both debit and credit, and ignores zero cells', () => {
+    const result = parser.parse({
+      bytes: encode(
+        'data;descricao;debito;credito\n2026-11-01;A;10,00;5,00\n2026-11-02;B;0,00;7,50\n2026-11-03;C;-3,00;\n2026-11-04;D;abc;\n',
+      ),
+      maxRows: 10,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      rows: [
+        { amount: null, issues: ['conflicting_amount'] },
+        { amount: '7.50' },
+        { amount: '-3.00' },
+        { amount: null, issues: ['invalid_amount'] },
+      ],
+    });
+  });
+
+  it('signs an amount with the type column', () => {
+    const result = parser.parse({
+      bytes: encode(
+        'data,descricao,valor,tipo\n2026-11-01,A,10.00,Despesa\n2026-11-02,B,-5.00,C\n2026-11-03,C,1.00,\n2026-11-04,D,2.00,transfer\n2026-11-05,E,3.00,debit\n',
+      ),
+      maxRows: 10,
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      rows: [
+        { amount: '-10.00' },
+        { amount: '5.00' },
+        { amount: '1.00' },
+        { amount: '2.00', issues: ['invalid_kind'] },
+        { amount: '-3.00' },
+      ],
+    });
+  });
+
+  it('detects comma, semicolon and tab delimiters outside quotes', () => {
+    expect(detectCsvDelimiter('data,descricao,valor\n1;2;3;4')).toBe(',');
+    expect(detectCsvDelimiter('data;descricao;valor')).toBe(';');
+    expect(detectCsvDelimiter('data\tdescricao\tvalor')).toBe('\t');
+    expect(detectCsvDelimiter('"a;b;c",descricao,valor')).toBe(',');
+    expect(detectCsvDelimiter('data')).toBe(',');
+    const tabbed = parser.parse({
+      bytes: encode('Date\tDescription\tValue\n2026-11-01\tA, B\t-1.50\n'),
+      maxRows: 10,
+    });
+    expect(tabbed).toMatchObject({
+      ok: true,
+      rows: [{ amount: '-1.50', description: 'A, B' }],
+    });
+  });
+
+  it('decodes a Windows-1252 file with accented headers', () => {
+    const bytes = Uint8Array.from([
+      ...encode('Data;Hist'),
+      0xf3,
+      ...encode('rico;D'),
+      0xe9,
+      ...encode('bito;Cr'),
+      0xe9,
+      ...encode('dito\n01/11/2026;Synthetic a'),
+      0xe7,
+      0xfa,
+      ...encode('car;3,50;\n'),
+    ]);
+    expect(parser.parse({ bytes, maxRows: 10 })).toMatchObject({
+      ok: true,
+      rows: [{ amount: '-3.50', description: 'Synthetic açúcar' }],
+    });
+  });
+
+  it('produces the same rows for the same bytes', () => {
+    const bytes = readFileSync(
+      new URL('../../test/fixtures/statement-pt-br.csv', import.meta.url),
+    );
+    const first = parser.parse({ bytes, maxRows: 10 });
+    expect(
+      parser.parse({ bytes: Uint8Array.from(bytes), maxRows: 10 }),
+    ).toEqual(first);
   });
 });

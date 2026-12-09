@@ -1,1 +1,2 @@
 packages/contracts/src/generated/api.ts text eol=lf
+packages/importers/test/fixtures/** binary
