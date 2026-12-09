@@ -859,6 +859,7 @@ export {
   ImportFileRejectedError,
   ImportFileTooLargeError,
   ImportFormatUnavailableError,
+  ImportMappingNotApplicableError,
   ImportMappingTemplateFormatMismatchError,
   ImportRowLimitExceededError,
   InspectImportFileUseCase,

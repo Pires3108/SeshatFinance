@@ -107,7 +107,7 @@ describe('import mapping templates in PostgreSQL (US-073, RF-076, INV-030)', () 
     await expect(
       new UpdateOwnedImportMappingTemplateUseCase(templates(), clock).execute({
         actorId: otherId,
-        format: 'csv',
+        format: 'xlsx',
         mapping,
         name: 'Taken over',
         templateId: template.id,
@@ -130,7 +130,7 @@ describe('import mapping templates in PostgreSQL (US-073, RF-076, INV-030)', () 
     await expect(
       update.execute({
         actorId: ownerId,
-        format: 'csv',
+        format: 'xlsx',
         mapping,
         name: 'Synthetic card',
         templateId: first.id,
@@ -139,7 +139,7 @@ describe('import mapping templates in PostgreSQL (US-073, RF-076, INV-030)', () 
     ).rejects.toBeInstanceOf(ImportMappingTemplateNameTakenError);
     const renamed = await update.execute({
       actorId: ownerId,
-      format: 'csv',
+      format: 'xlsx',
       mapping,
       name: 'Synthetic bank v2',
       templateId: first.id,
@@ -150,7 +150,7 @@ describe('import mapping templates in PostgreSQL (US-073, RF-076, INV-030)', () 
     await expect(
       update.execute({
         actorId: ownerId,
-        format: 'csv',
+        format: 'xlsx',
         mapping,
         name: 'Stale',
         templateId: first.id,

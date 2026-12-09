@@ -18,6 +18,7 @@ import type {
 import {
   CreateImportBatchUseCase,
   ImportFileRejectedError,
+  ImportMappingNotApplicableError,
   ImportMappingTemplateFormatMismatchError,
   InspectImportFileUseCase,
   OwnedImportAccountDirectory,
@@ -347,6 +348,18 @@ describe('mapping on upload and inspection (US-073)', () => {
     await expect(
       useCase().execute({ ...command, templateId: 'template-x' }),
     ).rejects.toBeInstanceOf(ImportMappingTemplateFormatMismatchError);
+    expect(staged).toHaveLength(0);
+  });
+
+  it('refuses a sheet in a CSV mapping before staging', async () => {
+    format = 'csv';
+    await expect(
+      useCase().execute({
+        ...command,
+        mapping: { ...mapping, sheet: 'Plan1' },
+      }),
+    ).rejects.toBeInstanceOf(ImportMappingNotApplicableError);
+    expect(received).toHaveLength(0);
     expect(staged).toHaveLength(0);
   });
 

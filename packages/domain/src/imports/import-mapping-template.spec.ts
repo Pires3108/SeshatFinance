@@ -55,6 +55,25 @@ describe('ImportMappingTemplate (US-073, RF-076)', () => {
     },
   );
 
+  it('refuses a sheet in a CSV template', () => {
+    expect(() =>
+      ImportMappingTemplate.create({
+        at,
+        format: 'csv',
+        id: 'template-2',
+        mapping: { ...mapping, sheet: 'Plan1' },
+        name: 'Synthetic CSV',
+        ownerId: 'owner-1',
+      }),
+    ).toThrow(InvalidImportMappingTemplateError);
+    expect(() => {
+      template().update(
+        { format: 'csv', mapping: { ...mapping, sheet: 'Plan1' }, name: 'B' },
+        at,
+      );
+    }).toThrow(InvalidImportMappingTemplateError);
+  });
+
   it('accepts only tabular formats', () => {
     expect(() =>
       ImportMappingTemplate.restore({

@@ -96,6 +96,14 @@ export class ImportMappingTemplateFormatMismatchError extends Error {
   }
 }
 
+/** A mapping that cannot apply to the file, such as a sheet for a CSV. */
+export class ImportMappingNotApplicableError extends Error {
+  public constructor() {
+    super('The column mapping does not apply to this file format.');
+    this.name = 'ImportMappingNotApplicableError';
+  }
+}
+
 /** Formats read as a table, where a column mapping applies (US-073). */
 const tabularFormats: readonly ImportFormat[] = ['csv', 'xlsx'];
 
@@ -278,6 +286,9 @@ export class CreateImportBatchUseCase {
     mappingTemplateId: string | null;
   }> {
     if (command.mapping !== undefined) {
+      if (format === 'csv' && command.mapping.sheet !== undefined) {
+        throw new ImportMappingNotApplicableError();
+      }
       return { mapping: command.mapping, mappingTemplateId: null };
     }
     if (command.templateId === undefined) {

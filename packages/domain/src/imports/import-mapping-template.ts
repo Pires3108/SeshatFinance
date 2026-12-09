@@ -54,6 +54,9 @@ function validated(
   if (!isImportMappingTemplateFormat(snapshot.format)) {
     throw new InvalidImportMappingTemplateError('Invalid template format.');
   }
+  if (snapshot.format === 'csv' && snapshot.mapping.sheet !== undefined) {
+    throw new InvalidImportMappingTemplateError('A CSV mapping has no sheet.');
+  }
   if (!Number.isSafeInteger(snapshot.version) || snapshot.version < 1) {
     throw new InvalidImportMappingTemplateError('Invalid template version.');
   }
