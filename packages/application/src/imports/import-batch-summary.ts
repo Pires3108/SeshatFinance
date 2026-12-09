@@ -25,6 +25,18 @@ export type ImportBatchSummary = Readonly<{
   excluded: number;
   /** One entry per target account and currency (one per batch today). */
   effects: readonly ImportBatchEffect[];
+  /**
+   * Duplicate suspicions among included rows (US-075): exact and suspected
+   * counts, those still undecided (confirmation is refused while > 0) and
+   * those the holder kept as the existing entry (not recorded, not in the
+   * effects).
+   */
+  duplicates: Readonly<{
+    exact: number;
+    suspected: number;
+    undecided: number;
+    keptExisting: number;
+  }>;
 }>;
 
 export function summarizeImportBatch(
@@ -44,6 +56,12 @@ export function summarizeImportBatch(
         net: income.subtract(expense).toDecimal(),
       },
     ],
+    duplicates: {
+      exact: counts.exactDuplicates,
+      keptExisting: counts.keptExisting,
+      suspected: counts.suspectedDuplicates,
+      undecided: counts.undecidedDuplicates,
+    },
     excluded: counts.excluded,
     invalid: counts.invalid,
     rows: counts.rows,

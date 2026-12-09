@@ -209,6 +209,7 @@ describe('import preview and confirmation in PostgreSQL (US-074, INV-030, INV-03
           net: '987.66',
         },
       ],
+      duplicates: { exact: 0, keptExisting: 0, suspected: 0, undecided: 0 },
       excluded: 1,
       invalid: 0,
       rows: 3,

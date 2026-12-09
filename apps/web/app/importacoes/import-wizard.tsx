@@ -31,6 +31,7 @@ import {
   isTemplateList,
   type ImportBatch,
   type ImportBatchDetails,
+  type ImportDuplicateDecision,
   type ImportInspection,
   type ImportMappingTemplate,
   type ImportRow,
@@ -49,16 +50,20 @@ import {
   confirmBlocker,
   confirmedImport,
   confirmKeyFor,
+  decisionSavedMessage,
   entriesLabel,
   importedMessage,
   leavesFilteredView,
   reloadsAfter,
   reviewControlIds,
   reviewErrorMessage,
+  rowsToRecord,
+  skippedMessage,
   type ConfirmKey,
   type ConfirmedImport,
   type EditValues,
   type ReviewAction,
+  type RowFilter,
 } from './import-review';
 import { MappingStep, type TemplateFeedback } from './mapping-step';
 
@@ -67,6 +72,12 @@ type Phase = 'choose' | 'mapping' | 'preview' | 'done';
 type Confirmed = ConfirmedImport & Readonly<{ elsewhere: boolean }>;
 type Access = 'ok' | 'unauthorized' | 'forbidden';
 type LoadState = 'loading' | 'ready' | 'unavailable';
+const noFilter: RowFilter = { problems: false, undecided: false };
+
+type DecisionValues = Readonly<{
+  decision: ImportDuplicateDecision;
+  reason: string | null;
+}>;
 
 async function errorCode(response: Response): Promise<string | undefined> {
   try {
@@ -85,6 +96,7 @@ async function errorCode(response: Response): Promise<string | undefined> {
 function pendingSummary(batch: ImportBatch): ImportBatchDetails['summary'] {
   return {
     effects: [],
+    duplicates: { exact: 0, keptExisting: 0, suspected: 0, undecided: 0 },
     excluded: 0,
     invalid: batch.totals.invalid,
     rows: batch.totals.rows,
@@ -145,7 +157,8 @@ export function ImportWizard(): ReactNode {
   const [feedback, setFeedback] = useState<ReviewFeedback | null>(null);
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [editRevision, setEditRevision] = useState(0);
-  const [onlyNeedingReview, setOnlyNeedingReview] = useState(false);
+  const [filter, setFilter] = useState<RowFilter>(noFilter);
+  const [decidingRowId, setDecidingRowId] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -245,7 +258,8 @@ export function ImportWizard(): ReactNode {
   function resetReview(): void {
     setFeedback(null);
     setEditingRowId(null);
-    setOnlyNeedingReview(false);
+    setDecidingRowId(null);
+    setFilter(noFilter);
     setConfirmOpen(false);
     setConfirmError(null);
     setConfirmed(null);
@@ -438,8 +452,12 @@ export function ImportWizard(): ReactNode {
   }
 
   const loadRows = useCallback(
-    async (batchId: string, nextOffset: number): Promise<boolean> => {
-      setRowsState('loading');
+    async (
+      batchId: string,
+      nextOffset: number,
+      quiet = false,
+    ): Promise<boolean> => {
+      if (!quiet) setRowsState('loading');
       try {
         const response = await fetch(
           `/api/imports/${batchId}?offset=${String(nextOffset)}&limit=${String(ROWS_PAGE_SIZE)}`,
@@ -448,7 +466,7 @@ export function ImportWizard(): ReactNode {
         if (expire(response.status)) return false;
         const data: unknown = response.ok ? await response.json() : null;
         if (!isBatchDetails(data)) {
-          setRowsState('unavailable');
+          if (!quiet) setRowsState('unavailable');
           return false;
         }
         setDetails(data);
@@ -457,6 +475,7 @@ export function ImportWizard(): ReactNode {
         const outcome = confirmedImport(data);
         if (outcome !== null) {
           setEditingRowId(null);
+          setDecidingRowId(null);
           setConfirmOpen(false);
           setConfirmError(null);
           confirmKeyRef.current = null;
@@ -466,7 +485,7 @@ export function ImportWizard(): ReactNode {
         }
         return true;
       } catch {
-        setRowsState('unavailable');
+        if (!quiet) setRowsState('unavailable');
         return false;
       }
     },
@@ -632,11 +651,11 @@ export function ImportWizard(): ReactNode {
     );
   }
 
-  /** One edit, exclude or include; reloads the batch when it is stale. */
+  /** One edit, exclude, include or decision; reloads the batch when stale. */
   async function review(
     row: ImportRow,
     action: Exclude<ReviewAction, 'confirm'>,
-    values?: EditValues,
+    values?: EditValues | DecisionValues,
   ): Promise<ImportRowReview | null> {
     if (details === null || reviewBusy) return null;
     const { batch } = details;
@@ -645,7 +664,9 @@ export function ImportWizard(): ReactNode {
     setFeedback(null);
     try {
       const response = await fetch(
-        action === 'edit' ? base : `${base}/${action}`,
+        action === 'edit'
+          ? base
+          : `${base}/${action === 'decide' ? 'duplicate-decision' : action}`,
         {
           body: JSON.stringify({ ...values, version: batch.version }),
           cache: 'no-store',
@@ -662,6 +683,7 @@ export function ImportWizard(): ReactNode {
         );
         if (reloadsAfter(response.status)) {
           setEditingRowId(null);
+          setDecidingRowId(null);
           await loadRows(batch.id, offset);
         }
         setFeedback({ focus: true, kind: 'error', text: message });
@@ -715,12 +737,25 @@ export function ImportWizard(): ReactNode {
     // The final summary would be stale: any row change closes it.
     setConfirmOpen(false);
     setConfirmError(null);
+    const hadDuplicates =
+      details !== null &&
+      details.summary.duplicates.exact + details.summary.duplicates.suspected >
+        0;
     const result = await review(row, row.excluded ? 'include' : 'exclude');
     if (result === null) return;
     if (result.row.excluded && editingRowId === row.id) setEditingRowId(null);
+    if (result.row.excluded && decidingRowId === row.id) setDecidingRowId(null);
+    // Excluding or including re-runs duplicate detection: other rows of this
+    // page may have gained or lost a suspicion, so the page is re-read
+    // quietly (the toggled button keeps focus; rows keep their keys).
+    if (
+      hadDuplicates ||
+      result.summary.duplicates.exact + result.summary.duplicates.suspected > 0
+    )
+      await loadRows(result.batch.id, offset, true);
     setFeedback({
       // The toggled button stays unless the filter hides the row (R-02).
-      focus: leavesFilteredView(result.row, onlyNeedingReview),
+      focus: leavesFilteredView(result.row, filter),
       kind: 'success',
       text: result.row.excluded
         ? `Linha ${String(result.row.rowNumber)} excluída: não será lançada.`
@@ -728,8 +763,26 @@ export function ImportWizard(): ReactNode {
     });
   }
 
+  async function decideDuplicate(
+    row: ImportRow,
+    decision: ImportDuplicateDecision,
+    reason: string | null,
+  ): Promise<void> {
+    setConfirmOpen(false);
+    setConfirmError(null);
+    const result = await review(row, 'decide', { decision, reason });
+    if (result === null) return;
+    setDecidingRowId(null);
+    setFeedback({
+      focus: true,
+      kind: 'success',
+      text: decisionSavedMessage(result.row.rowNumber, decision),
+    });
+  }
+
   function openConfirm(): void {
     setEditingRowId(null);
+    setDecidingRowId(null);
     setConfirmError(null);
     setConfirmOpen(true);
   }
@@ -794,6 +847,7 @@ export function ImportWizard(): ReactNode {
         accountId: data.batch.accountId,
         count: data.importedCount,
         elsewhere: false,
+        skipped: data.skippedCount,
       });
       setPhase('done');
     } catch {
@@ -882,6 +936,8 @@ export function ImportWizard(): ReactNode {
             </h2>
             <p className="form-message" role="status">
               {importedMessage(confirmed.count)}
+              {confirmed.skipped > 0 &&
+                ` ${skippedMessage(confirmed.skipped, true)}`}
             </p>
             {confirmed.elsewhere && (
               <p>
@@ -1055,22 +1111,35 @@ export function ImportWizard(): ReactNode {
               ids={reviewIds}
               loadingRows={rowsState === 'loading'}
               offset={offset}
+              decidingRowId={decidingRowId}
+              filter={filter}
+              onCancelDecide={() => {
+                setDecidingRowId(null);
+              }}
               onCancelEdit={() => {
                 setEditingRowId(null);
               }}
-              onFilterChange={setOnlyNeedingReview}
+              onDecide={decideDuplicate}
+              onFilterChange={setFilter}
               onPage={(next) => {
                 setEditingRowId(null);
+                setDecidingRowId(null);
                 void loadRows(details.batch.id, next);
               }}
               onSaveRow={saveRow}
               onStartEdit={(rowId) => {
                 setFeedback(null);
                 setConfirmOpen(false);
+                setDecidingRowId(null);
                 setEditingRowId(rowId);
               }}
+              onStartDecide={(rowId) => {
+                setFeedback(null);
+                setConfirmOpen(false);
+                setEditingRowId(null);
+                setDecidingRowId(rowId);
+              }}
               onToggleExclusion={toggleExclusion}
-              onlyNeedingReview={onlyNeedingReview}
               reviewBusy={reviewBusy || confirming}
               templateName={
                 templates.find(
@@ -1098,7 +1167,7 @@ export function ImportWizard(): ReactNode {
                   {blocker === null && (
                     <p className="field-note" id={reviewIds.confirmBlocker}>
                       Pronto para confirmar:{' '}
-                      {entriesLabel(details.summary.valid)}.
+                      {entriesLabel(rowsToRecord(details.summary))}.
                     </p>
                   )}
                   <button

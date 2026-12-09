@@ -1,11 +1,14 @@
 import type {
   Currency,
+  DuplicateProbeRow,
+  DuplicateTransactionRecord,
   FinancialAuditEvent,
   ImportBatch,
   ImportFormat,
   ImportMapping,
   ImportMappingTemplate,
   RawStatementRow,
+  StagedRowDuplicate,
   StagedRowSnapshot,
   Transaction,
 } from '@seshat/domain';
@@ -111,7 +114,33 @@ export interface ImportAccountDirectory {
  * An excluded row is kept in the batch but never confirmed.
  */
 export type StagedRowRecord = StagedRowSnapshot &
-  Readonly<{ id: string; excluded: boolean; editedAt: Date | null }>;
+  Readonly<{
+    id: string;
+    excluded: boolean;
+    editedAt: Date | null;
+    /** Duplicate suspicion and decision (US-075); absent or null when none. */
+    duplicate?: StagedRowDuplicate | null;
+  }>;
+
+/** A row whose duplicate state changes, with its new state (US-075). */
+export type ImportDuplicateRevision = Readonly<{
+  rowId: string;
+  rowNumber: number;
+  duplicate: StagedRowDuplicate | null;
+}>;
+
+/**
+ * Rerun of the duplicate rule inside the confirmation transaction (US-075):
+ * `revise` returns the included rows whose stored evidence no longer holds;
+ * any revision makes the repository throw ImportDuplicatesChangedError.
+ */
+export type ImportDuplicateRevalidation = Readonly<{
+  accountId: string;
+  probes: readonly DuplicateProbeRow[];
+  revise(
+    candidates: readonly DuplicateTransactionRecord[],
+  ): readonly ImportDuplicateRevision[];
+}>;
 
 /** Counters and minor-unit sums of a batch staging (US-074). */
 export type ImportStagingCounts = Readonly<{
@@ -121,9 +150,17 @@ export type ImportStagingCounts = Readonly<{
   /** Included rows with errors. */
   invalid: number;
   excluded: number;
-  /** Sums of included valid rows, unsigned, in the batch currency. */
+  /**
+   * Sums of included valid rows a confirmation records (rows kept as the
+   * existing entry are left out), unsigned, in the batch currency.
+   */
   incomeMinorUnits: bigint;
   expenseMinorUnits: bigint;
+  /** Included rows by duplicate status, undecided ones and skipped ones. */
+  exactDuplicates: number;
+  suspectedDuplicates: number;
+  undecidedDuplicates: number;
+  keptExisting: number;
 }>;
 
 /** An entry created by a confirmation, with its file identifier. */
@@ -139,6 +176,8 @@ export type ImportConfirmationWrite = Readonly<{
   expectedVersion: number;
   transactions: readonly ImportedTransaction[];
   auditEvents: readonly FinancialAuditEvent[];
+  /** Checked after the batch row is locked; absent in older callers. */
+  duplicateRevalidation?: ImportDuplicateRevalidation;
 }>;
 
 export type ImportStagedRowPage = Readonly<{
@@ -194,7 +233,28 @@ export interface ImportBatchRepository {
     batch: ImportBatch,
     expectedVersion: number,
     row: StagedRowRecord,
+    /** Other rows whose duplicate state changed with this review (US-075). */
+    duplicates?: readonly ImportDuplicateRevision[],
   ): Promise<boolean>;
+  /**
+   * Saves a revised batch and new duplicate states when the batch is still
+   * in preview at the expected version; false otherwise (US-075).
+   */
+  saveDuplicateRevisions(
+    batch: ImportBatch,
+    expectedVersion: number,
+    revisions: readonly ImportDuplicateRevision[],
+  ): Promise<boolean>;
+  /**
+   * Entries of one owned account that could duplicate the rows: same
+   * external id, or same civil date and amount. Never another owner's
+   * entries; trashed entries are left out (US-075).
+   */
+  findDuplicateCandidates(
+    ownerId: string,
+    accountId: string,
+    rows: readonly DuplicateProbeRow[],
+  ): Promise<readonly DuplicateTransactionRecord[]>;
   summarizeRowsForOwner(
     batchId: string,
     ownerId: string,
@@ -204,7 +264,8 @@ export interface ImportBatchRepository {
    * the expected version to confirmed, inserts the entries linked to the
    * batch (INV-032), their audit events and the stored response. Returns
    * the stored response on a replay; throws ImportBatchConflictError when
-   * the batch changed, so nothing is written.
+   * the batch changed, and ImportDuplicatesChangedError when the duplicate
+   * revalidation finds changes, so nothing is written.
    */
   confirmImportAtomically(
     request: IdempotencyRequest,

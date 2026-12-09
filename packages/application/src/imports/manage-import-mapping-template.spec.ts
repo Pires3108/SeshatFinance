@@ -242,6 +242,7 @@ describe('mapping on upload and inspection (US-073)', () => {
   };
   const batches = (): ImportBatchRepository =>
     ({
+      findDuplicateCandidates: () => Promise.resolve([]),
       findIdempotentResponse: (request: { payload: unknown }) => {
         payloads.push(request.payload);
         return Promise.resolve(null);

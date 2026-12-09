@@ -895,6 +895,7 @@ export {
 export {
   CONFIRM_IMPORT_BATCH_OPERATION,
   ConfirmImportBatchUseCase,
+  DecideImportDuplicateUseCase,
   EditImportStagedRowUseCase,
   ImportBatchNotStagedError,
   ImportConfirmationRefusedError,
@@ -903,7 +904,9 @@ export {
   parseImportConfirmationResponse,
   serializeImportConfirmationResponse,
   SetImportStagedRowExclusionUseCase,
+  undecidedDuplicateConfirmationCheck,
   type ConfirmImportBatchCommand,
+  type DecideImportDuplicateCommand,
   type EditImportStagedRowCommand,
   type ImportConfirmationRefusal,
   type ImportConfirmationResult,
@@ -912,11 +915,19 @@ export {
   type ImportRowConfirmationCheck,
   type ImportRowReview,
 } from './imports/review-import-batch.js';
+export {
+  ImportDuplicatesChangedError,
+  ImportRowNotDuplicateError,
+  reviseImportDuplicates,
+  withImportDuplicates,
+} from './imports/import-duplicates.js';
 export type {
   ContentDigest,
   ImportAccountDirectory,
   ImportBatchRepository,
   ImportConfirmationWrite,
+  ImportDuplicateRevalidation,
+  ImportDuplicateRevision,
   ImportedTransaction,
   ImportStagingCounts,
   ImportFileInspection,

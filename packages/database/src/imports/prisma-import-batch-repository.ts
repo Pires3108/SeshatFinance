@@ -1,8 +1,10 @@
 import {
   ImportBatchConflictError,
+  ImportDuplicatesChangedError,
   type IdempotencyRequest,
   type ImportBatchRepository,
   type ImportConfirmationWrite,
+  type ImportDuplicateRevision,
   type ImportStagedRowPage,
   type ImportStagingCounts,
   type StagedRowRecord,
@@ -15,23 +17,29 @@ import {
   type ImportFailureCode,
   type ImportFormat,
   canonicalImportMappingJson,
+  isImportDuplicateDecision,
   isStagedRowErrorCode,
   isStagedRowErrorField,
+  parseImportDuplicateEvidence,
   parseImportMapping,
   stagedRowError,
+  type DuplicateProbeRow,
+  type DuplicateTransactionRecord,
+  type StagedRowDuplicate,
   type StagedRowError,
   type Transaction,
   type TransactionKind,
 } from '@seshat/domain';
 
 import { insertFinancialAuditEvents } from '../audit/index.js';
-import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
+import { Prisma, type PrismaClient } from '../generated/prisma/client.js';
 import {
   claimIdempotencyKey,
   findActiveIdempotentResponse,
   storeIdempotentResponse,
 } from '../idempotency/idempotency-records.js';
 
+type DbClient = PrismaClient | Prisma.TransactionClient;
 type PersistedBatch = Prisma.ImportBatchGetPayload<object>;
 type PersistedRow = Prisma.ImportStagedRowGetPayload<object>;
 
@@ -192,6 +200,7 @@ export class PrismaImportBatchRepository implements ImportBatchRepository {
     batch: ImportBatch,
     expectedVersion: number,
     row: StagedRowRecord,
+    duplicates: readonly ImportDuplicateRevision[] = [],
   ): Promise<boolean> {
     const value = batch.toSnapshot();
     const currency = batch.currency;
@@ -216,12 +225,46 @@ export class PrismaImportBatchRepository implements ImportBatchRepository {
         data: {
           excluded: row.excluded,
           ...(row.editedAt === null ? {} : editedColumns(row, currency)),
+          ...(row.duplicate === undefined
+            ? {}
+            : duplicateColumns(row.duplicate)),
         },
         where: { batchId: value.id, id: row.id, ownerId: value.ownerId },
       });
       if (saved.count !== 1) throw new ImportBatchConflictError();
+      await saveDuplicates(client, value.id, value.ownerId, duplicates);
       return true;
     });
+  }
+
+  public saveDuplicateRevisions(
+    batch: ImportBatch,
+    expectedVersion: number,
+    revisions: readonly ImportDuplicateRevision[],
+  ): Promise<boolean> {
+    const value = batch.toSnapshot();
+    return this.client.$transaction(async (client) => {
+      const updated = await client.importBatch.updateMany({
+        data: { updatedAt: value.updatedAt, version: value.version },
+        where: {
+          id: value.id,
+          ownerId: value.ownerId,
+          status: 'preview',
+          version: expectedVersion,
+        },
+      });
+      if (updated.count !== 1) return false;
+      await saveDuplicates(client, value.id, value.ownerId, revisions);
+      return true;
+    });
+  }
+
+  public findDuplicateCandidates(
+    ownerId: string,
+    accountId: string,
+    rows: readonly DuplicateProbeRow[],
+  ): Promise<readonly DuplicateTransactionRecord[]> {
+    return duplicateCandidates(this.client, ownerId, accountId, rows, false);
   }
 
   public async summarizeRowsForOwner(
@@ -236,12 +279,18 @@ export class PrismaImportBatchRepository implements ImportBatchRepository {
         excluded: number;
         income: string;
         expense: string;
+        exact: number;
+        suspected: number;
+        undecided: number;
+        kept: number;
       }[]
     >`
       WITH effective AS (
         SELECT
           "excluded",
           jsonb_array_length("validation_errors") = 0 AS "valid",
+          "duplicate_status" AS "duplicate",
+          "duplicate_decision" AS "decision",
           CASE WHEN "edited_at" IS NULL THEN "kind" ELSE "edited_kind" END AS "kind",
           CASE WHEN "edited_at" IS NULL THEN "amount_minor_units"
             ELSE "edited_amount_minor_units" END AS "amount"
@@ -254,15 +303,29 @@ export class PrismaImportBatchRepository implements ImportBatchRepository {
         (count(*) FILTER (WHERE NOT "excluded" AND NOT "valid"))::int AS "invalid",
         (count(*) FILTER (WHERE "excluded"))::int AS "excluded",
         COALESCE(sum("amount") FILTER (
-          WHERE NOT "excluded" AND "valid" AND "kind" = 'income'), 0)::text AS "income",
+          WHERE NOT "excluded" AND "valid" AND "kind" = 'income'
+            AND "decision" IS DISTINCT FROM 'keep_existing'), 0)::text AS "income",
         COALESCE(sum("amount") FILTER (
-          WHERE NOT "excluded" AND "valid" AND "kind" = 'expense'), 0)::text AS "expense"
+          WHERE NOT "excluded" AND "valid" AND "kind" = 'expense'
+            AND "decision" IS DISTINCT FROM 'keep_existing'), 0)::text AS "expense",
+        (count(*) FILTER (
+          WHERE NOT "excluded" AND "duplicate" = 'exact'))::int AS "exact",
+        (count(*) FILTER (
+          WHERE NOT "excluded" AND "duplicate" = 'suspected'))::int AS "suspected",
+        (count(*) FILTER (WHERE NOT "excluded" AND "duplicate" IS NOT NULL
+          AND "decision" IS NULL))::int AS "undecided",
+        (count(*) FILTER (
+          WHERE NOT "excluded" AND "decision" = 'keep_existing'))::int AS "kept"
       FROM effective
     `;
     return {
+      exactDuplicates: row?.exact ?? 0,
       excluded: row?.excluded ?? 0,
       expenseMinorUnits: BigInt(row?.expense ?? '0'),
       incomeMinorUnits: BigInt(row?.income ?? '0'),
+      keptExisting: row?.kept ?? 0,
+      suspectedDuplicates: row?.suspected ?? 0,
+      undecidedDuplicates: row?.undecided ?? 0,
       invalid: row?.invalid ?? 0,
       rows: row?.rows ?? 0,
       valid: row?.valid ?? 0,
@@ -296,6 +359,22 @@ export class PrismaImportBatchRepository implements ImportBatchRepository {
           },
         });
         if (confirmed.count !== 1) throw new ImportBatchConflictError();
+        const revalidation = write.duplicateRevalidation;
+        if (revalidation !== undefined) {
+          // Compared entries are share-locked until commit, so a change to
+          // them waits for this confirmation or is seen here (US-075).
+          const candidates = await duplicateCandidates(
+            client,
+            value.ownerId,
+            revalidation.accountId,
+            revalidation.probes,
+            true,
+          );
+          const revisions = revalidation.revise(candidates);
+          if (revisions.length > 0) {
+            throw new ImportDuplicatesChangedError(revisions);
+          }
+        }
         for (
           let start = 0;
           start < write.transactions.length;
@@ -400,6 +479,7 @@ function rowColumns(
     ownerId,
     rowNumber: row.rowNumber,
     validationErrors: row.errors.map(({ code, field }) => ({ code, field })),
+    ...duplicateColumns(row.duplicate ?? null),
   };
 }
 
@@ -446,6 +526,7 @@ function restoreRow(row: PersistedRow, currency: Currency): StagedRowRecord {
       ? row.editedCounterpartyName
       : row.counterpartyName,
     description: edited ? row.editedDescription : row.description,
+    duplicate: restoreDuplicate(row),
     editedAt: row.editedAt,
     errors: restoreErrors(row.validationErrors),
     excluded: row.excluded,
@@ -484,6 +565,176 @@ function minorUnitsColumn(
 
 function civilDateColumn(date: string | null): Date | null {
   return date === null ? null : new Date(`${date}T00:00:00Z`);
+}
+
+/** The duplicate columns of a staged row (US-075). */
+function duplicateColumns(duplicate: StagedRowDuplicate | null): {
+  duplicateStatus: string | null;
+  duplicateCandidateTransactionId: string | null;
+  duplicateEvidence: Prisma.InputJsonObject | typeof Prisma.DbNull;
+  duplicateDecision: string | null;
+  duplicateDecidedBy: string | null;
+  duplicateDecidedAt: Date | null;
+  duplicateDecisionReason: string | null;
+} {
+  if (duplicate === null) {
+    return {
+      duplicateCandidateTransactionId: null,
+      duplicateDecidedAt: null,
+      duplicateDecidedBy: null,
+      duplicateDecision: null,
+      duplicateDecisionReason: null,
+      duplicateEvidence: Prisma.DbNull,
+      duplicateStatus: null,
+    };
+  }
+  const { candidate } = duplicate.evidence;
+  return {
+    duplicateCandidateTransactionId:
+      candidate.kind === 'transaction' ? candidate.id : null,
+    duplicateDecidedAt: duplicate.decidedAt,
+    duplicateDecidedBy: duplicate.decidedBy,
+    duplicateDecision: duplicate.decision,
+    duplicateDecisionReason: duplicate.reason,
+    duplicateEvidence: JSON.parse(
+      JSON.stringify(duplicate.evidence),
+    ) as Prisma.InputJsonObject,
+    duplicateStatus: duplicate.evidence.status,
+  };
+}
+
+function restoreDuplicate(row: PersistedRow): StagedRowDuplicate | null {
+  if (row.duplicateStatus === null || row.duplicateEvidence === null) {
+    return null;
+  }
+  const evidence = parseImportDuplicateEvidence(row.duplicateEvidence);
+  const decision = isImportDuplicateDecision(row.duplicateDecision)
+    ? row.duplicateDecision
+    : null;
+  return {
+    decidedAt: decision === null ? null : row.duplicateDecidedAt,
+    decidedBy: decision === null ? null : row.duplicateDecidedBy,
+    decision,
+    evidence,
+    reason: decision === null ? null : row.duplicateDecisionReason,
+  };
+}
+
+async function saveDuplicates(
+  client: Prisma.TransactionClient,
+  batchId: string,
+  ownerId: string,
+  revisions: readonly ImportDuplicateRevision[],
+): Promise<void> {
+  for (const revision of revisions) {
+    const saved = await client.importStagedRow.updateMany({
+      data: duplicateColumns(revision.duplicate),
+      where: { batchId, id: revision.rowId, ownerId },
+    });
+    if (saved.count !== 1) throw new ImportBatchConflictError();
+  }
+}
+
+const DAY_MILLISECONDS = 24 * 60 * 60 * 1000;
+
+/**
+ * Entries of one owned account that may duplicate the rows (US-075): same
+ * external id, or an amount of the rows within the dates of the rows (two
+ * days of margin for time zones; the civil date is compared in the Domain,
+ * in each entry's own zone). Trashed and eliminated entries are left out.
+ */
+async function duplicateCandidates(
+  client: DbClient,
+  ownerId: string,
+  accountId: string,
+  rows: readonly DuplicateProbeRow[],
+  lock: boolean,
+): Promise<DuplicateTransactionRecord[]> {
+  const externalIds = [
+    ...new Set(
+      rows.flatMap((row) => (row.externalId === null ? [] : [row.externalId])),
+    ),
+  ];
+  const dated = rows.filter(
+    (row) => row.occurredOn !== null && row.amount !== null,
+  );
+  const amounts = [
+    ...new Set(dated.map((row) => (row.amount ?? '').replace('.', ''))),
+  ].map((digits) => digits.replace(/^0+(?=\d)/u, ''));
+  const days = dated.map((row) =>
+    Date.parse(`${row.occurredOn ?? ''}T00:00:00Z`),
+  );
+  if (externalIds.length === 0 && days.length === 0) return [];
+  const from = new Date(
+    (days.length === 0 ? 0 : Math.min(...days)) - 2 * DAY_MILLISECONDS,
+  );
+  const to = new Date(
+    (days.length === 0 ? 0 : Math.max(...days)) + 3 * DAY_MILLISECONDS,
+  );
+  const lockClause = lock ? Prisma.sql`FOR SHARE OF t` : Prisma.empty;
+  const found = await client.$queryRaw<
+    {
+      id: string;
+      kind: string;
+      amount: string;
+      currency_code: string;
+      currency_minor_unit_scale: number;
+      description: string | null;
+      counterparty_name: string | null;
+      external_id: string | null;
+      version: number;
+      updated_at: Date;
+      occurred_on: string;
+    }[]
+  >`
+    SELECT
+      t.id::text AS id,
+      t.kind::text AS kind,
+      t.amount_minor_units::text AS amount,
+      t.currency_code,
+      t.currency_minor_unit_scale::int AS currency_minor_unit_scale,
+      t.description,
+      COALESCE(t.counterparty_name, c.name) AS counterparty_name,
+      t.external_id,
+      t.version,
+      t.updated_at,
+      to_char((t.occurred_at AT TIME ZONE t.time_zone)::date, 'YYYY-MM-DD')
+        AS occurred_on
+    FROM transactions t
+    LEFT JOIN counterparties c
+      ON c.id = t.counterparty_id AND c.owner_id = t.owner_id
+    WHERE t.owner_id = ${ownerId}::uuid
+      AND t.account_id = ${accountId}::uuid
+      AND t.lifecycle <> 'trashed'
+      AND t.eliminated_at IS NULL
+      AND (
+        t.external_id = ANY(${externalIds}::text[])
+        OR (
+          t.occurred_at >= ${from}
+          AND t.occurred_at < ${to}
+          AND t.amount_minor_units = ANY(${amounts}::numeric[])
+        )
+      )
+    ${lockClause}
+  `;
+  return found.map((entry) => {
+    const currency = Currency.create(
+      entry.currency_code,
+      entry.currency_minor_unit_scale,
+    );
+    return {
+      amount: Money.fromMinorUnits(BigInt(entry.amount), currency).toDecimal(),
+      counterpartyName: entry.counterparty_name,
+      currencyCode: entry.currency_code,
+      description: entry.description,
+      externalId: entry.external_id,
+      id: entry.id,
+      kind: entry.kind as TransactionKind,
+      occurredOn: entry.occurred_on,
+      updatedAt: entry.updated_at.toISOString(),
+      version: entry.version,
+    };
+  });
 }
 
 /** An imported entry keeps its batch forever (INV-032). */

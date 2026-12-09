@@ -1165,3 +1165,26 @@ li[tabindex='-1']:focus {
 .import-confirm-open {
   margin: 1.5rem 0;
 }
+/*
+ * Duplicate comparison (US-075): the matched fields are written out
+ * ("Coincide (critério da regra)"); the tint only reinforces the text.
+ */
+.import-compare-match th,
+.import-compare-match td {
+  background: #eef6f4;
+}
+.import-duplicate .import-radios label {
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.import-duplicate .import-radios label > span {
+  display: grid;
+  gap: 0.15rem;
+}
+.forecast-page .import-duplicate .import-radios input {
+  margin-top: 0.3rem;
+}
+.import-duplicate textarea {
+  min-height: 4rem;
+  font: inherit;
+}

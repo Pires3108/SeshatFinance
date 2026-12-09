@@ -4,7 +4,12 @@ import { useEffect, useRef, type ReactNode } from 'react';
 
 import type { ImportBatch, ImportSummary } from './import-contract';
 import { ImportEffects } from './import-effects';
-import { entriesLabel, type ReviewControlIds } from './import-review';
+import {
+  entriesLabel,
+  rowsToRecord,
+  skippedMessage,
+  type ReviewControlIds,
+} from './import-review';
 
 type Props = Readonly<{
   batch: ImportBatch;
@@ -57,15 +62,23 @@ export function ConfirmStep({
         Confirmar importação
       </h3>
       <p>
-        Serão registrados <strong>{entriesLabel(summary.valid)}</strong> em{' '}
-        {accountName(batch.accountId)}.
+        Serão registrados <strong>{entriesLabel(rowsToRecord(summary))}</strong>{' '}
+        em {accountName(batch.accountId)}.
         {summary.excluded > 0 &&
           ` ${
             summary.excluded === 1
               ? '1 linha excluída não será lançada.'
               : `${String(summary.excluded)} linhas excluídas não serão lançadas.`
           }`}
+        {summary.duplicates.keptExisting > 0 &&
+          ` ${skippedMessage(summary.duplicates.keptExisting, false)}`}
       </p>
+      {summary.duplicates.exact + summary.duplicates.suspected > 0 && (
+        <p className="field-note">
+          Nenhum lançamento já registrado é alterado ou apagado: as decisões
+          sobre duplicidades só escolhem se cada linha do arquivo é registrada.
+        </p>
+      )}
       <ImportEffects
         accountName={accountName}
         caption="Efeito no saldo ao confirmar"

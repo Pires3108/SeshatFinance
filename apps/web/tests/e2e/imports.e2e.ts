@@ -806,3 +806,294 @@ test('a CSV preview is corrected, a row excluded and the batch confirmed once, l
   expect([409, 422]).toContain(again.status());
   expect(await balance()).toMatchObject({ amount: '4010.00' });
 });
+
+test('suspected and exact duplicates are compared, block the confirmation until decided and never touch the existing entries', async ({
+  page,
+  context,
+  request,
+}) => {
+  const headers = { Cookie: cookie };
+  const created = await request.post(`${apiUrl}/api/v1/accounts`, {
+    headers,
+    data: {
+      name: 'Conta de duplicidades',
+      typeKey: 'checking-account',
+      initialBalance: '1000.00',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      color: null,
+      description: null,
+      icon: null,
+      institution: null,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const account = (await created.json()) as { id: string };
+  const record = async (
+    kind: 'income' | 'expense',
+    amount: string,
+    description: string,
+    occurredAt: string,
+  ): Promise<string> => {
+    const response = await request.post(
+      `${apiUrl}/api/v1/accounts/${account.id}/transactions`,
+      {
+        headers,
+        data: {
+          amount,
+          currencyCode: 'BRL',
+          currencyMinorUnitScale: 2,
+          description,
+          kind,
+          observations: null,
+          occurredAt,
+        },
+      },
+    );
+    expect(response.status()).toBe(201);
+    return ((await response.json()) as { id: string }).id;
+  };
+  // Same date, kind, amount and description as the file's row A1: suspected.
+  const market = await record(
+    'expense',
+    '45.90',
+    'Mercado do bairro',
+    '2026-10-05T12:00:00.000Z',
+  );
+  // Another description, but the file's row A2 carries its external id: exact.
+  const salary = await record(
+    'income',
+    '3000.00',
+    'Salário de outubro',
+    '2026-10-06T12:00:00.000Z',
+  );
+  const database = async <T>(
+    run: (client: Client) => Promise<T>,
+  ): Promise<T> => {
+    const client = new Client({
+      connectionString: container?.getConnectionUri(),
+    });
+    await client.connect();
+    try {
+      return await run(client);
+    } finally {
+      await client.end();
+    }
+  };
+  await database((client) =>
+    client.query('UPDATE transactions SET external_id = $1 WHERE id = $2', [
+      'A2',
+      salary,
+    ]),
+  );
+  interface Entry {
+    id: string;
+    description: string | null;
+    amount: string;
+    version: number;
+    updated_at: Date;
+    external_id: string | null;
+    import_batch_id: string | null;
+  }
+  const entries = (): Promise<Entry[]> =>
+    database(
+      async (client) =>
+        (
+          await client.query<Entry>(
+            'SELECT id, description, amount_minor_units::text AS amount, version, updated_at, external_id, import_batch_id FROM transactions WHERE account_id = $1 ORDER BY description',
+            [account.id],
+          )
+        ).rows,
+    );
+  const existing = await entries();
+  expect(existing).toHaveLength(2);
+  const balance = async (): Promise<unknown> =>
+    (
+      await request.get(`${apiUrl}/api/v1/accounts/${account.id}/balance`, {
+        headers,
+      })
+    ).json();
+  expect(await balance()).toMatchObject({ amount: '3954.10' });
+
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  await page.goto('/importacoes');
+
+  // 1–2. Upload a statement whose first two rows repeat recorded entries.
+  const statement = [
+    'Quando;O que;Quanto;Codigo',
+    '05/10/2026;Mercado do bairro;-45,90;A1',
+    '06/10/2026;Salário sintético;3000,00;A2',
+    '07/10/2026;Padaria sintética;-12,00;A5',
+  ].join('\n');
+  await page.getByLabel('Conta', { exact: true }).selectOption(account.id);
+  await page.getByLabel('Arquivo do extrato').setInputFiles({
+    name: 'extrato-duplicidades.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(statement, 'utf8'),
+  });
+  await page.getByRole('button', { name: 'Analisar arquivo' }).click();
+  await expect(
+    page.getByRole('heading', { name: '2. Mapear colunas' }),
+  ).toBeVisible();
+  await page
+    .getByLabel('Data (obrigatório)')
+    .selectOption({ label: 'Coluna A – Quando' });
+  await page
+    .getByLabel('Descrição (obrigatório)')
+    .selectOption({ label: 'Coluna B – O que' });
+  await page
+    .getByLabel('Valor (obrigatório)')
+    .selectOption({ label: 'Coluna C – Quanto' });
+  await page
+    .getByLabel('Identificador externo (opcional)')
+    .selectOption({ label: 'Coluna D – Codigo' });
+  await page
+    .getByLabel('Separador decimal')
+    .selectOption({ label: 'Vírgula decimal (1.234,56)' });
+  await page
+    .getByLabel('Formato da data')
+    .selectOption({ label: 'dd/mm/aaaa' });
+  const uploaded = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/imports' &&
+      response.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  const batch = (await (await uploaded).json()) as { id: string };
+
+  // 3. Both suspicions are shown, none discarded, and they block confirming.
+  await expect(
+    page.getByRole('heading', { name: '3. Prévia da importação' }),
+  ).toBeVisible();
+  const rows = page.getByRole('table', { name: /Linhas da prévia/u });
+  await expect(rows.getByRole('row')).toHaveCount(4);
+  await expect(
+    page.getByText('2 possíveis duplicidades a decidir em toda a importação.'),
+  ).toBeVisible();
+  const groceries = rows.getByRole('row').filter({
+    hasText: 'Mercado do bairro',
+  });
+  const wages = rows.getByRole('row').filter({ hasText: 'Salário sintético' });
+  await expect(groceries).toContainText('Possível duplicidade: a decidir');
+  await expect(wages).toContainText(
+    'Duplicidade (mesmo identificador externo): a decidir',
+  );
+  const confirmOpen = page.getByRole('button', { name: 'Revisar e confirmar' });
+  await expect(confirmOpen).toBeDisabled();
+  await expect(
+    page.getByText('Há 2 possíveis duplicidades sem decisão.'),
+  ).toBeVisible();
+
+  // "Only duplicates to decide" keeps the two suspicious rows.
+  const onlyUndecided = page.getByLabel('Mostrar só duplicidades a decidir');
+  await onlyUndecided.check();
+  await expect(rows.getByRole('row')).toHaveCount(3);
+  await onlyUndecided.uncheck();
+
+  // 4. Compare the suspected row side by side and keep both.
+  await groceries
+    .getByRole('button', { name: /^Comparar e decidir a linha \d+$/u })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: /^Comparar linha \d+$/u }),
+  ).toBeFocused();
+  const comparison = page.getByRole('table', {
+    name: /comparada com: Lançamento já registrado na conta/u,
+  });
+  await expect(
+    comparison.getByRole('row').filter({ hasText: 'Valor' }),
+  ).toContainText('Coincide (critério da regra)');
+  await expect(
+    comparison.getByRole('row').filter({ hasText: 'Descrição' }),
+  ).toContainText('Mercado do bairro');
+  await page.getByRole('button', { name: 'Salvar decisão' }).click();
+  await expect(
+    page.getByText('Escolha o que fazer com esta linha.'),
+  ).toBeVisible();
+  await page.getByRole('radio', { name: /^Manter ambas/u }).check();
+  await page.getByLabel('Motivo (opcional)').fill('Duas compras no mesmo dia');
+  await page.getByRole('button', { name: 'Salvar decisão' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    /Linha \d+: decisão “Manter ambas” salva\./u,
+  );
+  await expect(groceries).toContainText('Possível duplicidade: Manter ambas');
+
+  // 5. The exact one: keep the existing entry.
+  await wages
+    .getByRole('button', { name: /^Comparar e decidir a linha \d+$/u })
+    .click();
+  await expect(
+    page.getByRole('table', {
+      name: /comparada com: Lançamento já registrado na conta/u,
+    }),
+  ).toContainText('A2');
+  await page.getByRole('radio', { name: /^Manter a existente/u }).check();
+  await page.getByRole('button', { name: 'Salvar decisão' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    /Linha \d+: decisão “Manter a existente” salva\./u,
+  );
+  await expect(wages).toContainText('Mantida a existente: não será lançada');
+  await expect(
+    page.getByText('Nenhuma possível duplicidade a decidir.'),
+  ).toBeVisible();
+  expect(await balance()).toMatchObject({ amount: '3954.10' });
+
+  // 6. Confirm: two entries recorded, the kept row skipped.
+  await expect(confirmOpen).toBeEnabled();
+  await confirmOpen.click();
+  await expect(
+    page.getByRole('heading', { name: 'Confirmar importação' }),
+  ).toBeFocused();
+  const willRecord = page.getByText('Serão registrados');
+  await expect(willRecord).toContainText('2 lançamentos');
+  await expect(willRecord).toContainText(
+    '1 linha mantida como existente não será importada.',
+  );
+  const confirmed = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/api/imports/${batch.id}/confirm` &&
+      response.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Confirmar importação' }).click();
+  const confirmResponse = await confirmed;
+  expect(confirmResponse.status()).toBe(200);
+  expect(await confirmResponse.json()).toMatchObject({
+    importedCount: 2,
+    skippedCount: 1,
+  });
+  await expect(
+    page.getByRole('heading', { name: '4. Importação confirmada' }),
+  ).toBeFocused();
+  await expect(page.getByRole('status')).toContainText(
+    '2 lançamentos importados. 1 linha mantida como existente não foi importada.',
+  );
+
+  // 7. The existing entries are intact; the new ones are linked to the batch.
+  expect(await balance()).toMatchObject({ amount: '3896.20' });
+  const after = await entries();
+  expect(after).toHaveLength(4);
+  for (const before of existing)
+    expect(after.find((entry) => entry.id === before.id)).toEqual(before);
+  const imported = after.filter((entry) => entry.import_batch_id !== null);
+  expect(imported.map((entry) => entry.description).sort()).toEqual([
+    'Mercado do bairro',
+    'Padaria sintética',
+  ]);
+  for (const entry of imported) {
+    expect(entry.import_batch_id).toBe(batch.id);
+    expect([market, salary]).not.toContain(entry.id);
+  }
+  expect(
+    after.filter((entry) => entry.description === 'Salário sintético'),
+  ).toHaveLength(0);
+});
