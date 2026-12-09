@@ -39,6 +39,8 @@ const stagedRowErrorCatalog = {
   },
   currency_mismatch: { action: 'choose_matching_account', field: 'currency' },
   invalid_row: { action: 'fix_format', field: 'row' },
+  /** A spreadsheet formula; never evaluated. The parser names the field. */
+  formula_cell: { action: 'replace_formula_with_value', field: 'row' },
 } as const satisfies Record<
   string,
   Readonly<{ field: string; action: string }>
@@ -69,6 +71,7 @@ export const stagedRowErrorActions = [
   'keep_single_amount',
   'shorten_text',
   'choose_matching_account',
+  'replace_formula_with_value',
 ] as const;
 export type StagedRowErrorAction = (typeof stagedRowErrorActions)[number];
 
@@ -87,11 +90,28 @@ export function isStagedRowErrorCode(
   );
 }
 
-/** Builds the full error (field and action) from its code. */
-export function stagedRowError(code: StagedRowErrorCode): StagedRowError {
-  const entry = stagedRowErrorCatalog[code];
-  return { action: entry.action, code, field: entry.field };
+export function isStagedRowErrorField(
+  value: unknown,
+): value is StagedRowErrorField {
+  return stagedRowErrorFields.some((field) => field === value);
 }
+
+/**
+ * Builds the full error from its code; `field` overrides the code's usual
+ * field (a formula cell names the mapped field it was found in).
+ */
+export function stagedRowError(
+  code: StagedRowErrorCode,
+  field?: StagedRowErrorField,
+): StagedRowError {
+  const entry = stagedRowErrorCatalog[code];
+  return { action: entry.action, code, field: field ?? entry.field };
+}
+
+/** A parser issue: a code, optionally on a specific field. */
+export type StagedRowIssue =
+  | StagedRowErrorCode
+  | Readonly<{ code: StagedRowErrorCode; field: StagedRowErrorField }>;
 
 /**
  * A row as read by a statement parser: civil date as ISO `YYYY-MM-DD`,
@@ -109,7 +129,7 @@ export type RawStatementRow = Readonly<{
   externalId?: string | null | undefined;
   counterpartyName?: string | null | undefined;
   currency?: string | null | undefined;
-  issues?: readonly StagedRowErrorCode[] | undefined;
+  issues?: readonly StagedRowIssue[] | undefined;
 }>;
 
 export type StagedRowSnapshot = Readonly<{
@@ -149,18 +169,29 @@ export function stageImportRow(
   ) {
     throw new InvalidStagedRowError('Row number is out of range.');
   }
-  const codes: StagedRowErrorCode[] = [];
+  const errors: StagedRowError[] = [];
+  const report = (code: StagedRowErrorCode): void => {
+    errors.push(stagedRowError(code));
+  };
   const flagged = new Set<StagedRowErrorField>();
-  for (const issue of new Set(raw.issues ?? [])) {
-    codes.push(issue);
-    flagged.add(stagedRowErrorCatalog[issue].field);
+  const seen = new Set<string>();
+  for (const issue of raw.issues ?? []) {
+    const error =
+      typeof issue === 'string'
+        ? stagedRowError(issue)
+        : stagedRowError(issue.code, issue.field);
+    const key = `${error.code}:${error.field}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    errors.push(error);
+    flagged.add(error.field);
   }
   if (flagged.has('row')) {
     return {
       amount: null,
       counterpartyName: null,
       description: null,
-      errors: codes.map(stagedRowError),
+      errors,
       externalId: null,
       kind: null,
       occurredOn: null,
@@ -172,12 +203,12 @@ export function stageImportRow(
   const date = raw.date?.trim() ?? '';
   if (flagged.has('date')) {
     // Reported by the parser; nothing is staged for this field.
-  } else if (date.length === 0) codes.push('missing_date');
+  } else if (date.length === 0) report('missing_date');
   else {
     try {
       occurredOn = CivilDate.parse(date).toString();
     } catch {
-      codes.push('invalid_date');
+      report('invalid_date');
     }
   }
 
@@ -187,32 +218,32 @@ export function stageImportRow(
   const match = value.length > 40 ? null : signedDecimal.exec(value);
   if (flagged.has('amount')) {
     // Reported by the parser; nothing is staged for this field.
-  } else if (value.length === 0) codes.push('missing_amount');
-  else if (match === null) codes.push('invalid_amount');
+  } else if (value.length === 0) report('missing_amount');
+  else if (match === null) report('invalid_amount');
   else {
     try {
       const money = Money.fromDecimal(match[2] ?? '', currency);
-      if (money.isZero()) codes.push('zero_amount');
+      if (money.isZero()) report('zero_amount');
       else {
         amount = money.toDecimal();
         kind = match[1] === '-' ? 'expense' : 'income';
       }
     } catch {
-      codes.push('invalid_amount');
+      report('invalid_amount');
     }
   }
   if (flagged.has('kind')) kind = null;
 
   const declared = raw.currency?.trim().toUpperCase() ?? '';
   if (declared.length > 0 && declared !== currency.code) {
-    codes.push('currency_mismatch');
+    report('currency_mismatch');
   }
 
   const description = flagged.has('description')
     ? null
     : singleLineText(raw.description);
   if (description === null && !flagged.has('description')) {
-    codes.push('missing_description');
+    report('missing_description');
   }
   const externalId = flagged.has('externalId')
     ? null
@@ -226,7 +257,7 @@ export function stageImportRow(
     code: StagedRowErrorCode,
   ): string | null => {
     if (text === null || Array.from(text).length <= max) return text;
-    codes.push(code);
+    report(code);
     return null;
   };
 
@@ -251,7 +282,7 @@ export function stageImportRow(
     occurredOn,
     rowNumber: raw.rowNumber,
   };
-  return { ...staged, errors: codes.map(stagedRowError) };
+  return { ...staged, errors };
 }
 
 export function isStagedRowValid(row: StagedRowSnapshot): boolean {
