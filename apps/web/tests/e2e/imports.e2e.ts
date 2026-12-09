@@ -580,3 +580,229 @@ test('an XLSX statement on the second sheet is mapped, saved as a template, prev
   });
   expect(await balance()).toMatchObject({ amount: '1000.00' });
 });
+
+test('a CSV preview is corrected, a row excluded and the batch confirmed once, linked to its import', async ({
+  page,
+  context,
+  request,
+}) => {
+  const headers = { Cookie: cookie };
+  const created = await request.post(`${apiUrl}/api/v1/accounts`, {
+    headers,
+    data: {
+      name: 'Conta de confirmação',
+      typeKey: 'checking-account',
+      initialBalance: '1000.00',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      color: null,
+      description: null,
+      icon: null,
+      institution: null,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const account = (await created.json()) as { id: string };
+  const balance = async (): Promise<unknown> =>
+    (
+      await request.get(`${apiUrl}/api/v1/accounts/${account.id}/balance`, {
+        headers,
+      })
+    ).json();
+  expect(await balance()).toMatchObject({ amount: '1000.00' });
+
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  await page.goto('/importacoes');
+
+  // 1–2. Upload the CSV with one bad-date row and map it by hand.
+  await page.getByLabel('Conta', { exact: true }).selectOption(account.id);
+  await page.getByLabel('Arquivo do extrato').setInputFiles({
+    name: 'extrato-confirmacao.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv, 'utf8'),
+  });
+  await page.getByRole('button', { name: 'Analisar arquivo' }).click();
+  await expect(
+    page.getByRole('heading', { name: '2. Mapear colunas' }),
+  ).toBeVisible();
+  await page
+    .getByLabel('Data (obrigatório)')
+    .selectOption({ label: 'Coluna A – Quando' });
+  await page
+    .getByLabel('Descrição (obrigatório)')
+    .selectOption({ label: 'Coluna B – O que' });
+  await page
+    .getByLabel('Valor (obrigatório)')
+    .selectOption({ label: 'Coluna C – Quanto' });
+  await page
+    .getByLabel('Identificador externo (opcional)')
+    .selectOption({ label: 'Coluna D – Codigo' });
+  await page
+    .getByLabel('Separador decimal')
+    .selectOption({ label: 'Vírgula decimal (1.234,56)' });
+  await page
+    .getByLabel('Formato da data')
+    .selectOption({ label: 'dd/mm/aaaa' });
+  const uploaded = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/imports' &&
+      response.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  const batch = (await (await uploaded).json()) as { id: string };
+
+  // 3. The bad row blocks the confirmation.
+  await expect(
+    page.getByRole('heading', { name: '3. Prévia da importação' }),
+  ).toBeVisible();
+  const rows = page.getByRole('table', { name: /Linhas da prévia/u });
+  await expect(rows.getByRole('row')).toHaveCount(4);
+  await expect(
+    page.getByText('1 linha incluída com problemas em toda a importação.'),
+  ).toBeVisible();
+  const confirmOpen = page.getByRole('button', { name: 'Revisar e confirmar' });
+  await expect(confirmOpen).toBeDisabled();
+
+  // "Only rows to fix" keeps the bad row and hides the others.
+  await page.getByLabel('Mostrar só linhas com problemas a resolver').check();
+  await expect(rows.getByRole('row')).toHaveCount(2);
+  await page.getByLabel('Mostrar só linhas com problemas a resolver').uncheck();
+
+  // 4. Fix the date: the row becomes valid, the balance does not change.
+  const fixed = rows.getByRole('row').filter({
+    hasText: 'Linha com data ruim',
+  });
+  await fixed.getByRole('button', { name: /^Corrigir linha \d+$/u }).click();
+  await expect(
+    page.getByRole('heading', { name: /^Corrigir linha \d+$/u }),
+  ).toBeFocused();
+  await page.getByLabel('Data', { exact: true }).fill('2026-10-07');
+  await expect(page.getByLabel('Valor (BRL)')).toHaveValue('10,00');
+  await page.getByRole('button', { name: 'Salvar linha' }).click();
+  await expect(page.getByRole('status')).toContainText(
+    /Linha \d+ salva e sem problemas\./u,
+  );
+  await expect(fixed).toContainText('07/10/2026');
+  await expect(fixed).toContainText('Válida (corrigida)');
+  await expect(
+    page.getByText('Nenhuma linha incluída tem problemas.'),
+  ).toBeVisible();
+  expect(await balance()).toMatchObject({ amount: '1000.00' });
+
+  // 5. Exclude the groceries row.
+  const groceries = rows.getByRole('row').filter({
+    hasText: 'Mercado do bairro',
+  });
+  await groceries
+    .getByRole('button', { name: /^Excluir a linha \d+ da importação$/u })
+    .click();
+  await expect(page.getByRole('status')).toContainText(
+    /Linha \d+ excluída: não será lançada\./u,
+  );
+  await expect(groceries).toContainText('Excluída');
+  await expect(
+    groceries.getByRole('button', { name: /^Incluir de novo a linha \d+$/u }),
+  ).toBeFocused();
+  const effects = page.getByRole('table', {
+    name: 'Efeito previsto por conta e moeda',
+  });
+  await expect(effects).toContainText('+3.010,00 BRL');
+  expect(await balance()).toMatchObject({ amount: '1000.00' });
+  await expect(
+    page.getByText('Nada foi lançado ainda: a prévia não altera saldos.'),
+  ).toBeVisible();
+
+  // 6. Final summary, then confirm.
+  await expect(confirmOpen).toBeEnabled();
+  await confirmOpen.click();
+  await expect(
+    page.getByRole('heading', { name: 'Confirmar importação' }),
+  ).toBeFocused();
+  await expect(page.getByText('Serão registrados')).toContainText(
+    '2 lançamentos',
+  );
+  const confirmed = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/api/imports/${batch.id}/confirm` &&
+      response.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Confirmar importação' }).click();
+  const confirmResponse = await confirmed;
+  expect(confirmResponse.status()).toBe(200);
+  const confirmKey = confirmResponse.request().headers()['idempotency-key'];
+  const confirmBody = confirmResponse.request().postData();
+  expect(confirmKey).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+  );
+  await expect(
+    page.getByRole('heading', { name: '4. Importação confirmada' }),
+  ).toBeFocused();
+  await expect(page.getByRole('status')).toContainText(
+    '2 lançamentos importados.',
+  );
+  await expect(
+    page.getByRole('link', { name: 'Ver o extrato da conta' }),
+  ).toHaveAttribute('href', `/contas/${account.id}/movimentacoes`);
+  await expect(
+    page.getByRole('button', { name: 'Confirmar importação' }),
+  ).toHaveCount(0);
+
+  // 7. The API recorded the entries once, linked to the batch.
+  expect(await balance()).toMatchObject({ amount: '4010.00' });
+  const after = await request.get(`${apiUrl}/api/v1/imports/${batch.id}`, {
+    headers,
+  });
+  const afterBody = (await after.json()) as {
+    batch: { status: string; version: number };
+  };
+  expect(afterBody.batch.status).toBe('confirmed');
+  const client = new Client({
+    connectionString: container?.getConnectionUri(),
+  });
+  await client.connect();
+  try {
+    const linked = await client.query<{ import_batch_id: string | null }>(
+      'SELECT import_batch_id FROM transactions WHERE account_id = $1',
+      [account.id],
+    );
+    expect(linked.rows).toHaveLength(2);
+    for (const entry of linked.rows)
+      expect(entry.import_batch_id).toBe(batch.id);
+  } finally {
+    await client.end();
+  }
+
+  // A retry with the same key replays the answer; a new key is refused.
+  const replay = await request.post(
+    `${apiUrl}/api/v1/imports/${batch.id}/confirm`,
+    {
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Idempotency-Key': confirmKey ?? randomUUID(),
+      },
+      data: confirmBody ?? '{}',
+    },
+  );
+  expect(replay.status()).toBe(200);
+  expect(await replay.json()).toMatchObject({ importedCount: 2 });
+  const again = await request.post(
+    `${apiUrl}/api/v1/imports/${batch.id}/confirm`,
+    {
+      headers: { ...headers, 'Idempotency-Key': randomUUID() },
+      data: { version: afterBody.batch.version },
+    },
+  );
+  expect([409, 422]).toContain(again.status());
+  expect(await balance()).toMatchObject({ amount: '4010.00' });
+});
