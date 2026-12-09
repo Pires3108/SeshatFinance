@@ -217,12 +217,18 @@ function readDebitCredit(
   }
   const magnitude = unsigned(value);
   if (magnitude === null) return { amount: null, issues: ['invalid_amount'] };
-  return { amount: value === debit ? `-${magnitude}` : magnitude, issues: [] };
+  if (value === debit) return { amount: `-${magnitude}`, issues: [] };
+  // A negative credit is not an income; it is never guessed.
+  if (value.startsWith('-')) {
+    return { amount: null, issues: ['invalid_amount'] };
+  }
+  return { amount: magnitude, issues: [] };
 }
 
 /**
  * A `tipo`/`type` column gives the sign of an unsigned amount; an empty
- * cell keeps the amount's own sign.
+ * cell keeps the amount's own sign. A negative amount marked as income is
+ * `conflicting_kind`; the sign is never flipped silently.
  */
 function applyKind(
   amount: string | null,
@@ -234,6 +240,9 @@ function applyKind(
   if (kind === undefined) return { amount, issues: ['invalid_kind'] };
   const magnitude = unsigned(amount);
   if (magnitude === null) return { amount, issues: [] };
+  if (kind === 'income' && amount?.startsWith('-') === true) {
+    return { amount, issues: ['conflicting_kind'] };
+  }
   return {
     amount: kind === 'expense' ? `-${magnitude}` : magnitude,
     issues: [],

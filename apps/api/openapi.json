@@ -12632,6 +12632,7 @@
                                         "conflicting_amount",
                                         "missing_kind",
                                         "invalid_kind",
+                                        "conflicting_kind",
                                         "missing_description",
                                         "invalid_description",
                                         "description_too_long",

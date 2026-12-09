@@ -279,10 +279,10 @@ describe('CsvStatementParser (US-071, US-072)', () => {
     });
   });
 
-  it('flags a row with both debit and credit, and ignores zero cells', () => {
+  it('flags both columns filled or a negative credit, and ignores zero cells', () => {
     const result = parser.parse({
       bytes: encode(
-        'data;descricao;debito;credito\n2026-11-01;A;10,00;5,00\n2026-11-02;B;0,00;7,50\n2026-11-03;C;-3,00;\n2026-11-04;D;abc;\n',
+        'data;descricao;debito;credito\n2026-11-01;A;10,00;5,00\n2026-11-02;B;0,00;7,50\n2026-11-03;C;-3,00;\n2026-11-04;D;abc;\n2026-11-05;E;;-2,00\n',
       ),
       maxRows: 10,
     });
@@ -293,14 +293,15 @@ describe('CsvStatementParser (US-071, US-072)', () => {
         { amount: '7.50' },
         { amount: '-3.00' },
         { amount: null, issues: ['invalid_amount'] },
+        { amount: null, issues: ['invalid_amount'] },
       ],
     });
   });
 
-  it('signs an amount with the type column', () => {
+  it('signs an amount with the type column and flags a contradicting sign', () => {
     const result = parser.parse({
       bytes: encode(
-        'data,descricao,valor,tipo\n2026-11-01,A,10.00,Despesa\n2026-11-02,B,-5.00,C\n2026-11-03,C,1.00,\n2026-11-04,D,2.00,transfer\n2026-11-05,E,3.00,debit\n',
+        'data,descricao,valor,tipo\n2026-11-01,A,10.00,Despesa\n2026-11-02,B,-5.00,C\n2026-11-03,C,1.00,\n2026-11-04,D,2.00,transfer\n2026-11-05,E,3.00,debit\n2026-11-06,F,-4.00,despesa\n2026-11-07,G,-6.00,receita\n',
       ),
       maxRows: 10,
     });
@@ -308,12 +309,17 @@ describe('CsvStatementParser (US-071, US-072)', () => {
       ok: true,
       rows: [
         { amount: '-10.00' },
-        { amount: '5.00' },
+        { amount: '-5.00', issues: ['conflicting_kind'] },
         { amount: '1.00' },
         { amount: '2.00', issues: ['invalid_kind'] },
         { amount: '-3.00' },
+        { amount: '-4.00' },
+        { amount: '-6.00', issues: ['conflicting_kind'] },
       ],
     });
+    const rows = result.ok ? result.rows : [];
+    expect(rows[0]).not.toHaveProperty('issues');
+    expect(rows[5]).not.toHaveProperty('issues');
   });
 
   it('detects comma, semicolon and tab delimiters outside quotes', () => {

@@ -23,6 +23,7 @@ const stagedRowErrorCatalog = {
   conflicting_amount: { action: 'keep_single_amount', field: 'amount' },
   missing_kind: { action: 'provide_value', field: 'kind' },
   invalid_kind: { action: 'fix_value', field: 'kind' },
+  conflicting_kind: { action: 'fix_value', field: 'kind' },
   missing_description: { action: 'provide_value', field: 'description' },
   invalid_description: { action: 'fix_format', field: 'description' },
   description_too_long: { action: 'shorten_text', field: 'description' },

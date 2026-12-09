@@ -205,6 +205,23 @@ describe('stageImportRow (RF-077, RN-038)', () => {
     ]);
   });
 
+  it('stages no kind when the parser found a contradicting sign', () => {
+    const row = stageImportRow(
+      {
+        amount: '-5.00',
+        date: '2026-01-02',
+        description: 'x',
+        issues: ['conflicting_kind'],
+        rowNumber: 1,
+      },
+      brl,
+    );
+    expect(row).toMatchObject({ amount: '5.00', kind: null });
+    expect(row.errors).toEqual([
+      { action: 'fix_value', code: 'conflicting_kind', field: 'kind' },
+    ]);
+  });
+
   it('stages nothing from a row the parser could not read', () => {
     const row = stageImportRow(
       {
