@@ -624,6 +624,58 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/imports": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List import batches of the holder, newest first */
+        readonly get: operations["ImportController_list"];
+        readonly put?: never;
+        /** Upload one statement file and stage its rows for preview (never stored) */
+        readonly post: operations["ImportController_create"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/imports/{batchId}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Read an owned import batch with staged rows */
+        readonly get: operations["ImportController_get"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/imports/{batchId}/discard": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Discard an unconfirmed import batch and delete its staged rows */
+        readonly post: operations["ImportController_discard"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/credit-cards/{cardId}/invoices": {
         readonly parameters: {
             readonly query?: never;
@@ -6919,6 +6971,362 @@ export interface operations {
             };
             /** @description Budget changed by another request, or unarchiving overlaps an active budget */
             readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportController_list: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Items to skip (default 0) */
+                readonly offset?: number;
+                /** @description Page size, 1 to 200 (default 50) */
+                readonly limit?: number;
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        readonly limit: number;
+                        readonly offset: number;
+                        readonly totalCount: number;
+                        readonly items: readonly {
+                            /** Format: uuid */
+                            readonly accountId: string;
+                            /** Format: date-time */
+                            readonly createdAt: string;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** Format: date-time */
+                            readonly discardedAt: string | null;
+                            /**
+                             * @description Why a readable file produced no staged rows.
+                             * @enum {string|null}
+                             */
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "no_rows" | null;
+                            /** @description Base name only; the file itself is never stored. */
+                            readonly fileName: string;
+                            /** @enum {string} */
+                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly totals: {
+                                readonly invalid: number;
+                                readonly rows: number;
+                                readonly valid: number;
+                            };
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            readonly version: number;
+                        }[];
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportController_create: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409. */
+                readonly "Idempotency-Key": string;
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "multipart/form-data": {
+                    /** Format: uuid */
+                    readonly accountId: string;
+                    /**
+                     * Format: binary
+                     * @description One .ofx, .csv, .json or .xlsx file up to 5 MiB.
+                     */
+                    readonly file: string;
+                    /**
+                     * @description Optional hint; must match the file extension.
+                     * @enum {string}
+                     */
+                    readonly format?: "ofx" | "csv" | "json" | "xlsx";
+                };
+            };
+        };
+        readonly responses: {
+            readonly 201: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string;
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        /** Format: date-time */
+                        readonly discardedAt: string | null;
+                        /**
+                         * @description Why a readable file produced no staged rows.
+                         * @enum {string|null}
+                         */
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "no_rows" | null;
+                        /** @description Base name only; the file itself is never stored. */
+                        readonly fileName: string;
+                        /** @enum {string} */
+                        readonly format: "ofx" | "csv" | "json" | "xlsx";
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                        readonly totals: {
+                            readonly invalid: number;
+                            readonly rows: number;
+                            readonly valid: number;
+                        };
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        readonly version: number;
+                    };
+                };
+            };
+            /** @description Missing file, invalid fields or idempotency key */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned active account not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Idempotency key reused or in use */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description File over 5 MiB */
+            readonly 413: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not multipart, or file type, extension or content rejected */
+            readonly 415: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Over 10 000 rows, or format not available yet */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportController_get: {
+        readonly parameters: {
+            readonly query?: {
+                /** @description Items to skip (default 0) */
+                readonly offset?: number;
+                /** @description Page size, 1 to 200 (default 50) */
+                readonly limit?: number;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly batchId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @description An import batch. Staged rows never affect balances before confirmation. */
+                        readonly batch: {
+                            /** Format: uuid */
+                            readonly accountId: string;
+                            /** Format: date-time */
+                            readonly createdAt: string;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** Format: date-time */
+                            readonly discardedAt: string | null;
+                            /**
+                             * @description Why a readable file produced no staged rows.
+                             * @enum {string|null}
+                             */
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "no_rows" | null;
+                            /** @description Base name only; the file itself is never stored. */
+                            readonly fileName: string;
+                            /** @enum {string} */
+                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @enum {string} */
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly totals: {
+                                readonly invalid: number;
+                                readonly rows: number;
+                                readonly valid: number;
+                            };
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            readonly version: number;
+                        };
+                        readonly rows: {
+                            readonly limit: number;
+                            readonly offset: number;
+                            readonly totalCount: number;
+                            readonly items: readonly {
+                                /** @description Unsigned decimal in the batch currency; null when invalid. */
+                                readonly amount: string | null;
+                                readonly counterpartyName: string | null;
+                                readonly description: string | null;
+                                readonly errors: readonly ("missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "missing_description" | "description_too_long" | "external_id_too_long" | "counterparty_name_too_long")[];
+                                readonly externalId: string | null;
+                                /** Format: uuid */
+                                readonly id: string;
+                                /** @enum {string|null} */
+                                readonly kind: "income" | "expense" | null;
+                                /** Format: date */
+                                readonly occurredOn: string | null;
+                                readonly rowNumber: number;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned import batch not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportController_discard: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly batchId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: uuid */
+                        readonly accountId: string;
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        readonly currencyCode: string;
+                        readonly currencyMinorUnitScale: number;
+                        /** Format: date-time */
+                        readonly discardedAt: string | null;
+                        /**
+                         * @description Why a readable file produced no staged rows.
+                         * @enum {string|null}
+                         */
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "no_rows" | null;
+                        /** @description Base name only; the file itself is never stored. */
+                        readonly fileName: string;
+                        /** @enum {string} */
+                        readonly format: "ofx" | "csv" | "json" | "xlsx";
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @enum {string} */
+                        readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                        readonly totals: {
+                            readonly invalid: number;
+                            readonly rows: number;
+                            readonly valid: number;
+                        };
+                        /** Format: date-time */
+                        readonly updatedAt: string;
+                        readonly version: number;
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned import batch not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Batch changed by another request */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Batch already confirmed or discarded */
+            readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

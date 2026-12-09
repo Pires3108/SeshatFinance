@@ -1,10 +1,13 @@
+import multipart from '@fastify/multipart';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import type { FastifyInstance } from 'fastify';
 import {
   DocumentBuilder,
   type OpenAPIObject,
   SwaggerModule,
 } from '@nestjs/swagger';
 
+import { importMultipartOptions } from '../imports/import-upload.js';
 import { ApiExceptionFilter } from './api-exception.filter.js';
 import { CorrelationContext } from './correlation-context.js';
 import { CorrelationInterceptor } from './correlation.interceptor.js';
@@ -15,17 +18,23 @@ export function configureApplication(
 ): void {
   const correlationContext = application.get(CorrelationContext);
   const logger = application.get(PrivacySafeLogger);
-  application
-    .getHttpAdapter()
-    .getInstance()
-    .addHook('onRequest', (request, reply, done): void => {
-      const correlationId = correlationContext.resolveIdentifier(
-        request.headers['x-correlation-id'],
-      );
-      correlationContext.associateRequest(request, correlationId);
-      reply.header('x-correlation-id', correlationId);
-      correlationContext.run(correlationId, done);
-    });
+  const instance = application.getHttpAdapter().getInstance();
+  // ADR-051: multipart for imports only reads into memory, with explicit
+  // limits; nothing is written to disk.
+  // @nestjs/platform-fastify ships its own fastify copy; register through the
+  // API's fastify types so the plugin signature matches.
+  void (instance as unknown as FastifyInstance).register(
+    multipart,
+    importMultipartOptions,
+  );
+  instance.addHook('onRequest', (request, reply, done): void => {
+    const correlationId = correlationContext.resolveIdentifier(
+      request.headers['x-correlation-id'],
+    );
+    correlationContext.associateRequest(request, correlationId);
+    reply.header('x-correlation-id', correlationId);
+    correlationContext.run(correlationId, done);
+  });
   application.setGlobalPrefix('api/v1');
   application.useGlobalInterceptors(
     new CorrelationInterceptor(correlationContext, logger),

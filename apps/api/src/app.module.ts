@@ -44,6 +44,13 @@ import {
   ChangeBudgetUseCase,
   CreateBudgetUseCase,
   ListBudgetsUseCase,
+  CreateImportBatchUseCase,
+  DiscardOwnedImportBatchUseCase,
+  GetOwnedImportBatchUseCase,
+  ListOwnedImportBatchesUseCase,
+  OwnedImportAccountDirectory,
+  StatementParserRegistry,
+  type ImportBatchRepository,
   OwnedBudgetDimensionDirectory,
   TemporalBudgetEntrySource,
   type BudgetRepository,
@@ -232,6 +239,11 @@ import {
   PrismaOriginAttemptRepository,
   PrismaRecoveryRequestAttemptRepository,
 } from '@seshat/database';
+import {
+  CsvStatementParser,
+  Sha256ContentDigest,
+  SignatureImportFileInspector,
+} from '@seshat/importers';
 
 import { AccountController } from './accounts/account.controller.js';
 import { AccountBalanceController } from './accounts/account-balance.controller.js';
@@ -249,6 +261,8 @@ import { GoalController } from './goals/goal.controller.js';
 import { LazyGoalRepository } from './goals/lazy-goal-repository.js';
 import { BudgetController } from './budgets/budget.controller.js';
 import { LazyBudgetRepository } from './budgets/lazy-budget-repository.js';
+import { ImportController } from './imports/import.controller.js';
+import { LazyImportBatchRepository } from './imports/lazy-import-batch-repository.js';
 import { GoalContributionController } from './goals/goal-contribution.controller.js';
 import { LazyGoalContributionRepository } from './goals/lazy-goal-contribution-repository.js';
 import { AccountReserveController } from './reserves/account-reserve.controller.js';
@@ -360,6 +374,7 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     AccountReserveController,
     GoalContributionController,
     BudgetController,
+    ImportController,
     CardInvoiceController,
     InvoiceSettlementController,
     CounterpartyController,
@@ -847,6 +862,47 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
     },
     LazyAccountReserveRepository,
     LazyBudgetRepository,
+    LazyImportBatchRepository,
+    {
+      inject: [LazyImportBatchRepository, GetOwnedAccountUseCase],
+      provide: CreateImportBatchUseCase,
+      useFactory: (
+        batches: ImportBatchRepository,
+        accounts: GetOwnedAccountUseCase,
+      ): CreateImportBatchUseCase =>
+        new CreateImportBatchUseCase(
+          batches,
+          new OwnedImportAccountDirectory(accounts),
+          new SignatureImportFileInspector(),
+          new StatementParserRegistry([new CsvStatementParser()]),
+          new Sha256ContentDigest(),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [LazyImportBatchRepository],
+      provide: GetOwnedImportBatchUseCase,
+      useFactory: (
+        batches: ImportBatchRepository,
+      ): GetOwnedImportBatchUseCase => new GetOwnedImportBatchUseCase(batches),
+    },
+    {
+      inject: [LazyImportBatchRepository],
+      provide: ListOwnedImportBatchesUseCase,
+      useFactory: (
+        batches: ImportBatchRepository,
+      ): ListOwnedImportBatchesUseCase =>
+        new ListOwnedImportBatchesUseCase(batches),
+    },
+    {
+      inject: [LazyImportBatchRepository],
+      provide: DiscardOwnedImportBatchUseCase,
+      useFactory: (
+        batches: ImportBatchRepository,
+      ): DiscardOwnedImportBatchUseCase =>
+        new DiscardOwnedImportBatchUseCase(batches, new SystemClock()),
+    },
     LazyInvestmentRepository,
     LazyInvestmentEventRepository,
     LazyInvestmentCurrentValueRepository,

@@ -1,0 +1,22 @@
+{
+  "name": "@seshat/importers",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint src",
+    "test": "vitest run src",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@seshat/application": "workspace:*",
+    "@seshat/domain": "workspace:*",
+    "csv-parse": "^6.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "latest"
+  }
+}

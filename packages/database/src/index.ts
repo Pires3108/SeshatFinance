@@ -35,6 +35,7 @@ export { PrismaLoanRepository } from './loans/prisma-loan-repository.js';
 export { PrismaGoalRepository } from './goals/prisma-goal-repository.js';
 export { PrismaGoalContributionRepository } from './goals/prisma-goal-contribution-repository.js';
 export { PrismaBudgetRepository } from './budgets/prisma-budget-repository.js';
+export { PrismaImportBatchRepository } from './imports/prisma-import-batch-repository.js';
 export { PrismaInvestmentRepository } from './investments/prisma-investment-repository.js';
 export { PrismaInvestmentEventRepository } from './investments/prisma-investment-event-repository.js';
 export { PrismaInvestmentCurrentValueRepository } from './investments/prisma-investment-current-value-repository.js';

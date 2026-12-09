@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+
+import { Sha256ContentDigest } from '../digest/sha256-content-digest.js';
+import { SignatureImportFileInspector } from './signature-file-inspector.js';
+
+const inspector = new SignatureImportFileInspector();
+const text = (value: string): Uint8Array => new TextEncoder().encode(value);
+const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+describe('SignatureImportFileInspector (RNF-030)', () => {
+  it('accepts text statements by extension and content', () => {
+    expect(
+      inspector.inspect({
+        bytes: text('data,descricao,valor\n'),
+        fileName: 'a.CSV',
+      }),
+    ).toEqual({ format: 'csv', ok: true });
+    expect(
+      inspector.inspect({ bytes: text('﻿ {"v":1}'), fileName: 'a.json' }),
+    ).toEqual({ format: 'json', ok: true });
+    expect(
+      inspector.inspect({ bytes: text('OFXHEADER:100\n'), fileName: 'a.ofx' }),
+    ).toEqual({ format: 'ofx', ok: true });
+    expect(
+      inspector.inspect({
+        bytes: Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x14]),
+        fileName: 'a.xlsx',
+      }),
+    ).toEqual({ format: 'xlsx', ok: true });
+  });
+
+  it('rejects a PNG renamed to .csv', () => {
+    expect(inspector.inspect({ bytes: png, fileName: 'a.csv' })).toEqual({
+      ok: false,
+      reason: 'signature_mismatch',
+    });
+  });
+
+  it('rejects binary content without a known signature', () => {
+    expect(
+      inspector.inspect({
+        bytes: Uint8Array.from([0x64, 0x61, 0x00, 0x01]),
+        fileName: 'a.csv',
+      }),
+    ).toEqual({ ok: false, reason: 'binary_content' });
+  });
+
+  it('rejects unsupported extensions, mismatched hints and empty files', () => {
+    expect(inspector.inspect({ bytes: text('x'), fileName: 'a.exe' })).toEqual({
+      ok: false,
+      reason: 'unsupported_extension',
+    });
+    expect(inspector.inspect({ bytes: text('x'), fileName: 'csv' })).toEqual({
+      ok: false,
+      reason: 'unsupported_extension',
+    });
+    expect(
+      inspector.inspect({
+        bytes: text('x'),
+        declaredFormat: 'ofx',
+        fileName: 'a.csv',
+      }),
+    ).toEqual({ ok: false, reason: 'format_mismatch' });
+    expect(
+      inspector.inspect({ bytes: new Uint8Array(), fileName: 'a.csv' }),
+    ).toEqual({ ok: false, reason: 'empty_file' });
+  });
+
+  it('checks the content of JSON, OFX and XLSX', () => {
+    expect(
+      inspector.inspect({ bytes: text('data,x'), fileName: 'a.json' }),
+    ).toEqual({ ok: false, reason: 'signature_mismatch' });
+    expect(
+      inspector.inspect({ bytes: text('<html>'), fileName: 'a.ofx' }),
+    ).toEqual({ ok: false, reason: 'signature_mismatch' });
+    expect(
+      inspector.inspect({ bytes: text('data,x'), fileName: 'a.xlsx' }),
+    ).toEqual({ ok: false, reason: 'signature_mismatch' });
+  });
+});
+
+describe('Sha256ContentDigest', () => {
+  it('hashes bytes as lowercase hex', () => {
+    expect(new Sha256ContentDigest().sha256Hex(text('abc'))).toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
+  });
+});

@@ -514,3 +514,37 @@ export {
   foldSearchText,
   normalizeSearchTermSpacing,
 } from './search/search-text.js';
+export {
+  IMPORT_COUNTERPARTY_NAME_MAX_LENGTH,
+  IMPORT_DESCRIPTION_MAX_LENGTH,
+  IMPORT_EXTERNAL_ID_MAX_LENGTH,
+  IMPORT_FILE_NAME_MAX_LENGTH,
+  IMPORT_MAX_FILE_BYTES,
+  IMPORT_MAX_FILES,
+  IMPORT_MAX_ROWS,
+  IMPORT_STAGING_RETENTION_DAYS,
+} from './imports/import-limits.js';
+export {
+  ImportBatch,
+  ImportBatchStateError,
+  importBatchStatuses,
+  importFailureCodes,
+  importFormats,
+  InvalidImportBatchError,
+  isImportFormat,
+  minimizeImportFileName,
+  type ImportBatchSnapshot,
+  type ImportBatchStatus,
+  type ImportBatchTotals,
+  type ImportFailureCode,
+  type ImportFormat,
+} from './imports/import-batch.js';
+export {
+  InvalidStagedRowError,
+  isStagedRowValid,
+  stagedRowErrorCodes,
+  stageImportRow,
+  type RawStatementRow,
+  type StagedRowErrorCode,
+  type StagedRowSnapshot,
+} from './imports/staged-row.js';
