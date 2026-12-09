@@ -3,6 +3,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { Sha256ContentDigest } from '../digest/sha256-content-digest.js';
+import {
+  xlsxEntries,
+  xlsxFixture,
+  zipFixture,
+} from '../testing/xlsx-builder.fixture.js';
 import { SignatureImportFileInspector } from './signature-file-inspector.js';
 
 const inspector = new SignatureImportFileInspector();
@@ -25,7 +30,7 @@ describe('SignatureImportFileInspector (RNF-030)', () => {
     ).toEqual({ format: 'ofx', ok: true });
     expect(
       inspector.inspect({
-        bytes: Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0x14]),
+        bytes: xlsxFixture({ sheets: [{ name: 'Extrato', rows: '' }] }),
         fileName: 'a.xlsx',
       }),
     ).toEqual({ format: 'xlsx', ok: true });
@@ -99,5 +104,44 @@ describe('Sha256ContentDigest', () => {
     expect(new Sha256ContentDigest().sha256Hex(text('abc'))).toBe(
       'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
     );
+  });
+
+  it('refuses unsafe, macro-enabled and non-spreadsheet XLSX packages', () => {
+    const sheets = [{ name: 'Extrato', rows: '' }];
+    const inspect = (bytes: Uint8Array): unknown =>
+      inspector.inspect({ bytes, fileName: 'a.xlsx' });
+    expect(
+      inspect(
+        xlsxFixture({
+          extraEntries: [{ data: 'synthetic', name: 'xl/vbaProject.bin' }],
+          sheets,
+        }),
+      ),
+    ).toEqual({ ok: false, reason: 'macro_enabled' });
+    expect(
+      inspect(
+        xlsxFixture({
+          mainContentType:
+            'application/vnd.ms-excel.sheet.macroEnabled.main+xml',
+          sheets,
+        }),
+      ),
+    ).toEqual({ ok: false, reason: 'macro_enabled' });
+    expect(
+      inspect(
+        zipFixture([
+          ...xlsxEntries({ sheets }),
+          { data: 'x', name: '../escape.xml' },
+        ]),
+      ),
+    ).toEqual({ ok: false, reason: 'unsafe_archive' });
+    expect(
+      inspect(zipFixture([{ data: '<a/>', name: 'word/document.xml' }])),
+    ).toEqual({ ok: false, reason: 'signature_mismatch' });
+    expect(
+      inspect(
+        Uint8Array.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+      ),
+    ).toEqual({ ok: false, reason: 'signature_mismatch' });
   });
 });

@@ -1,3 +1,5 @@
+import { decodeEntities } from '../xml/xml-entities.js';
+
 /**
  * A minimal, safe OFX reader for 1.x (SGML, leaf tags usually unclosed) and
  * 2.x (XML). It never resolves DTDs, entities or external references: any
@@ -189,34 +191,6 @@ function lastIndexOf(stack: readonly OfxElement[], name: string): number {
     if (stack[index]?.name === name) return index;
   }
   return -1;
-}
-
-const namedEntities: Readonly<Record<string, string>> = {
-  amp: '&',
-  apos: "'",
-  gt: '>',
-  lt: '<',
-  nbsp: ' ',
-  quot: '"',
-};
-
-/** Decodes predefined and numeric references; anything else stays literal. */
-function decodeEntities(text: string): string {
-  return text.replace(
-    /&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/giu,
-    (match, entity: string) => {
-      if (entity.startsWith('#')) {
-        const code =
-          entity[1] === 'x' || entity[1] === 'X'
-            ? Number.parseInt(entity.slice(2), 16)
-            : Number.parseInt(entity.slice(1), 10);
-        return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
-          ? String.fromCodePoint(code)
-          : match;
-      }
-      return namedEntities[entity.toLowerCase()] ?? match;
-    },
-  );
 }
 
 export function childValue(element: OfxElement, name: string): string | null {

@@ -4,6 +4,8 @@ import type {
 } from '@seshat/application';
 import { isImportFormat, type ImportFormat } from '@seshat/domain';
 
+import { XlsxWorkbook } from '../xlsx/xlsx-workbook.js';
+
 const zipSignature = [0x50, 0x4b, 0x03, 0x04];
 /** Magic numbers that can never start a text statement. */
 const binarySignatures: readonly (readonly number[])[] = [
@@ -74,9 +76,22 @@ export class SignatureImportFileInspector implements ImportFileInspector {
       return { ok: false, reason: 'format_mismatch' };
     }
     if (format === 'xlsx') {
-      return startsWith(bytes, zipSignature)
-        ? { format, ok: true }
-        : { ok: false, reason: 'signature_mismatch' };
+      if (!startsWith(bytes, zipSignature)) {
+        return { ok: false, reason: 'signature_mismatch' };
+      }
+      // ZIP limits, macro content types and the spreadsheetml main part.
+      const opened = XlsxWorkbook.open(bytes);
+      if (opened.ok) return { format, ok: true };
+      if (opened.reason === 'macro_enabled') {
+        return { ok: false, reason: 'macro_enabled' };
+      }
+      return {
+        ok: false,
+        reason:
+          opened.reason === 'unsafe_content'
+            ? 'unsafe_archive'
+            : 'signature_mismatch',
+      };
     }
     if (binarySignatures.some((signature) => startsWith(bytes, signature))) {
       return { ok: false, reason: 'signature_mismatch' };
