@@ -2,6 +2,8 @@ import type {
   Currency,
   ImportBatch,
   ImportFormat,
+  ImportMapping,
+  ImportMappingTemplate,
   RawStatementRow,
   StagedRowSnapshot,
 } from '@seshat/domain';
@@ -14,7 +16,9 @@ export type ImportFileRejection =
   | 'unsupported_extension'
   | 'format_mismatch'
   | 'signature_mismatch'
-  | 'binary_content';
+  | 'binary_content'
+  | 'macro_enabled'
+  | 'unsafe_archive';
 
 export type ImportFileInspection =
   | Readonly<{ ok: true; format: ImportFormat }>
@@ -53,12 +57,37 @@ export type StatementParseResult =
   | Readonly<{ ok: true; rows: readonly RawStatementRow[] }>
   | Readonly<{ ok: false; reason: StatementParseFailure }>;
 
+export type StatementParseInput = Readonly<{
+  bytes: Uint8Array;
+  maxRows: number;
+  /** Column mapping for tabular formats; OFX and JSON ignore it. */
+  mapping?: ImportMapping | null | undefined;
+}>;
+
+/** One sheet as shown before mapping: labels and a few sample rows. */
+export type StatementSheetPreview = Readonly<{
+  name: string;
+  /** Labels of the first row (1-based header row 1). */
+  columns: readonly string[];
+  /** Up to 5 rows after the first, as text. */
+  sampleRows: readonly (readonly string[])[];
+}>;
+
+export type StatementPreviewResult =
+  | Readonly<{
+      ok: true;
+      sheets: readonly StatementSheetPreview[];
+      /** From the known header aliases; null when none match. */
+      suggestedMapping: ImportMapping | null;
+    }>
+  | Readonly<{ ok: false; reason: StatementParseFailure }>;
+
 /** Reads one format into raw rows; never evaluates cell content. */
 export interface StatementParser {
   readonly format: ImportFormat;
-  parse(
-    input: Readonly<{ bytes: Uint8Array; maxRows: number }>,
-  ): StatementParseResult;
+  parse(input: StatementParseInput): StatementParseResult;
+  /** Tabular formats only: the sheets and a suggested mapping. */
+  preview?(input: Readonly<{ bytes: Uint8Array }>): StatementPreviewResult;
 }
 
 /** SHA-256 of the uploaded bytes, as lowercase hex (idempotency only). */
@@ -110,4 +139,21 @@ export interface ImportBatchRepository {
   saveDiscarded(batch: ImportBatch, expectedVersion: number): Promise<boolean>;
   /** Unconfirmed, undiscarded batches unchanged since the cutoff. */
   findStale(cutoff: Date, limit: number): Promise<readonly ImportBatch[]>;
+}
+
+export type MappingTemplateWrite = 'saved' | 'conflict' | 'duplicate_name';
+
+/** Saved column mappings, always scoped to their owner (RF-076). */
+export interface ImportMappingTemplateRepository {
+  insert(template: ImportMappingTemplate): Promise<'saved' | 'duplicate_name'>;
+  findByIdForOwner(
+    id: string,
+    ownerId: string,
+  ): Promise<ImportMappingTemplate | null>;
+  listForOwner(ownerId: string): Promise<readonly ImportMappingTemplate[]>;
+  save(
+    template: ImportMappingTemplate,
+    expectedVersion: number,
+  ): Promise<MappingTemplateWrite>;
+  deleteForOwner(id: string, ownerId: string): Promise<boolean>;
 }
