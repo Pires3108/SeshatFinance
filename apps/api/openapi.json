@@ -12305,7 +12305,14 @@
                       "format": "date-time",
                       "type": "string"
                     },
+                    "confirmedAt": {
+                      "description": "When the batch was confirmed; null otherwise.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "version": {
+                      "description": "Staging version: send it back to edit, exclude, include or confirm.",
                       "minimum": 1,
                       "type": "integer"
                     }
@@ -12325,6 +12332,7 @@
                     "status",
                     "totals",
                     "updatedAt",
+                    "confirmedAt",
                     "version"
                   ],
                   "type": "object"
@@ -12582,7 +12590,14 @@
                             "format": "date-time",
                             "type": "string"
                           },
+                          "confirmedAt": {
+                            "description": "When the batch was confirmed; null otherwise.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "version": {
+                            "description": "Staging version: send it back to edit, exclude, include or confirm.",
                             "minimum": 1,
                             "type": "integer"
                           }
@@ -12602,6 +12617,7 @@
                           "status",
                           "totals",
                           "updatedAt",
+                          "confirmedAt",
                           "version"
                         ],
                         "type": "object"
@@ -13051,7 +13067,14 @@
                           "format": "date-time",
                           "type": "string"
                         },
+                        "confirmedAt": {
+                          "description": "When the batch was confirmed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "version": {
+                          "description": "Staging version: send it back to edit, exclude, include or confirm.",
                           "minimum": 1,
                           "type": "integer"
                         }
@@ -13071,7 +13094,84 @@
                         "status",
                         "totals",
                         "updatedAt",
+                        "confirmedAt",
                         "version"
+                      ],
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "Batch summary for the review screen.",
+                      "properties": {
+                        "effects": {
+                          "description": "Predicted effect of the confirmation per account and currency.",
+                          "items": {
+                            "properties": {
+                              "accountId": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "currencyCode": {
+                                "pattern": "^[A-Z]{3}$",
+                                "type": "string"
+                              },
+                              "currencyMinorUnitScale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "expense": {
+                                "description": "Sum of included valid expenses.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              },
+                              "income": {
+                                "description": "Sum of included valid incomes.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              },
+                              "net": {
+                                "description": "income − expense; may be negative.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "accountId",
+                              "currencyCode",
+                              "currencyMinorUnitScale",
+                              "expense",
+                              "income",
+                              "net"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "excluded": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "invalid": {
+                          "description": "Included rows with errors; confirmation needs 0.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rows": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "valid": {
+                          "description": "Included rows without errors: what is confirmed.",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "effects",
+                        "excluded",
+                        "invalid",
+                        "rows",
+                        "valid"
                       ],
                       "type": "object"
                     },
@@ -13168,6 +13268,14 @@
                                 },
                                 "type": "array"
                               },
+                              "edited": {
+                                "description": "Whether the holder edited the row (values shown are the edited ones).",
+                                "type": "boolean"
+                              },
+                              "excluded": {
+                                "description": "Kept in the batch but never confirmed.",
+                                "type": "boolean"
+                              },
                               "externalId": {
                                 "nullable": true,
                                 "type": "string"
@@ -13197,6 +13305,8 @@
                               "counterpartyName",
                               "description",
                               "errors",
+                              "edited",
+                              "excluded",
                               "externalId",
                               "id",
                               "kind",
@@ -13212,7 +13322,7 @@
                       "type": "object"
                     }
                   },
-                  "required": ["batch", "rows"],
+                  "required": ["batch", "summary", "rows"],
                   "type": "object"
                 }
               }
@@ -13430,7 +13540,14 @@
                       "format": "date-time",
                       "type": "string"
                     },
+                    "confirmedAt": {
+                      "description": "When the batch was confirmed; null otherwise.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "version": {
+                      "description": "Staging version: send it back to edit, exclude, include or confirm.",
                       "minimum": 1,
                       "type": "integer"
                     }
@@ -13450,6 +13567,7 @@
                     "status",
                     "totals",
                     "updatedAt",
+                    "confirmedAt",
                     "version"
                   ],
                   "type": "object"
@@ -13476,6 +13594,1789 @@
           }
         ],
         "summary": "Discard an unconfirmed import batch and delete its staged rows",
+        "tags": ["imports"]
+      }
+    },
+    "/api/v1/imports/{batchId}/rows/{rowId}": {
+      "put": {
+        "operationId": "ImportController_updateRow",
+        "parameters": [
+          {
+            "name": "rowId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "batchId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "Replaces every editable value. Invalid values are saved as null and reported in row.errors.",
+                "properties": {
+                  "amount": {
+                    "description": "Unsigned decimal string; kind gives the direction.",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "counterpartyName": {
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "description": {
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": ["income", "expense"],
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "occurredOn": {
+                    "description": "Civil date YYYY-MM-DD.",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "version": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "occurredOn",
+                  "kind",
+                  "amount",
+                  "description",
+                  "counterpartyName",
+                  "version"
+                ],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "batch": {
+                      "description": "An import batch. Staged rows never affect balances before confirmation.",
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "discardedAt": {
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "failureCode": {
+                          "description": "Why a readable file produced no staged rows.",
+                          "enum": [
+                            "unreadable_content",
+                            "unrecognized_layout",
+                            "unknown_columns",
+                            "unsupported_version",
+                            "unsafe_content",
+                            "no_rows"
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "fileName": {
+                          "description": "Base name only; the file itself is never stored.",
+                          "maxLength": 120,
+                          "type": "string"
+                        },
+                        "format": {
+                          "enum": ["ofx", "csv", "json", "xlsx"],
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "mapping": {
+                          "description": "Column mapping the rows were staged with (CSV, XLSX).",
+                          "properties": {
+                            "columns": {
+                              "properties": {
+                                "date": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "description": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "amount": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "debit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "credit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "kind": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "externalId": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "counterparty": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": ["date", "description"],
+                              "type": "object"
+                            },
+                            "dateFormat": {
+                              "enum": [
+                                "auto",
+                                "dd/mm/yyyy",
+                                "yyyy-mm-dd",
+                                "mm/dd/yyyy"
+                              ],
+                              "type": "string"
+                            },
+                            "decimalConvention": {
+                              "enum": ["auto", "pt-BR", "dot"],
+                              "type": "string"
+                            },
+                            "headerRow": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "sheet": {
+                              "description": "XLSX sheet name; the first sheet when absent.",
+                              "maxLength": 100,
+                              "type": "string"
+                            },
+                            "version": {
+                              "enum": [1],
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "headerRow",
+                            "columns",
+                            "decimalConvention",
+                            "dateFormat"
+                          ],
+                          "type": "object",
+                          "nullable": true
+                        },
+                        "mappingTemplateId": {
+                          "description": "Template the mapping came from, kept for traceability.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "received",
+                            "validating",
+                            "preview",
+                            "confirmed",
+                            "failed",
+                            "discarded"
+                          ],
+                          "type": "string"
+                        },
+                        "totals": {
+                          "properties": {
+                            "invalid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rows": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "valid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["rows", "valid", "invalid"],
+                          "type": "object"
+                        },
+                        "updatedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "confirmedAt": {
+                          "description": "When the batch was confirmed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Staging version: send it back to edit, exclude, include or confirm.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "createdAt",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "discardedAt",
+                        "failureCode",
+                        "fileName",
+                        "format",
+                        "id",
+                        "mapping",
+                        "mappingTemplateId",
+                        "status",
+                        "totals",
+                        "updatedAt",
+                        "confirmedAt",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "row": {
+                      "properties": {
+                        "amount": {
+                          "description": "Unsigned decimal in the batch currency; null when invalid.",
+                          "nullable": true,
+                          "pattern": "^\\d+(?:\\.\\d+)?$",
+                          "type": "string"
+                        },
+                        "counterpartyName": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "description": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "errors": {
+                          "description": "Row errors: the field, the reason and the suggested action. Codes only; never values from the file.",
+                          "items": {
+                            "properties": {
+                              "action": {
+                                "enum": [
+                                  "provide_value",
+                                  "fix_format",
+                                  "fix_value",
+                                  "quote_amount",
+                                  "keep_single_amount",
+                                  "shorten_text",
+                                  "choose_matching_account",
+                                  "replace_formula_with_value"
+                                ],
+                                "type": "string"
+                              },
+                              "code": {
+                                "enum": [
+                                  "missing_date",
+                                  "invalid_date",
+                                  "missing_amount",
+                                  "invalid_amount",
+                                  "zero_amount",
+                                  "amount_must_be_string",
+                                  "conflicting_amount",
+                                  "missing_kind",
+                                  "invalid_kind",
+                                  "conflicting_kind",
+                                  "missing_description",
+                                  "invalid_description",
+                                  "description_too_long",
+                                  "invalid_external_id",
+                                  "external_id_too_long",
+                                  "invalid_counterparty_name",
+                                  "counterparty_name_too_long",
+                                  "currency_mismatch",
+                                  "invalid_row",
+                                  "formula_cell"
+                                ],
+                                "type": "string"
+                              },
+                              "field": {
+                                "enum": [
+                                  "row",
+                                  "date",
+                                  "amount",
+                                  "kind",
+                                  "description",
+                                  "externalId",
+                                  "counterpartyName",
+                                  "currency"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": ["field", "code", "action"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "edited": {
+                          "description": "Whether the holder edited the row (values shown are the edited ones).",
+                          "type": "boolean"
+                        },
+                        "excluded": {
+                          "description": "Kept in the batch but never confirmed.",
+                          "type": "boolean"
+                        },
+                        "externalId": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": ["income", "expense"],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "occurredOn": {
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "rowNumber": {
+                          "maximum": 10000,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "amount",
+                        "counterpartyName",
+                        "description",
+                        "errors",
+                        "edited",
+                        "excluded",
+                        "externalId",
+                        "id",
+                        "kind",
+                        "occurredOn",
+                        "rowNumber"
+                      ],
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "Batch summary for the review screen.",
+                      "properties": {
+                        "effects": {
+                          "description": "Predicted effect of the confirmation per account and currency.",
+                          "items": {
+                            "properties": {
+                              "accountId": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "currencyCode": {
+                                "pattern": "^[A-Z]{3}$",
+                                "type": "string"
+                              },
+                              "currencyMinorUnitScale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "expense": {
+                                "description": "Sum of included valid expenses.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              },
+                              "income": {
+                                "description": "Sum of included valid incomes.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              },
+                              "net": {
+                                "description": "income − expense; may be negative.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "accountId",
+                              "currencyCode",
+                              "currencyMinorUnitScale",
+                              "expense",
+                              "income",
+                              "net"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "excluded": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "invalid": {
+                          "description": "Included rows with errors; confirmation needs 0.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rows": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "valid": {
+                          "description": "Included rows without errors: what is confirmed.",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "effects",
+                        "excluded",
+                        "invalid",
+                        "rows",
+                        "valid"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["batch", "row", "summary"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned import batch or row not found"
+          },
+          "409": {
+            "description": "IMPORT_BATCH_VERSION_CONFLICT: stale staging version"
+          },
+          "422": {
+            "description": "IMPORT_BATCH_NOT_STAGED: batch no longer in preview"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Edit a staged row and revalidate it (never touches entries or balances)",
+        "tags": ["imports"]
+      }
+    },
+    "/api/v1/imports/{batchId}/rows/{rowId}/exclude": {
+      "post": {
+        "operationId": "ImportController_excludeRow",
+        "parameters": [
+          {
+            "name": "rowId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "batchId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "version": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": ["version"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "batch": {
+                      "description": "An import batch. Staged rows never affect balances before confirmation.",
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "discardedAt": {
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "failureCode": {
+                          "description": "Why a readable file produced no staged rows.",
+                          "enum": [
+                            "unreadable_content",
+                            "unrecognized_layout",
+                            "unknown_columns",
+                            "unsupported_version",
+                            "unsafe_content",
+                            "no_rows"
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "fileName": {
+                          "description": "Base name only; the file itself is never stored.",
+                          "maxLength": 120,
+                          "type": "string"
+                        },
+                        "format": {
+                          "enum": ["ofx", "csv", "json", "xlsx"],
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "mapping": {
+                          "description": "Column mapping the rows were staged with (CSV, XLSX).",
+                          "properties": {
+                            "columns": {
+                              "properties": {
+                                "date": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "description": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "amount": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "debit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "credit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "kind": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "externalId": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "counterparty": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": ["date", "description"],
+                              "type": "object"
+                            },
+                            "dateFormat": {
+                              "enum": [
+                                "auto",
+                                "dd/mm/yyyy",
+                                "yyyy-mm-dd",
+                                "mm/dd/yyyy"
+                              ],
+                              "type": "string"
+                            },
+                            "decimalConvention": {
+                              "enum": ["auto", "pt-BR", "dot"],
+                              "type": "string"
+                            },
+                            "headerRow": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "sheet": {
+                              "description": "XLSX sheet name; the first sheet when absent.",
+                              "maxLength": 100,
+                              "type": "string"
+                            },
+                            "version": {
+                              "enum": [1],
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "headerRow",
+                            "columns",
+                            "decimalConvention",
+                            "dateFormat"
+                          ],
+                          "type": "object",
+                          "nullable": true
+                        },
+                        "mappingTemplateId": {
+                          "description": "Template the mapping came from, kept for traceability.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "received",
+                            "validating",
+                            "preview",
+                            "confirmed",
+                            "failed",
+                            "discarded"
+                          ],
+                          "type": "string"
+                        },
+                        "totals": {
+                          "properties": {
+                            "invalid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rows": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "valid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["rows", "valid", "invalid"],
+                          "type": "object"
+                        },
+                        "updatedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "confirmedAt": {
+                          "description": "When the batch was confirmed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Staging version: send it back to edit, exclude, include or confirm.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "createdAt",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "discardedAt",
+                        "failureCode",
+                        "fileName",
+                        "format",
+                        "id",
+                        "mapping",
+                        "mappingTemplateId",
+                        "status",
+                        "totals",
+                        "updatedAt",
+                        "confirmedAt",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "row": {
+                      "properties": {
+                        "amount": {
+                          "description": "Unsigned decimal in the batch currency; null when invalid.",
+                          "nullable": true,
+                          "pattern": "^\\d+(?:\\.\\d+)?$",
+                          "type": "string"
+                        },
+                        "counterpartyName": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "description": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "errors": {
+                          "description": "Row errors: the field, the reason and the suggested action. Codes only; never values from the file.",
+                          "items": {
+                            "properties": {
+                              "action": {
+                                "enum": [
+                                  "provide_value",
+                                  "fix_format",
+                                  "fix_value",
+                                  "quote_amount",
+                                  "keep_single_amount",
+                                  "shorten_text",
+                                  "choose_matching_account",
+                                  "replace_formula_with_value"
+                                ],
+                                "type": "string"
+                              },
+                              "code": {
+                                "enum": [
+                                  "missing_date",
+                                  "invalid_date",
+                                  "missing_amount",
+                                  "invalid_amount",
+                                  "zero_amount",
+                                  "amount_must_be_string",
+                                  "conflicting_amount",
+                                  "missing_kind",
+                                  "invalid_kind",
+                                  "conflicting_kind",
+                                  "missing_description",
+                                  "invalid_description",
+                                  "description_too_long",
+                                  "invalid_external_id",
+                                  "external_id_too_long",
+                                  "invalid_counterparty_name",
+                                  "counterparty_name_too_long",
+                                  "currency_mismatch",
+                                  "invalid_row",
+                                  "formula_cell"
+                                ],
+                                "type": "string"
+                              },
+                              "field": {
+                                "enum": [
+                                  "row",
+                                  "date",
+                                  "amount",
+                                  "kind",
+                                  "description",
+                                  "externalId",
+                                  "counterpartyName",
+                                  "currency"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": ["field", "code", "action"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "edited": {
+                          "description": "Whether the holder edited the row (values shown are the edited ones).",
+                          "type": "boolean"
+                        },
+                        "excluded": {
+                          "description": "Kept in the batch but never confirmed.",
+                          "type": "boolean"
+                        },
+                        "externalId": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": ["income", "expense"],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "occurredOn": {
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "rowNumber": {
+                          "maximum": 10000,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "amount",
+                        "counterpartyName",
+                        "description",
+                        "errors",
+                        "edited",
+                        "excluded",
+                        "externalId",
+                        "id",
+                        "kind",
+                        "occurredOn",
+                        "rowNumber"
+                      ],
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "Batch summary for the review screen.",
+                      "properties": {
+                        "effects": {
+                          "description": "Predicted effect of the confirmation per account and currency.",
+                          "items": {
+                            "properties": {
+                              "accountId": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "currencyCode": {
+                                "pattern": "^[A-Z]{3}$",
+                                "type": "string"
+                              },
+                              "currencyMinorUnitScale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "expense": {
+                                "description": "Sum of included valid expenses.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              },
+                              "income": {
+                                "description": "Sum of included valid incomes.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              },
+                              "net": {
+                                "description": "income − expense; may be negative.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "accountId",
+                              "currencyCode",
+                              "currencyMinorUnitScale",
+                              "expense",
+                              "income",
+                              "net"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "excluded": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "invalid": {
+                          "description": "Included rows with errors; confirmation needs 0.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rows": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "valid": {
+                          "description": "Included rows without errors: what is confirmed.",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "effects",
+                        "excluded",
+                        "invalid",
+                        "rows",
+                        "valid"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["batch", "row", "summary"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned import batch or row not found"
+          },
+          "409": {
+            "description": "IMPORT_BATCH_VERSION_CONFLICT: stale staging version"
+          },
+          "422": {
+            "description": "IMPORT_BATCH_NOT_STAGED: batch no longer in preview"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Exclude a staged row from the confirmation",
+        "tags": ["imports"]
+      }
+    },
+    "/api/v1/imports/{batchId}/rows/{rowId}/include": {
+      "post": {
+        "operationId": "ImportController_includeRow",
+        "parameters": [
+          {
+            "name": "rowId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "batchId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "version": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": ["version"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "batch": {
+                      "description": "An import batch. Staged rows never affect balances before confirmation.",
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "discardedAt": {
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "failureCode": {
+                          "description": "Why a readable file produced no staged rows.",
+                          "enum": [
+                            "unreadable_content",
+                            "unrecognized_layout",
+                            "unknown_columns",
+                            "unsupported_version",
+                            "unsafe_content",
+                            "no_rows"
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "fileName": {
+                          "description": "Base name only; the file itself is never stored.",
+                          "maxLength": 120,
+                          "type": "string"
+                        },
+                        "format": {
+                          "enum": ["ofx", "csv", "json", "xlsx"],
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "mapping": {
+                          "description": "Column mapping the rows were staged with (CSV, XLSX).",
+                          "properties": {
+                            "columns": {
+                              "properties": {
+                                "date": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "description": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "amount": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "debit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "credit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "kind": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "externalId": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "counterparty": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": ["date", "description"],
+                              "type": "object"
+                            },
+                            "dateFormat": {
+                              "enum": [
+                                "auto",
+                                "dd/mm/yyyy",
+                                "yyyy-mm-dd",
+                                "mm/dd/yyyy"
+                              ],
+                              "type": "string"
+                            },
+                            "decimalConvention": {
+                              "enum": ["auto", "pt-BR", "dot"],
+                              "type": "string"
+                            },
+                            "headerRow": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "sheet": {
+                              "description": "XLSX sheet name; the first sheet when absent.",
+                              "maxLength": 100,
+                              "type": "string"
+                            },
+                            "version": {
+                              "enum": [1],
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "headerRow",
+                            "columns",
+                            "decimalConvention",
+                            "dateFormat"
+                          ],
+                          "type": "object",
+                          "nullable": true
+                        },
+                        "mappingTemplateId": {
+                          "description": "Template the mapping came from, kept for traceability.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "received",
+                            "validating",
+                            "preview",
+                            "confirmed",
+                            "failed",
+                            "discarded"
+                          ],
+                          "type": "string"
+                        },
+                        "totals": {
+                          "properties": {
+                            "invalid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rows": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "valid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["rows", "valid", "invalid"],
+                          "type": "object"
+                        },
+                        "updatedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "confirmedAt": {
+                          "description": "When the batch was confirmed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Staging version: send it back to edit, exclude, include or confirm.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "createdAt",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "discardedAt",
+                        "failureCode",
+                        "fileName",
+                        "format",
+                        "id",
+                        "mapping",
+                        "mappingTemplateId",
+                        "status",
+                        "totals",
+                        "updatedAt",
+                        "confirmedAt",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "row": {
+                      "properties": {
+                        "amount": {
+                          "description": "Unsigned decimal in the batch currency; null when invalid.",
+                          "nullable": true,
+                          "pattern": "^\\d+(?:\\.\\d+)?$",
+                          "type": "string"
+                        },
+                        "counterpartyName": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "description": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "errors": {
+                          "description": "Row errors: the field, the reason and the suggested action. Codes only; never values from the file.",
+                          "items": {
+                            "properties": {
+                              "action": {
+                                "enum": [
+                                  "provide_value",
+                                  "fix_format",
+                                  "fix_value",
+                                  "quote_amount",
+                                  "keep_single_amount",
+                                  "shorten_text",
+                                  "choose_matching_account",
+                                  "replace_formula_with_value"
+                                ],
+                                "type": "string"
+                              },
+                              "code": {
+                                "enum": [
+                                  "missing_date",
+                                  "invalid_date",
+                                  "missing_amount",
+                                  "invalid_amount",
+                                  "zero_amount",
+                                  "amount_must_be_string",
+                                  "conflicting_amount",
+                                  "missing_kind",
+                                  "invalid_kind",
+                                  "conflicting_kind",
+                                  "missing_description",
+                                  "invalid_description",
+                                  "description_too_long",
+                                  "invalid_external_id",
+                                  "external_id_too_long",
+                                  "invalid_counterparty_name",
+                                  "counterparty_name_too_long",
+                                  "currency_mismatch",
+                                  "invalid_row",
+                                  "formula_cell"
+                                ],
+                                "type": "string"
+                              },
+                              "field": {
+                                "enum": [
+                                  "row",
+                                  "date",
+                                  "amount",
+                                  "kind",
+                                  "description",
+                                  "externalId",
+                                  "counterpartyName",
+                                  "currency"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": ["field", "code", "action"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "edited": {
+                          "description": "Whether the holder edited the row (values shown are the edited ones).",
+                          "type": "boolean"
+                        },
+                        "excluded": {
+                          "description": "Kept in the batch but never confirmed.",
+                          "type": "boolean"
+                        },
+                        "externalId": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": ["income", "expense"],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "occurredOn": {
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "rowNumber": {
+                          "maximum": 10000,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "amount",
+                        "counterpartyName",
+                        "description",
+                        "errors",
+                        "edited",
+                        "excluded",
+                        "externalId",
+                        "id",
+                        "kind",
+                        "occurredOn",
+                        "rowNumber"
+                      ],
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "Batch summary for the review screen.",
+                      "properties": {
+                        "effects": {
+                          "description": "Predicted effect of the confirmation per account and currency.",
+                          "items": {
+                            "properties": {
+                              "accountId": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "currencyCode": {
+                                "pattern": "^[A-Z]{3}$",
+                                "type": "string"
+                              },
+                              "currencyMinorUnitScale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "expense": {
+                                "description": "Sum of included valid expenses.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              },
+                              "income": {
+                                "description": "Sum of included valid incomes.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              },
+                              "net": {
+                                "description": "income − expense; may be negative.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "accountId",
+                              "currencyCode",
+                              "currencyMinorUnitScale",
+                              "expense",
+                              "income",
+                              "net"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "excluded": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "invalid": {
+                          "description": "Included rows with errors; confirmation needs 0.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rows": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "valid": {
+                          "description": "Included rows without errors: what is confirmed.",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "effects",
+                        "excluded",
+                        "invalid",
+                        "rows",
+                        "valid"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["batch", "row", "summary"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned import batch or row not found"
+          },
+          "409": {
+            "description": "IMPORT_BATCH_VERSION_CONFLICT: stale staging version"
+          },
+          "422": {
+            "description": "IMPORT_BATCH_NOT_STAGED: batch no longer in preview"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Include an excluded staged row again",
+        "tags": ["imports"]
+      }
+    },
+    "/api/v1/imports/{batchId}/confirm": {
+      "post": {
+        "operationId": "ImportController_confirm",
+        "parameters": [
+          {
+            "name": "batchId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "version": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": ["version"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "batch": {
+                      "description": "An import batch. Staged rows never affect balances before confirmation.",
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "discardedAt": {
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "failureCode": {
+                          "description": "Why a readable file produced no staged rows.",
+                          "enum": [
+                            "unreadable_content",
+                            "unrecognized_layout",
+                            "unknown_columns",
+                            "unsupported_version",
+                            "unsafe_content",
+                            "no_rows"
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "fileName": {
+                          "description": "Base name only; the file itself is never stored.",
+                          "maxLength": 120,
+                          "type": "string"
+                        },
+                        "format": {
+                          "enum": ["ofx", "csv", "json", "xlsx"],
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "mapping": {
+                          "description": "Column mapping the rows were staged with (CSV, XLSX).",
+                          "properties": {
+                            "columns": {
+                              "properties": {
+                                "date": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "description": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "amount": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "debit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "credit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "kind": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "externalId": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "counterparty": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": ["date", "description"],
+                              "type": "object"
+                            },
+                            "dateFormat": {
+                              "enum": [
+                                "auto",
+                                "dd/mm/yyyy",
+                                "yyyy-mm-dd",
+                                "mm/dd/yyyy"
+                              ],
+                              "type": "string"
+                            },
+                            "decimalConvention": {
+                              "enum": ["auto", "pt-BR", "dot"],
+                              "type": "string"
+                            },
+                            "headerRow": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "sheet": {
+                              "description": "XLSX sheet name; the first sheet when absent.",
+                              "maxLength": 100,
+                              "type": "string"
+                            },
+                            "version": {
+                              "enum": [1],
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "headerRow",
+                            "columns",
+                            "decimalConvention",
+                            "dateFormat"
+                          ],
+                          "type": "object",
+                          "nullable": true
+                        },
+                        "mappingTemplateId": {
+                          "description": "Template the mapping came from, kept for traceability.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "received",
+                            "validating",
+                            "preview",
+                            "confirmed",
+                            "failed",
+                            "discarded"
+                          ],
+                          "type": "string"
+                        },
+                        "totals": {
+                          "properties": {
+                            "invalid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rows": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "valid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["rows", "valid", "invalid"],
+                          "type": "object"
+                        },
+                        "updatedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "confirmedAt": {
+                          "description": "When the batch was confirmed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Staging version: send it back to edit, exclude, include or confirm.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "createdAt",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "discardedAt",
+                        "failureCode",
+                        "fileName",
+                        "format",
+                        "id",
+                        "mapping",
+                        "mappingTemplateId",
+                        "status",
+                        "totals",
+                        "updatedAt",
+                        "confirmedAt",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "importedCount": {
+                      "description": "Entries recorded by the confirmation.",
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["batch", "importedCount"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload or idempotency key"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned import batch not found"
+          },
+          "409": {
+            "description": "IMPORT_BATCH_VERSION_CONFLICT (stale version or a concurrent change), or idempotency key reused or in use"
+          },
+          "422": {
+            "description": "IMPORT_BATCH_NOT_STAGED, IMPORT_BATCH_HAS_INVALID_ROWS, IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES, IMPORT_BATCH_NOTHING_TO_CONFIRM or IMPORT_ACCOUNT_UNAVAILABLE"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confirm a reviewed batch: records its included valid rows as entries, all or nothing",
         "tags": ["imports"]
       }
     },
@@ -33355,7 +35256,8 @@
                 "recurrence-rule",
                 "forecast-event",
                 "forecast-occurrence",
-                "forecast-scenario"
+                "forecast-scenario",
+                "import-batch"
               ],
               "type": "string"
             }
@@ -33430,7 +35332,8 @@
                           "recurrence-rule",
                           "forecast-event",
                           "forecast-occurrence",
-                          "forecast-scenario"
+                          "forecast-scenario",
+                          "import-batch"
                         ]
                       },
                       "resourceId": {

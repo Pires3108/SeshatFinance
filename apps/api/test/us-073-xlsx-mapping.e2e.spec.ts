@@ -23,6 +23,7 @@ import { AppModule } from '../src/app.module.js';
 import { LazyImportBatchRepository } from '../src/imports/lazy-import-batch-repository.js';
 import { LazyImportMappingTemplateRepository } from '../src/imports/lazy-import-mapping-template-repository.js';
 import { configureApplication } from '../src/platform/configure-application.js';
+import { InMemoryImportReview } from './support/in-memory-import-review.js';
 
 const ownerA = '11111111-1111-4111-8111-111111111111';
 const ownerB = '22222222-2222-4222-8222-222222222222';
@@ -166,9 +167,10 @@ function multipart(parts: readonly Part[]): {
   };
 }
 
-class InMemoryImportBatches implements ImportBatchRepository {
-  public readonly batches = new Map<string, ImportBatch>();
-  public readonly rows = new Map<string, readonly StagedRowRecord[]>();
+class InMemoryImportBatches
+  extends InMemoryImportReview
+  implements ImportBatchRepository
+{
   public stageCalls = 0;
   private readonly responses = new Map<
     string,

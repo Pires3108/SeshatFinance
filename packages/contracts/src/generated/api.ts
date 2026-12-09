@@ -693,6 +693,74 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/imports/{batchId}/rows/{rowId}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        /** Edit a staged row and revalidate it (never touches entries or balances) */
+        readonly put: operations["ImportController_updateRow"];
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/imports/{batchId}/rows/{rowId}/exclude": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Exclude a staged row from the confirmation */
+        readonly post: operations["ImportController_excludeRow"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/imports/{batchId}/rows/{rowId}/include": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Include an excluded staged row again */
+        readonly post: operations["ImportController_includeRow"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/imports/{batchId}/confirm": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Confirm a reviewed batch: records its included valid rows as entries, all or nothing */
+        readonly post: operations["ImportController_confirm"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/import-mapping-templates": {
         readonly parameters: {
             readonly query?: never;
@@ -7110,6 +7178,12 @@ export interface operations {
                             };
                             /** Format: date-time */
                             readonly updatedAt: string;
+                            /**
+                             * Format: date-time
+                             * @description When the batch was confirmed; null otherwise.
+                             */
+                            readonly confirmedAt: string | null;
+                            /** @description Staging version: send it back to edit, exclude, include or confirm. */
                             readonly version: number;
                         }[];
                     };
@@ -7221,6 +7295,12 @@ export interface operations {
                         };
                         /** Format: date-time */
                         readonly updatedAt: string;
+                        /**
+                         * Format: date-time
+                         * @description When the batch was confirmed; null otherwise.
+                         */
+                        readonly confirmedAt: string | null;
+                        /** @description Staging version: send it back to edit, exclude, include or confirm. */
                         readonly version: number;
                     };
                 };
@@ -7456,7 +7536,35 @@ export interface operations {
                             };
                             /** Format: date-time */
                             readonly updatedAt: string;
+                            /**
+                             * Format: date-time
+                             * @description When the batch was confirmed; null otherwise.
+                             */
+                            readonly confirmedAt: string | null;
+                            /** @description Staging version: send it back to edit, exclude, include or confirm. */
                             readonly version: number;
+                        };
+                        /** @description Batch summary for the review screen. */
+                        readonly summary: {
+                            /** @description Predicted effect of the confirmation per account and currency. */
+                            readonly effects: readonly {
+                                /** Format: uuid */
+                                readonly accountId: string;
+                                readonly currencyCode: string;
+                                readonly currencyMinorUnitScale: number;
+                                /** @description Sum of included valid expenses. */
+                                readonly expense: string;
+                                /** @description Sum of included valid incomes. */
+                                readonly income: string;
+                                /** @description income − expense; may be negative. */
+                                readonly net: string;
+                            }[];
+                            readonly excluded: number;
+                            /** @description Included rows with errors; confirmation needs 0. */
+                            readonly invalid: number;
+                            readonly rows: number;
+                            /** @description Included rows without errors: what is confirmed. */
+                            readonly valid: number;
                         };
                         readonly rows: {
                             readonly limit: number;
@@ -7476,6 +7584,10 @@ export interface operations {
                                     /** @enum {string} */
                                     readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                                 }[];
+                                /** @description Whether the holder edited the row (values shown are the edited ones). */
+                                readonly edited: boolean;
+                                /** @description Kept in the batch but never confirmed. */
+                                readonly excluded: boolean;
                                 readonly externalId: string | null;
                                 /** Format: uuid */
                                 readonly id: string;
@@ -7577,6 +7689,12 @@ export interface operations {
                         };
                         /** Format: date-time */
                         readonly updatedAt: string;
+                        /**
+                         * Format: date-time
+                         * @description When the batch was confirmed; null otherwise.
+                         */
+                        readonly confirmedAt: string | null;
+                        /** @description Staging version: send it back to edit, exclude, include or confirm. */
                         readonly version: number;
                     };
                 };
@@ -7603,6 +7721,667 @@ export interface operations {
                 content?: never;
             };
             /** @description Batch already confirmed or discarded */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportController_updateRow: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly rowId: string;
+                readonly batchId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** @description Unsigned decimal string; kind gives the direction. */
+                    readonly amount: string | null;
+                    readonly counterpartyName: string | null;
+                    readonly description: string | null;
+                    /** @enum {string|null} */
+                    readonly kind: "income" | "expense" | null;
+                    /** @description Civil date YYYY-MM-DD. */
+                    readonly occurredOn: string | null;
+                    readonly version: number;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @description An import batch. Staged rows never affect balances before confirmation. */
+                        readonly batch: {
+                            /** Format: uuid */
+                            readonly accountId: string;
+                            /** Format: date-time */
+                            readonly createdAt: string;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** Format: date-time */
+                            readonly discardedAt: string | null;
+                            /**
+                             * @description Why a readable file produced no staged rows.
+                             * @enum {string|null}
+                             */
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            /** @description Base name only; the file itself is never stored. */
+                            readonly fileName: string;
+                            /** @enum {string} */
+                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @description Column mapping the rows were staged with (CSV, XLSX). */
+                            readonly mapping: {
+                                readonly columns: {
+                                    readonly date: number;
+                                    readonly description: number;
+                                    readonly amount?: number;
+                                    readonly debit?: number;
+                                    readonly credit?: number;
+                                    readonly kind?: number;
+                                    readonly externalId?: number;
+                                    readonly counterparty?: number;
+                                };
+                                /** @enum {string} */
+                                readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                                /** @enum {string} */
+                                readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                                readonly headerRow: number;
+                                /** @description XLSX sheet name; the first sheet when absent. */
+                                readonly sheet?: string;
+                                /** @enum {integer} */
+                                readonly version: 1;
+                            } | null;
+                            /**
+                             * Format: uuid
+                             * @description Template the mapping came from, kept for traceability.
+                             */
+                            readonly mappingTemplateId: string | null;
+                            /** @enum {string} */
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly totals: {
+                                readonly invalid: number;
+                                readonly rows: number;
+                                readonly valid: number;
+                            };
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            /**
+                             * Format: date-time
+                             * @description When the batch was confirmed; null otherwise.
+                             */
+                            readonly confirmedAt: string | null;
+                            /** @description Staging version: send it back to edit, exclude, include or confirm. */
+                            readonly version: number;
+                        };
+                        readonly row: {
+                            /** @description Unsigned decimal in the batch currency; null when invalid. */
+                            readonly amount: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly description: string | null;
+                            /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
+                            readonly errors: readonly {
+                                /** @enum {string} */
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                /** @enum {string} */
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                /** @enum {string} */
+                                readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
+                            }[];
+                            /** @description Whether the holder edited the row (values shown are the edited ones). */
+                            readonly edited: boolean;
+                            /** @description Kept in the batch but never confirmed. */
+                            readonly excluded: boolean;
+                            readonly externalId: string | null;
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @enum {string|null} */
+                            readonly kind: "income" | "expense" | null;
+                            /** Format: date */
+                            readonly occurredOn: string | null;
+                            readonly rowNumber: number;
+                        };
+                        /** @description Batch summary for the review screen. */
+                        readonly summary: {
+                            /** @description Predicted effect of the confirmation per account and currency. */
+                            readonly effects: readonly {
+                                /** Format: uuid */
+                                readonly accountId: string;
+                                readonly currencyCode: string;
+                                readonly currencyMinorUnitScale: number;
+                                /** @description Sum of included valid expenses. */
+                                readonly expense: string;
+                                /** @description Sum of included valid incomes. */
+                                readonly income: string;
+                                /** @description income − expense; may be negative. */
+                                readonly net: string;
+                            }[];
+                            readonly excluded: number;
+                            /** @description Included rows with errors; confirmation needs 0. */
+                            readonly invalid: number;
+                            readonly rows: number;
+                            /** @description Included rows without errors: what is confirmed. */
+                            readonly valid: number;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid payload */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned import batch or row not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_VERSION_CONFLICT: stale staging version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_NOT_STAGED: batch no longer in preview */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportController_excludeRow: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly rowId: string;
+                readonly batchId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    readonly version: number;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @description An import batch. Staged rows never affect balances before confirmation. */
+                        readonly batch: {
+                            /** Format: uuid */
+                            readonly accountId: string;
+                            /** Format: date-time */
+                            readonly createdAt: string;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** Format: date-time */
+                            readonly discardedAt: string | null;
+                            /**
+                             * @description Why a readable file produced no staged rows.
+                             * @enum {string|null}
+                             */
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            /** @description Base name only; the file itself is never stored. */
+                            readonly fileName: string;
+                            /** @enum {string} */
+                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @description Column mapping the rows were staged with (CSV, XLSX). */
+                            readonly mapping: {
+                                readonly columns: {
+                                    readonly date: number;
+                                    readonly description: number;
+                                    readonly amount?: number;
+                                    readonly debit?: number;
+                                    readonly credit?: number;
+                                    readonly kind?: number;
+                                    readonly externalId?: number;
+                                    readonly counterparty?: number;
+                                };
+                                /** @enum {string} */
+                                readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                                /** @enum {string} */
+                                readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                                readonly headerRow: number;
+                                /** @description XLSX sheet name; the first sheet when absent. */
+                                readonly sheet?: string;
+                                /** @enum {integer} */
+                                readonly version: 1;
+                            } | null;
+                            /**
+                             * Format: uuid
+                             * @description Template the mapping came from, kept for traceability.
+                             */
+                            readonly mappingTemplateId: string | null;
+                            /** @enum {string} */
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly totals: {
+                                readonly invalid: number;
+                                readonly rows: number;
+                                readonly valid: number;
+                            };
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            /**
+                             * Format: date-time
+                             * @description When the batch was confirmed; null otherwise.
+                             */
+                            readonly confirmedAt: string | null;
+                            /** @description Staging version: send it back to edit, exclude, include or confirm. */
+                            readonly version: number;
+                        };
+                        readonly row: {
+                            /** @description Unsigned decimal in the batch currency; null when invalid. */
+                            readonly amount: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly description: string | null;
+                            /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
+                            readonly errors: readonly {
+                                /** @enum {string} */
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                /** @enum {string} */
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                /** @enum {string} */
+                                readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
+                            }[];
+                            /** @description Whether the holder edited the row (values shown are the edited ones). */
+                            readonly edited: boolean;
+                            /** @description Kept in the batch but never confirmed. */
+                            readonly excluded: boolean;
+                            readonly externalId: string | null;
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @enum {string|null} */
+                            readonly kind: "income" | "expense" | null;
+                            /** Format: date */
+                            readonly occurredOn: string | null;
+                            readonly rowNumber: number;
+                        };
+                        /** @description Batch summary for the review screen. */
+                        readonly summary: {
+                            /** @description Predicted effect of the confirmation per account and currency. */
+                            readonly effects: readonly {
+                                /** Format: uuid */
+                                readonly accountId: string;
+                                readonly currencyCode: string;
+                                readonly currencyMinorUnitScale: number;
+                                /** @description Sum of included valid expenses. */
+                                readonly expense: string;
+                                /** @description Sum of included valid incomes. */
+                                readonly income: string;
+                                /** @description income − expense; may be negative. */
+                                readonly net: string;
+                            }[];
+                            readonly excluded: number;
+                            /** @description Included rows with errors; confirmation needs 0. */
+                            readonly invalid: number;
+                            readonly rows: number;
+                            /** @description Included rows without errors: what is confirmed. */
+                            readonly valid: number;
+                        };
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned import batch or row not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_VERSION_CONFLICT: stale staging version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_NOT_STAGED: batch no longer in preview */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportController_includeRow: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly rowId: string;
+                readonly batchId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    readonly version: number;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @description An import batch. Staged rows never affect balances before confirmation. */
+                        readonly batch: {
+                            /** Format: uuid */
+                            readonly accountId: string;
+                            /** Format: date-time */
+                            readonly createdAt: string;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** Format: date-time */
+                            readonly discardedAt: string | null;
+                            /**
+                             * @description Why a readable file produced no staged rows.
+                             * @enum {string|null}
+                             */
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            /** @description Base name only; the file itself is never stored. */
+                            readonly fileName: string;
+                            /** @enum {string} */
+                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @description Column mapping the rows were staged with (CSV, XLSX). */
+                            readonly mapping: {
+                                readonly columns: {
+                                    readonly date: number;
+                                    readonly description: number;
+                                    readonly amount?: number;
+                                    readonly debit?: number;
+                                    readonly credit?: number;
+                                    readonly kind?: number;
+                                    readonly externalId?: number;
+                                    readonly counterparty?: number;
+                                };
+                                /** @enum {string} */
+                                readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                                /** @enum {string} */
+                                readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                                readonly headerRow: number;
+                                /** @description XLSX sheet name; the first sheet when absent. */
+                                readonly sheet?: string;
+                                /** @enum {integer} */
+                                readonly version: 1;
+                            } | null;
+                            /**
+                             * Format: uuid
+                             * @description Template the mapping came from, kept for traceability.
+                             */
+                            readonly mappingTemplateId: string | null;
+                            /** @enum {string} */
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly totals: {
+                                readonly invalid: number;
+                                readonly rows: number;
+                                readonly valid: number;
+                            };
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            /**
+                             * Format: date-time
+                             * @description When the batch was confirmed; null otherwise.
+                             */
+                            readonly confirmedAt: string | null;
+                            /** @description Staging version: send it back to edit, exclude, include or confirm. */
+                            readonly version: number;
+                        };
+                        readonly row: {
+                            /** @description Unsigned decimal in the batch currency; null when invalid. */
+                            readonly amount: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly description: string | null;
+                            /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
+                            readonly errors: readonly {
+                                /** @enum {string} */
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                /** @enum {string} */
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                /** @enum {string} */
+                                readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
+                            }[];
+                            /** @description Whether the holder edited the row (values shown are the edited ones). */
+                            readonly edited: boolean;
+                            /** @description Kept in the batch but never confirmed. */
+                            readonly excluded: boolean;
+                            readonly externalId: string | null;
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @enum {string|null} */
+                            readonly kind: "income" | "expense" | null;
+                            /** Format: date */
+                            readonly occurredOn: string | null;
+                            readonly rowNumber: number;
+                        };
+                        /** @description Batch summary for the review screen. */
+                        readonly summary: {
+                            /** @description Predicted effect of the confirmation per account and currency. */
+                            readonly effects: readonly {
+                                /** Format: uuid */
+                                readonly accountId: string;
+                                readonly currencyCode: string;
+                                readonly currencyMinorUnitScale: number;
+                                /** @description Sum of included valid expenses. */
+                                readonly expense: string;
+                                /** @description Sum of included valid incomes. */
+                                readonly income: string;
+                                /** @description income − expense; may be negative. */
+                                readonly net: string;
+                            }[];
+                            readonly excluded: number;
+                            /** @description Included rows with errors; confirmation needs 0. */
+                            readonly invalid: number;
+                            readonly rows: number;
+                            /** @description Included rows without errors: what is confirmed. */
+                            readonly valid: number;
+                        };
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned import batch or row not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_VERSION_CONFLICT: stale staging version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_NOT_STAGED: batch no longer in preview */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportController_confirm: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409. */
+                readonly "Idempotency-Key": string;
+            };
+            readonly path: {
+                readonly batchId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    readonly version: number;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @description An import batch. Staged rows never affect balances before confirmation. */
+                        readonly batch: {
+                            /** Format: uuid */
+                            readonly accountId: string;
+                            /** Format: date-time */
+                            readonly createdAt: string;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** Format: date-time */
+                            readonly discardedAt: string | null;
+                            /**
+                             * @description Why a readable file produced no staged rows.
+                             * @enum {string|null}
+                             */
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            /** @description Base name only; the file itself is never stored. */
+                            readonly fileName: string;
+                            /** @enum {string} */
+                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @description Column mapping the rows were staged with (CSV, XLSX). */
+                            readonly mapping: {
+                                readonly columns: {
+                                    readonly date: number;
+                                    readonly description: number;
+                                    readonly amount?: number;
+                                    readonly debit?: number;
+                                    readonly credit?: number;
+                                    readonly kind?: number;
+                                    readonly externalId?: number;
+                                    readonly counterparty?: number;
+                                };
+                                /** @enum {string} */
+                                readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                                /** @enum {string} */
+                                readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                                readonly headerRow: number;
+                                /** @description XLSX sheet name; the first sheet when absent. */
+                                readonly sheet?: string;
+                                /** @enum {integer} */
+                                readonly version: 1;
+                            } | null;
+                            /**
+                             * Format: uuid
+                             * @description Template the mapping came from, kept for traceability.
+                             */
+                            readonly mappingTemplateId: string | null;
+                            /** @enum {string} */
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly totals: {
+                                readonly invalid: number;
+                                readonly rows: number;
+                                readonly valid: number;
+                            };
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            /**
+                             * Format: date-time
+                             * @description When the batch was confirmed; null otherwise.
+                             */
+                            readonly confirmedAt: string | null;
+                            /** @description Staging version: send it back to edit, exclude, include or confirm. */
+                            readonly version: number;
+                        };
+                        /** @description Entries recorded by the confirmation. */
+                        readonly importedCount: number;
+                    };
+                };
+            };
+            /** @description Invalid payload or idempotency key */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned import batch not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_VERSION_CONFLICT (stale version or a concurrent change), or idempotency key reused or in use */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_NOT_STAGED, IMPORT_BATCH_HAS_INVALID_ROWS, IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES, IMPORT_BATCH_NOTHING_TO_CONFIRM or IMPORT_ACCOUNT_UNAVAILABLE */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -17224,7 +18003,7 @@ export interface operations {
         readonly parameters: {
             readonly query?: {
                 readonly resourceId?: unknown;
-                readonly resourceType?: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event" | "forecast-occurrence" | "forecast-scenario";
+                readonly resourceType?: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event" | "forecast-occurrence" | "forecast-scenario" | "import-batch";
                 readonly limit?: number;
                 readonly afterSequence?: string;
             };
@@ -17249,7 +18028,7 @@ export interface operations {
                         readonly actorId: string;
                         readonly action: string;
                         /** @enum {string} */
-                        readonly resourceType: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event" | "forecast-occurrence" | "forecast-scenario";
+                        readonly resourceType: "account" | "transaction" | "transfer" | "balance-adjustment" | "credit-card" | "card-purchase" | "card-installment-plan" | "card-invoice" | "invoice-settlement" | "manual-exchange-quote" | "loan" | "goal" | "account-reserve" | "goal-contribution" | "budget" | "investment" | "investment-event" | "investment-current-value" | "recurrence-rule" | "forecast-event" | "forecast-occurrence" | "forecast-scenario" | "import-batch";
                         /** Format: uuid */
                         readonly resourceId: string;
                         /** @enum {string} */

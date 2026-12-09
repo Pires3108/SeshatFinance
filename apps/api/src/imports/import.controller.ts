@@ -1,11 +1,15 @@
 import {
+  ConfirmImportBatchUseCase,
   CreateImportBatchUseCase,
   DiscardOwnedImportBatchUseCase,
+  EditImportStagedRowUseCase,
   GetOwnedImportBatchUseCase,
   IMPORT_PAGE_MAX_LIMIT,
   ImportAccountUnavailableError,
   ImportBatchConflictError,
   ImportBatchNotFoundError,
+  ImportBatchNotStagedError,
+  ImportConfirmationRefusedError,
   ImportFileRejectedError,
   ImportFileTooLargeError,
   ImportFormatUnavailableError,
@@ -13,11 +17,18 @@ import {
   ImportMappingTemplateFormatMismatchError,
   ImportMappingTemplateNotFoundError,
   ImportRowLimitExceededError,
+  ImportStagedRowNotFoundError,
   InspectImportFileUseCase,
   ListOwnedImportBatchesUseCase,
+  SetImportStagedRowExclusionUseCase,
+  type ImportBatchSummary,
+  type ImportConfirmationRefusal,
+  type ImportRowReview,
   type StagedRowRecord,
 } from '@seshat/application';
 import {
+  IMPORT_COUNTERPARTY_NAME_MAX_LENGTH,
+  IMPORT_DESCRIPTION_MAX_LENGTH,
   ImportBatchStateError,
   importBatchStatuses,
   importFailureCodes,
@@ -30,7 +41,7 @@ import {
 } from '@seshat/domain';
 import {
   BadRequestException,
-  ConflictException,
+  Body,
   Controller,
   Get,
   Headers,
@@ -40,6 +51,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Put,
   Query,
   Req,
   UnauthorizedException,
@@ -108,6 +120,30 @@ const pageSchema = z.object({
 
 type PageRequest = z.infer<typeof pageSchema>;
 
+const versionSchema = z.number().int().min(1).max(2_147_483_647);
+const versionBodySchema = z.strictObject({ version: versionSchema });
+type VersionBody = z.infer<typeof versionBodySchema>;
+/**
+ * Values are validated by the Domain and come back as row errors; the
+ * limits here only bound the request. Amounts are decimal strings, never
+ * JSON numbers (precise money).
+ */
+const rowEditSchema = z.strictObject({
+  amount: z.string().max(64).nullable(),
+  counterpartyName: z
+    .string()
+    .max(IMPORT_COUNTERPARTY_NAME_MAX_LENGTH * 4)
+    .nullable(),
+  description: z
+    .string()
+    .max(IMPORT_DESCRIPTION_MAX_LENGTH * 4)
+    .nullable(),
+  kind: z.enum(['income', 'expense']).nullable(),
+  occurredOn: z.string().max(32).nullable(),
+  version: versionSchema,
+});
+type RowEditBody = z.infer<typeof rowEditSchema>;
+
 function definedPage(query: PageRequest): { limit?: number; offset?: number } {
   return {
     ...(query.limit === undefined ? {} : { limit: query.limit }),
@@ -156,7 +192,18 @@ const batchProperties: Record<string, SchemaObject> = {
     type: 'object',
   },
   updatedAt: { format: 'date-time', type: 'string' },
-  version: { minimum: 1, type: 'integer' },
+  confirmedAt: {
+    description: 'When the batch was confirmed; null otherwise.',
+    format: 'date-time',
+    nullable: true,
+    type: 'string',
+  },
+  version: {
+    description:
+      'Staging version: send it back to edit, exclude, include or confirm.',
+    minimum: 1,
+    type: 'integer',
+  },
 };
 const batchSchema: SchemaObject = {
   description:
@@ -188,11 +235,86 @@ const rowProperties: Record<string, SchemaObject> = {
     },
     type: 'array',
   },
+  edited: {
+    description:
+      'Whether the holder edited the row (values shown are the edited ones).',
+    type: 'boolean',
+  },
+  excluded: {
+    description: 'Kept in the batch but never confirmed.',
+    type: 'boolean',
+  },
   externalId: { nullable: true, type: 'string' },
   id: { format: 'uuid', type: 'string' },
   kind: { enum: ['income', 'expense'], nullable: true, type: 'string' },
   occurredOn: { format: 'date', nullable: true, type: 'string' },
   rowNumber: { maximum: 10000, minimum: 1, type: 'integer' },
+};
+const rowSchema: SchemaObject = {
+  properties: rowProperties,
+  required: Object.keys(rowProperties),
+  type: 'object',
+};
+const decimalSchema = (description: string): SchemaObject => ({
+  description,
+  pattern: '^-?\\d+(?:\\.\\d+)?$',
+  type: 'string',
+});
+const effectProperties: Record<string, SchemaObject> = {
+  accountId: { format: 'uuid', type: 'string' },
+  currencyCode: { pattern: '^[A-Z]{3}$', type: 'string' },
+  currencyMinorUnitScale: { maximum: 18, minimum: 0, type: 'integer' },
+  expense: decimalSchema('Sum of included valid expenses.'),
+  income: decimalSchema('Sum of included valid incomes.'),
+  net: decimalSchema('income − expense; may be negative.'),
+};
+const summaryProperties: Record<string, SchemaObject> = {
+  effects: {
+    description:
+      'Predicted effect of the confirmation per account and currency.',
+    items: {
+      properties: effectProperties,
+      required: Object.keys(effectProperties),
+      type: 'object',
+    },
+    type: 'array',
+  },
+  excluded: { minimum: 0, type: 'integer' },
+  invalid: {
+    description: 'Included rows with errors; confirmation needs 0.',
+    minimum: 0,
+    type: 'integer',
+  },
+  rows: { minimum: 0, type: 'integer' },
+  valid: {
+    description: 'Included rows without errors: what is confirmed.',
+    minimum: 0,
+    type: 'integer',
+  },
+};
+const summarySchema: SchemaObject = {
+  description: 'Batch summary for the review screen.',
+  properties: summaryProperties,
+  required: Object.keys(summaryProperties),
+  type: 'object',
+};
+const reviewProperties: Record<string, SchemaObject> = {
+  batch: batchSchema,
+  row: rowSchema,
+  summary: summarySchema,
+};
+const confirmationProperties: Record<string, SchemaObject> = {
+  batch: batchSchema,
+  importedCount: {
+    description: 'Entries recorded by the confirmation.',
+    minimum: 0,
+    type: 'integer',
+  },
+};
+const versionBodyOpenApi: SchemaObject = {
+  properties: { version: { minimum: 1, type: 'integer' } },
+  required: ['version'],
+  type: 'object',
 };
 const pageProperties: Record<string, SchemaObject> = {
   limit: { maximum: IMPORT_PAGE_MAX_LIMIT, minimum: 1, type: 'integer' },
@@ -201,17 +323,11 @@ const pageProperties: Record<string, SchemaObject> = {
 };
 const detailsProperties: Record<string, SchemaObject> = {
   batch: batchSchema,
+  summary: summarySchema,
   rows: {
     properties: {
       ...pageProperties,
-      items: {
-        items: {
-          properties: rowProperties,
-          required: Object.keys(rowProperties),
-          type: 'object',
-        },
-        type: 'array',
-      },
+      items: { items: rowSchema, type: 'array' },
     },
     required: [...Object.keys(pageProperties), 'items'],
     type: 'object',
@@ -289,7 +405,48 @@ export type ImportBatchResponse = Readonly<{
   createdAt: string;
   updatedAt: string;
   discardedAt: string | null;
+  confirmedAt: string | null;
   version: number;
+}>;
+
+export type ImportStagedRowResponse = Readonly<{
+  id: string;
+  rowNumber: number;
+  occurredOn: string | null;
+  kind: string | null;
+  amount: string | null;
+  description: string | null;
+  externalId: string | null;
+  counterpartyName: string | null;
+  errors: readonly Readonly<{ field: string; code: string; action: string }>[];
+  excluded: boolean;
+  edited: boolean;
+}>;
+
+export type ImportBatchSummaryResponse = Readonly<{
+  rows: number;
+  valid: number;
+  invalid: number;
+  excluded: number;
+  effects: readonly Readonly<{
+    accountId: string;
+    currencyCode: string;
+    currencyMinorUnitScale: number;
+    income: string;
+    expense: string;
+    net: string;
+  }>[];
+}>;
+
+export type ImportRowReviewResponse = Readonly<{
+  batch: ImportBatchResponse;
+  row: ImportStagedRowResponse;
+  summary: ImportBatchSummaryResponse;
+}>;
+
+export type ImportConfirmationResponse = Readonly<{
+  batch: ImportBatchResponse;
+  importedCount: number;
 }>;
 
 type PageResponse<Item> = Readonly<{
@@ -301,7 +458,8 @@ type PageResponse<Item> = Readonly<{
 
 export type ImportBatchDetailsResponse = Readonly<{
   batch: ImportBatchResponse;
-  rows: PageResponse<StagedRowRecord>;
+  summary: ImportBatchSummaryResponse;
+  rows: PageResponse<ImportStagedRowResponse>;
 }>;
 
 const pageQueries = [
@@ -336,6 +494,12 @@ export class ImportController {
     private readonly discardBatch: DiscardOwnedImportBatchUseCase,
     @Inject(InspectImportFileUseCase)
     private readonly inspectFile: InspectImportFileUseCase,
+    @Inject(EditImportStagedRowUseCase)
+    private readonly editRow: EditImportStagedRowUseCase,
+    @Inject(SetImportStagedRowExclusionUseCase)
+    private readonly setExclusion: SetImportStagedRowExclusionUseCase,
+    @Inject(ConfirmImportBatchUseCase)
+    private readonly confirmBatch: ConfirmImportBatchUseCase,
     @Inject(AuthenticatedActorContext)
     private readonly actors: AuthenticatedActorContext,
   ) {}
@@ -549,25 +713,12 @@ export class ImportController {
       return {
         batch: mapBatch(details.batch),
         rows: {
-          items: details.rows.rows.map((row) => ({
-            amount: row.amount,
-            counterpartyName: row.counterpartyName,
-            description: row.description,
-            errors: row.errors.map(({ action, code, field }) => ({
-              action,
-              code,
-              field,
-            })),
-            externalId: row.externalId,
-            id: row.id,
-            kind: row.kind,
-            occurredOn: row.occurredOn,
-            rowNumber: row.rowNumber,
-          })),
+          items: details.rows.rows.map(mapRow),
           limit: details.limit,
           offset: details.offset,
           totalCount: details.rows.totalCount,
         },
+        summary: mapSummary(details.summary),
       };
     } catch (error) {
       throw mapError(error);
@@ -602,6 +753,214 @@ export class ImportController {
     }
   }
 
+  @Put(':batchId/rows/:rowId')
+  @ApiOperation({
+    summary:
+      'Edit a staged row and revalidate it (never touches entries or balances)',
+  })
+  @ApiParam({ format: 'uuid', name: 'batchId', type: 'string' })
+  @ApiParam({ format: 'uuid', name: 'rowId', type: 'string' })
+  @ApiBody({
+    schema: {
+      description:
+        'Replaces every editable value. Invalid values are saved as null and reported in row.errors.',
+      properties: {
+        amount: {
+          description: 'Unsigned decimal string; kind gives the direction.',
+          nullable: true,
+          type: 'string',
+        },
+        counterpartyName: { nullable: true, type: 'string' },
+        description: { nullable: true, type: 'string' },
+        kind: { enum: ['income', 'expense'], nullable: true, type: 'string' },
+        occurredOn: {
+          description: 'Civil date YYYY-MM-DD.',
+          nullable: true,
+          type: 'string',
+        },
+        version: { minimum: 1, type: 'integer' },
+      },
+      required: [
+        'occurredOn',
+        'kind',
+        'amount',
+        'description',
+        'counterpartyName',
+        'version',
+      ],
+      type: 'object',
+    },
+  })
+  @ApiOkResponse({
+    schema: {
+      properties: reviewProperties,
+      required: Object.keys(reviewProperties),
+      type: 'object',
+    },
+  })
+  @ApiBadRequestResponse({ description: 'Invalid payload' })
+  @ApiNotFoundResponse({ description: 'Owned import batch or row not found' })
+  @ApiConflictResponse({
+    description: 'IMPORT_BATCH_VERSION_CONFLICT: stale staging version',
+  })
+  @ApiUnprocessableEntityResponse({
+    description: 'IMPORT_BATCH_NOT_STAGED: batch no longer in preview',
+  })
+  public async updateRow(
+    @Req() request: FastifyRequest,
+    @Param('batchId', new ZodValidationPipe(idSchema)) batchId: string,
+    @Param('rowId', new ZodValidationPipe(idSchema)) rowId: string,
+    @Body(new ZodValidationPipe(rowEditSchema)) body: RowEditBody,
+  ): Promise<ImportRowReviewResponse> {
+    try {
+      return mapReview(
+        await this.editRow.execute({
+          actorId: this.actorId(request),
+          amount: body.amount,
+          batchId,
+          counterpartyName: body.counterpartyName,
+          description: body.description,
+          kind: body.kind,
+          occurredOn: body.occurredOn,
+          rowId,
+          version: body.version,
+        }),
+      );
+    } catch (error) {
+      throw mapError(error);
+    }
+  }
+
+  @Post(':batchId/rows/:rowId/exclude')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Exclude a staged row from the confirmation' })
+  @ApiParam({ format: 'uuid', name: 'batchId', type: 'string' })
+  @ApiParam({ format: 'uuid', name: 'rowId', type: 'string' })
+  @ApiBody({ schema: versionBodyOpenApi })
+  @ApiOkResponse({
+    schema: {
+      properties: reviewProperties,
+      required: Object.keys(reviewProperties),
+      type: 'object',
+    },
+  })
+  @ApiNotFoundResponse({ description: 'Owned import batch or row not found' })
+  @ApiConflictResponse({
+    description: 'IMPORT_BATCH_VERSION_CONFLICT: stale staging version',
+  })
+  @ApiUnprocessableEntityResponse({
+    description: 'IMPORT_BATCH_NOT_STAGED: batch no longer in preview',
+  })
+  public async excludeRow(
+    @Req() request: FastifyRequest,
+    @Param('batchId', new ZodValidationPipe(idSchema)) batchId: string,
+    @Param('rowId', new ZodValidationPipe(idSchema)) rowId: string,
+    @Body(new ZodValidationPipe(versionBodySchema)) body: VersionBody,
+  ): Promise<ImportRowReviewResponse> {
+    return this.changeExclusion(request, batchId, rowId, body.version, true);
+  }
+
+  @Post(':batchId/rows/:rowId/include')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Include an excluded staged row again' })
+  @ApiParam({ format: 'uuid', name: 'batchId', type: 'string' })
+  @ApiParam({ format: 'uuid', name: 'rowId', type: 'string' })
+  @ApiBody({ schema: versionBodyOpenApi })
+  @ApiOkResponse({
+    schema: {
+      properties: reviewProperties,
+      required: Object.keys(reviewProperties),
+      type: 'object',
+    },
+  })
+  @ApiNotFoundResponse({ description: 'Owned import batch or row not found' })
+  @ApiConflictResponse({
+    description: 'IMPORT_BATCH_VERSION_CONFLICT: stale staging version',
+  })
+  @ApiUnprocessableEntityResponse({
+    description: 'IMPORT_BATCH_NOT_STAGED: batch no longer in preview',
+  })
+  public async includeRow(
+    @Req() request: FastifyRequest,
+    @Param('batchId', new ZodValidationPipe(idSchema)) batchId: string,
+    @Param('rowId', new ZodValidationPipe(idSchema)) rowId: string,
+    @Body(new ZodValidationPipe(versionBodySchema)) body: VersionBody,
+  ): Promise<ImportRowReviewResponse> {
+    return this.changeExclusion(request, batchId, rowId, body.version, false);
+  }
+
+  @Post(':batchId/confirm')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Confirm a reviewed batch: records its included valid rows as entries, all or nothing',
+  })
+  @ApiHeader(idempotencyKeyHeader)
+  @ApiParam({ format: 'uuid', name: 'batchId', type: 'string' })
+  @ApiBody({ schema: versionBodyOpenApi })
+  @ApiOkResponse({
+    schema: {
+      properties: confirmationProperties,
+      required: Object.keys(confirmationProperties),
+      type: 'object',
+    },
+  })
+  @ApiBadRequestResponse({ description: 'Invalid payload or idempotency key' })
+  @ApiNotFoundResponse({ description: 'Owned import batch not found' })
+  @ApiConflictResponse({
+    description:
+      'IMPORT_BATCH_VERSION_CONFLICT (stale version or a concurrent change), or idempotency key reused or in use',
+  })
+  @ApiUnprocessableEntityResponse({
+    description:
+      'IMPORT_BATCH_NOT_STAGED, IMPORT_BATCH_HAS_INVALID_ROWS, IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES, IMPORT_BATCH_NOTHING_TO_CONFIRM or IMPORT_ACCOUNT_UNAVAILABLE',
+  })
+  public async confirm(
+    @Req() request: FastifyRequest,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Param('batchId', new ZodValidationPipe(idSchema)) batchId: string,
+    @Body(new ZodValidationPipe(versionBodySchema)) body: VersionBody,
+  ): Promise<ImportConfirmationResponse> {
+    const actorId = this.actorId(request);
+    const key = parseIdempotencyKeyHeader(idempotencyKey);
+    try {
+      const result = await this.confirmBatch.execute({
+        actorId,
+        batchId,
+        idempotencyKey: key,
+        version: body.version,
+      });
+      return {
+        batch: mapBatch(result.batch),
+        importedCount: result.importedCount,
+      };
+    } catch (error) {
+      throw mapError(error);
+    }
+  }
+
+  private async changeExclusion(
+    request: FastifyRequest,
+    batchId: string,
+    rowId: string,
+    version: number,
+    excluded: boolean,
+  ): Promise<ImportRowReviewResponse> {
+    try {
+      return mapReview(
+        await this.setExclusion.execute({
+          actorId: this.actorId(request),
+          batchId,
+          excluded,
+          rowId,
+          version,
+        }),
+      );
+    } catch (error) {
+      throw mapError(error);
+    }
+  }
+
   private actorId(request: FastifyRequest): string {
     const actor = this.actors.get(request);
     if (actor === undefined) throw new UnauthorizedException();
@@ -616,6 +975,7 @@ export function mapBatch(batch: ImportBatch): ImportBatchResponse {
     createdAt: value.createdAt.toISOString(),
     currencyCode: value.currency.code,
     currencyMinorUnitScale: value.currency.minorUnitScale,
+    confirmedAt: value.confirmedAt?.toISOString() ?? null,
     discardedAt: value.discardedAt?.toISOString() ?? null,
     failureCode: value.failureCode,
     fileName: value.fileName,
@@ -629,6 +989,72 @@ export function mapBatch(batch: ImportBatch): ImportBatchResponse {
     version: value.version,
   };
 }
+
+function mapRow(row: StagedRowRecord): ImportStagedRowResponse {
+  return {
+    amount: row.amount,
+    counterpartyName: row.counterpartyName,
+    description: row.description,
+    edited: row.editedAt !== null,
+    errors: row.errors.map(({ action, code, field }) => ({
+      action,
+      code,
+      field,
+    })),
+    excluded: row.excluded,
+    externalId: row.externalId,
+    id: row.id,
+    kind: row.kind,
+    occurredOn: row.occurredOn,
+    rowNumber: row.rowNumber,
+  };
+}
+
+function mapSummary(summary: ImportBatchSummary): ImportBatchSummaryResponse {
+  return {
+    effects: summary.effects.map((effect) => ({
+      accountId: effect.accountId,
+      currencyCode: effect.currency.code,
+      currencyMinorUnitScale: effect.currency.minorUnitScale,
+      expense: effect.expense,
+      income: effect.income,
+      net: effect.net,
+    })),
+    excluded: summary.excluded,
+    invalid: summary.invalid,
+    rows: summary.rows,
+    valid: summary.valid,
+  };
+}
+
+function mapReview(review: ImportRowReview): ImportRowReviewResponse {
+  return {
+    batch: mapBatch(review.batch),
+    row: mapRow(review.row),
+    summary: mapSummary(review.summary),
+  };
+}
+
+const confirmationRefusals: Readonly<
+  Record<ImportConfirmationRefusal, readonly [code: string, message: string]>
+> = {
+  account_unavailable: [
+    'IMPORT_ACCOUNT_UNAVAILABLE',
+    'A conta de destino não está mais ativa nesta moeda.',
+  ],
+  invalid_rows: [
+    'IMPORT_BATCH_HAS_INVALID_ROWS',
+    'Corrija ou exclua as linhas com erro antes de confirmar.',
+  ],
+  nothing_to_confirm: [
+    'IMPORT_BATCH_NOTHING_TO_CONFIRM',
+    'Não há linhas incluídas para confirmar.',
+  ],
+  undecided_duplicates: [
+    'IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES',
+    'Decida as possíveis duplicidades antes de confirmar.',
+  ],
+};
 
 function mapError(error: unknown): Error {
   const idempotencyError = mapIdempotencyError(error);
@@ -674,8 +1100,30 @@ function mapError(error: unknown): Error {
   if (error instanceof ImportBatchNotFoundError) {
     return new NotFoundException('Import batch not found.');
   }
+  if (error instanceof ImportStagedRowNotFoundError) {
+    return new NotFoundException('Import row not found.');
+  }
   if (error instanceof ImportBatchConflictError) {
-    return new ConflictException(error.message);
+    return new PublicErrorException(
+      HttpStatus.CONFLICT,
+      'IMPORT_BATCH_VERSION_CONFLICT',
+      'O lote foi alterado por outra operação. Recarregue a prévia.',
+    );
+  }
+  if (error instanceof ImportBatchNotStagedError) {
+    return new PublicErrorException(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'IMPORT_BATCH_NOT_STAGED',
+      'O lote não está mais em prévia.',
+    );
+  }
+  if (error instanceof ImportConfirmationRefusedError) {
+    const [code, message] = confirmationRefusals[error.reason];
+    return new PublicErrorException(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      code,
+      message,
+    );
   }
   if (error instanceof ImportBatchStateError) {
     return new UnprocessableEntityException('Import batch state.');

@@ -1,7 +1,9 @@
 import type {
   IdempotencyRequest,
   ImportBatchRepository,
+  ImportConfirmationWrite,
   ImportStagedRowPage,
+  ImportStagingCounts,
   StagedRowRecord,
 } from '@seshat/application';
 import type { ImportBatch } from '@seshat/domain';
@@ -72,6 +74,44 @@ export class LazyImportBatchRepository implements ImportBatchRepository {
     limit: number,
   ): Promise<readonly ImportBatch[]> {
     return this.getRepository().findStale(cutoff, limit);
+  }
+
+  public findRowForOwner(
+    batchId: string,
+    rowId: string,
+    ownerId: string,
+  ): Promise<StagedRowRecord | null> {
+    return this.getRepository().findRowForOwner(batchId, rowId, ownerId);
+  }
+
+  public listAllRowsForOwner(
+    batchId: string,
+    ownerId: string,
+  ): Promise<readonly StagedRowRecord[]> {
+    return this.getRepository().listAllRowsForOwner(batchId, ownerId);
+  }
+
+  public saveReviewedRow(
+    batch: ImportBatch,
+    expectedVersion: number,
+    row: StagedRowRecord,
+  ): Promise<boolean> {
+    return this.getRepository().saveReviewedRow(batch, expectedVersion, row);
+  }
+
+  public summarizeRowsForOwner(
+    batchId: string,
+    ownerId: string,
+  ): Promise<ImportStagingCounts> {
+    return this.getRepository().summarizeRowsForOwner(batchId, ownerId);
+  }
+
+  public confirmAtomically(
+    request: IdempotencyRequest,
+    write: ImportConfirmationWrite,
+    serialize: () => string,
+  ): Promise<string> {
+    return this.getRepository().confirmAtomically(request, write, serialize);
   }
 
   private getRepository(): PrismaImportBatchRepository {
