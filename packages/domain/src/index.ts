@@ -565,6 +565,7 @@ export {
   type ImportMappingTemplateSnapshot,
 } from './imports/import-mapping-template.js';
 export {
+  editStagedRow,
   InvalidStagedRowError,
   isStagedRowErrorCode,
   isStagedRowErrorField,
@@ -580,5 +581,6 @@ export {
   type StagedRowErrorCode,
   type StagedRowErrorField,
   type StagedRowIssue,
+  type StagedRowEdit,
   type StagedRowSnapshot,
 } from './imports/staged-row.js';

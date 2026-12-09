@@ -37,6 +37,7 @@ export const financialAuditResourceTypes = [
   'forecast-event',
   'forecast-occurrence',
   'forecast-scenario',
+  'import-batch',
 ] as const;
 
 export type FinancialAuditResourceType =
