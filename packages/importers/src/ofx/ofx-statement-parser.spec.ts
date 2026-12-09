@@ -261,6 +261,24 @@ describe('OfxStatementParser (US-072)', () => {
     });
   });
 
+  it('reports a transaction CURRENCY so the domain flags a mismatch', () => {
+    const text = bankStatement(
+      '<STMTTRN><DTPOSTED>20261101<TRNAMT>-1.00<FITID>A<NAME>X<CURRENCY><CURRATE>5.0<CURSYM>USD</CURRENCY></STMTTRN><STMTTRN><DTPOSTED>20261101<TRNAMT>-5.00<FITID>B<NAME>Y<ORIGCURRENCY><CURRATE>5.0<CURSYM>USD</ORIGCURRENCY></STMTTRN>',
+    );
+    const result = parser.parse({ bytes: encode(text), maxRows: 10 });
+    expect(result).toMatchObject({
+      ok: true,
+      rows: [{ currency: 'USD' }, { currency: 'BRL' }],
+    });
+    const brl = Currency.create('BRL', 2);
+    const [foreign] = result.ok ? result.rows : [];
+    expect(
+      foreign === undefined
+        ? []
+        : stageImportRow(foreign, brl).errors.map((error) => error.code),
+    ).toEqual(['currency_mismatch']);
+  });
+
   it('passes an exponent TRNAMT through for the domain to reject', () => {
     const result = parser.parse({
       bytes: encode(

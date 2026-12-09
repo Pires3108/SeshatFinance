@@ -71,9 +71,20 @@ function describe(
 }
 
 /**
+ * `CURRENCY/CURSYM` states that this transaction's amounts are in another
+ * currency, so it overrides `CURDEF`. `ORIGCURRENCY` does not: its amounts
+ * were already converted to `CURDEF` (OFX 2.1.1, 5.2).
+ */
+function transactionCurrency(transaction: OfxElement): string | null {
+  const aggregate = child(transaction, 'CURRENCY');
+  return aggregate === null ? null : text(aggregate, 'CURSYM');
+}
+
+/**
  * OFX 1.x (SGML) and 2.x (XML) statements: `STMTTRN` entries of bank and
- * credit card statements, in document order. `CURDEF` is reported on each
- * row so the domain can flag a currency other than the account's.
+ * credit card statements, in document order. `CURDEF` (or the
+ * transaction's `CURRENCY`) is reported on each row so the domain can flag
+ * a currency other than the account's.
  */
 export class OfxStatementParser implements StatementParser {
   public readonly format: ImportFormat = 'ofx';
@@ -103,7 +114,7 @@ export class OfxStatementParser implements StatementParser {
             }
             rows.push({
               amount: normalizeOfxAmount(text(transaction, 'TRNAMT')),
-              currency,
+              currency: transactionCurrency(transaction) ?? currency,
               date: normalizeOfxDate(text(transaction, 'DTPOSTED')),
               externalId: text(transaction, 'FITID'),
               rowNumber: rows.length + 1,
