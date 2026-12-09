@@ -9,7 +9,10 @@ import {
   ImportFileRejectedError,
   ImportFileTooLargeError,
   ImportFormatUnavailableError,
+  ImportMappingTemplateFormatMismatchError,
+  ImportMappingTemplateNotFoundError,
   ImportRowLimitExceededError,
+  InspectImportFileUseCase,
   ListOwnedImportBatchesUseCase,
   type StagedRowRecord,
 } from '@seshat/application';
@@ -22,6 +25,7 @@ import {
   stagedRowErrorCodes,
   stagedRowErrorFields,
   type ImportBatch,
+  type ImportMapping,
 } from '@seshat/domain';
 import {
   BadRequestException,
@@ -73,6 +77,11 @@ import {
 } from '../platform/idempotency-key.js';
 import { PublicErrorException } from '../platform/public-error.exception.js';
 import { ZodValidationPipe } from '../platform/zod-validation.pipe.js';
+import {
+  importMappingFieldSchema,
+  importMappingOpenApiSchema,
+  mappingResponse,
+} from './import-mapping-schema.js';
 import { importFileTooLarge, readImportUpload } from './import-upload.js';
 
 const idSchema = z.uuid();
@@ -80,7 +89,16 @@ const uploadFieldsSchema = z
   .object({
     accountId: z.uuid(),
     format: z.enum(importFormats).optional(),
+    mapping: importMappingFieldSchema.optional(),
+    templateId: z.uuid().optional(),
   })
+  .strict()
+  .refine(
+    (fields) => fields.mapping === undefined || fields.templateId === undefined,
+    { message: 'Send a mapping or a template, not both.' },
+  );
+const inspectFieldsSchema = z
+  .object({ format: z.enum(importFormats).optional() })
   .strict();
 const pageSchema = z.object({
   limit: z.coerce.number().int().min(1).max(IMPORT_PAGE_MAX_LIMIT).optional(),
@@ -115,6 +133,17 @@ const batchProperties: Record<string, SchemaObject> = {
   },
   format: { enum: [...importFormats], type: 'string' },
   id: { format: 'uuid', type: 'string' },
+  mapping: {
+    ...importMappingOpenApiSchema,
+    description: 'Column mapping the rows were staged with (CSV, XLSX).',
+    nullable: true,
+  },
+  mappingTemplateId: {
+    description: 'Template the mapping came from, kept for traceability.',
+    format: 'uuid',
+    nullable: true,
+    type: 'string',
+  },
   status: { enum: [...importBatchStatuses], type: 'string' },
   totals: {
     properties: {
@@ -192,6 +221,58 @@ const listProperties: Record<string, SchemaObject> = {
   items: { items: batchSchema, type: 'array' },
 };
 
+const inspectionProperties: Record<string, SchemaObject> = {
+  failureCode: {
+    description: 'Why the content could not be read; null when it was.',
+    enum: [...importFailureCodes],
+    nullable: true,
+    type: 'string',
+  },
+  format: { enum: [...importFormats], type: 'string' },
+  mappingApplicable: {
+    description: 'Whether a column mapping applies (CSV, XLSX).',
+    type: 'boolean',
+  },
+  sheets: {
+    items: {
+      properties: {
+        columns: {
+          description: 'Labels of row 1, by 0-based column index.',
+          items: { type: 'string' },
+          type: 'array',
+        },
+        name: { type: 'string' },
+        sampleRows: {
+          description: 'Up to 5 rows after row 1, as text.',
+          items: { items: { type: 'string' }, type: 'array' },
+          maxItems: 5,
+          type: 'array',
+        },
+      },
+      required: ['name', 'columns', 'sampleRows'],
+      type: 'object',
+    },
+    type: 'array',
+  },
+  suggestedMapping: {
+    ...importMappingOpenApiSchema,
+    description: 'Mapping from the known header aliases; null when none match.',
+    nullable: true,
+  },
+};
+
+export type ImportInspectionResponse = Readonly<{
+  format: string;
+  mappingApplicable: boolean;
+  sheets: readonly Readonly<{
+    name: string;
+    columns: readonly string[];
+    sampleRows: readonly (readonly string[])[];
+  }>[];
+  suggestedMapping: ImportMapping | null;
+  failureCode: string | null;
+}>;
+
 export type ImportBatchResponse = Readonly<{
   id: string;
   accountId: string;
@@ -202,6 +283,8 @@ export type ImportBatchResponse = Readonly<{
   currencyCode: string;
   currencyMinorUnitScale: number;
   totals: Readonly<{ rows: number; valid: number; invalid: number }>;
+  mapping: ImportMapping | null;
+  mappingTemplateId: string | null;
   createdAt: string;
   updatedAt: string;
   discardedAt: string | null;
@@ -250,6 +333,8 @@ export class ImportController {
     private readonly listBatches: ListOwnedImportBatchesUseCase,
     @Inject(DiscardOwnedImportBatchUseCase)
     private readonly discardBatch: DiscardOwnedImportBatchUseCase,
+    @Inject(InspectImportFileUseCase)
+    private readonly inspectFile: InspectImportFileUseCase,
     @Inject(AuthenticatedActorContext)
     private readonly actors: AuthenticatedActorContext,
   ) {}
@@ -275,6 +360,18 @@ export class ImportController {
           enum: [...importFormats],
           type: 'string',
         },
+        mapping: {
+          description:
+            'Optional column mapping v1 as a JSON string (CSV, XLSX; ignored for OFX and JSON). See ImportMapping.',
+          maxLength: 2048,
+          type: 'string',
+        },
+        templateId: {
+          description:
+            'Optional saved mapping template of the holder; not with mapping.',
+          format: 'uuid',
+          type: 'string',
+        },
       },
       required: ['accountId', 'file'],
       type: 'object',
@@ -284,14 +381,17 @@ export class ImportController {
   @ApiBadRequestResponse({
     description: 'Missing file, invalid fields or idempotency key',
   })
-  @ApiNotFoundResponse({ description: 'Owned active account not found' })
+  @ApiNotFoundResponse({
+    description: 'Owned active account or mapping template not found',
+  })
   @ApiConflictResponse({ description: 'Idempotency key reused or in use' })
   @ApiPayloadTooLargeResponse({ description: 'File over 5 MiB' })
   @ApiUnsupportedMediaTypeResponse({
     description: 'Not multipart, or file type, extension or content rejected',
   })
   @ApiUnprocessableEntityResponse({
-    description: 'Over 10 000 rows, or format not available yet',
+    description:
+      'Over 10 000 rows, format not available yet, or a template of another format',
   })
   public async create(
     @Req() request: FastifyRequest,
@@ -313,8 +413,82 @@ export class ImportController {
           declaredFormat: fields.data.format,
           fileName: upload.fileName,
           idempotencyKey: key,
+          mapping: fields.data.mapping,
+          templateId: fields.data.templateId,
         }),
       );
+    } catch (error) {
+      throw mapError(error);
+    }
+  }
+
+  @Post('inspect')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Read a statement file in memory and return its sheets, columns and a suggested mapping (nothing is stored)',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      properties: {
+        file: {
+          description: 'One .ofx, .csv, .json or .xlsx file up to 5 MiB.',
+          format: 'binary',
+          type: 'string',
+        },
+        format: {
+          description: 'Optional hint; must match the file extension.',
+          enum: [...importFormats],
+          type: 'string',
+        },
+      },
+      required: ['file'],
+      type: 'object',
+    },
+  })
+  @ApiOkResponse({
+    schema: {
+      properties: inspectionProperties,
+      required: Object.keys(inspectionProperties),
+      type: 'object',
+    },
+  })
+  @ApiBadRequestResponse({ description: 'Missing file or invalid fields' })
+  @ApiPayloadTooLargeResponse({ description: 'File over 5 MiB' })
+  @ApiUnsupportedMediaTypeResponse({
+    description:
+      'Not multipart, or file type, extension, archive or content rejected',
+  })
+  public async inspect(
+    @Req() request: FastifyRequest,
+  ): Promise<ImportInspectionResponse> {
+    this.actorId(request);
+    const upload = await readImportUpload(request);
+    const fields = inspectFieldsSchema.safeParse(upload.fields);
+    if (!fields.success) {
+      throw new BadRequestException('Invalid import request.');
+    }
+    try {
+      const result = this.inspectFile.execute({
+        bytes: upload.bytes,
+        declaredFormat: fields.data.format,
+        fileName: upload.fileName,
+      });
+      return {
+        failureCode: result.failureCode,
+        format: result.format,
+        mappingApplicable: result.mappingApplicable,
+        sheets: result.sheets.map((sheet) => ({
+          columns: [...sheet.columns],
+          name: sheet.name,
+          sampleRows: sheet.sampleRows.map((row) => [...row]),
+        })),
+        suggestedMapping:
+          result.suggestedMapping === null
+            ? null
+            : mappingResponse(result.suggestedMapping),
+      };
     } catch (error) {
       throw mapError(error);
     }
@@ -446,6 +620,8 @@ export function mapBatch(batch: ImportBatch): ImportBatchResponse {
     fileName: value.fileName,
     format: value.format,
     id: value.id,
+    mapping: value.mapping === null ? null : mappingResponse(value.mapping),
+    mappingTemplateId: value.mappingTemplateId,
     status: value.status,
     totals: { ...value.totals },
     updatedAt: value.updatedAt.toISOString(),
@@ -480,6 +656,16 @@ function mapError(error: unknown): Error {
   }
   if (error instanceof ImportAccountUnavailableError) {
     return new NotFoundException('Account not found.');
+  }
+  if (error instanceof ImportMappingTemplateNotFoundError) {
+    return new NotFoundException('Import mapping template not found.');
+  }
+  if (error instanceof ImportMappingTemplateFormatMismatchError) {
+    return new PublicErrorException(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'IMPORT_TEMPLATE_FORMAT_MISMATCH',
+      'O modelo de mapeamento é de outro formato de arquivo.',
+    );
   }
   if (error instanceof ImportBatchNotFoundError) {
     return new NotFoundException('Import batch not found.');
