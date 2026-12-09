@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import { Sha256ContentDigest } from '../digest/sha256-content-digest.js';
@@ -65,6 +67,19 @@ describe('SignatureImportFileInspector (RNF-030)', () => {
       inspector.inspect({ bytes: new Uint8Array(), fileName: 'a.csv' }),
     ).toEqual({ ok: false, reason: 'empty_file' });
   });
+
+  it.each(['bank-ofx1-cp1252.ofx', 'card-ofx2.ofx'])(
+    'accepts the OFX 1.x and 2.x fixture %s',
+    (name) => {
+      const bytes = readFileSync(
+        new URL(`../../test/fixtures/${name}`, import.meta.url),
+      );
+      expect(inspector.inspect({ bytes, fileName: name })).toEqual({
+        format: 'ofx',
+        ok: true,
+      });
+    },
+  );
 
   it('checks the content of JSON, OFX and XLSX', () => {
     expect(
