@@ -6,16 +6,6 @@ import { decodeEntities } from './xml-entities.js';
  * unsafe, and only predefined and numeric references are decoded. Names and
  * attribute keys are local names (the namespace prefix is dropped).
  */
-export type XmlEvent =
-  | Readonly<{
-      type: 'open';
-      name: string;
-      attributes: Readonly<Record<string, string>>;
-      selfClosing: boolean;
-    }>
-  | Readonly<{ type: 'close'; name: string }>
-  | Readonly<{ type: 'text'; text: string }>;
-
 export class XmlReadError extends Error {
   public constructor(
     public readonly reason: 'unreadable_content' | 'unsafe_content',
@@ -34,6 +24,14 @@ export type XmlHandler = Readonly<{
   ) => boolean | undefined;
   close?: (name: string) => boolean | undefined;
   text?: (text: string) => boolean | undefined;
+}>;
+
+/** Tags scanned between two deadline checks. */
+const DEADLINE_CHECK_INTERVAL = 1024;
+
+export type XmlScanOptions = Readonly<{
+  /** Polled every 1024 tags; `true` stops the scan as `unsafe_content`. */
+  expired?: () => boolean;
 }>;
 
 const GT = 62;
@@ -83,10 +81,24 @@ function skipPast(text: string, marker: string, from: number): number {
 }
 
 /** Scans `text` once, calling the handler for each open, close and text. */
-export function scanXml(text: string, handler: XmlHandler): void {
+export function scanXml(
+  text: string,
+  handler: XmlHandler,
+  options: XmlScanOptions = {},
+): void {
   const length = text.length;
+  const { expired } = options;
   let position = 0;
+  let tags = 0;
   while (position < length) {
+    tags += 1;
+    if (
+      expired !== undefined &&
+      tags % DEADLINE_CHECK_INTERVAL === 0 &&
+      expired()
+    ) {
+      throw new XmlReadError('unsafe_content');
+    }
     const open = text.indexOf('<', position);
     const end = open < 0 ? length : open;
     if (end > position && handler.text?.(decoded(text.slice(position, end)))) {
@@ -168,24 +180,4 @@ export function scanXml(text: string, handler: XmlHandler): void {
     if (handler.open?.(name, attributes ?? noAttributes, selfClosing)) return;
     if (selfClosing && handler.close?.(name)) return;
   }
-}
-
-/** All events of a small part (content types, workbook, relationships). */
-export function xmlEvents(text: string): XmlEvent[] {
-  const events: XmlEvent[] = [];
-  scanXml(text, {
-    close: (name) => {
-      events.push({ name, type: 'close' });
-      return undefined;
-    },
-    open: (name, attributes, selfClosing) => {
-      events.push({ attributes, name, selfClosing, type: 'open' });
-      return undefined;
-    },
-    text: (value) => {
-      events.push({ text: value, type: 'text' });
-      return undefined;
-    },
-  });
-  return events;
 }

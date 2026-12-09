@@ -106,6 +106,22 @@ describe('Sha256ContentDigest', () => {
     );
   });
 
+  it('checks an XLSX package without inflating its sheets', () => {
+    // A corrupt sheet (wrong CRC-32) is left to the parser, which reads the
+    // workbook once; the inspection only reads the directory and types.
+    const bytes = zipFixture(
+      xlsxEntries({ sheets: [{ name: 'Extrato', rows: '' }] }).map((entry) =>
+        entry.name === 'xl/worksheets/sheet1.xml'
+          ? { ...entry, crc: 1 }
+          : entry,
+      ),
+    );
+    expect(inspector.inspect({ bytes, fileName: 'a.xlsx' })).toEqual({
+      format: 'xlsx',
+      ok: true,
+    });
+  });
+
   it('refuses unsafe, macro-enabled and non-spreadsheet XLSX packages', () => {
     const sheets = [{ name: 'Extrato', rows: '' }];
     const inspect = (bytes: Uint8Array): unknown =>

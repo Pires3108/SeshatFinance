@@ -1,4 +1,4 @@
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 
 /** Synthetic ZIP and XLSX bytes for tests only; never shipped in dist. */
 export type ZipFixtureEntry = Readonly<{
@@ -9,13 +9,17 @@ export type ZipFixtureEntry = Readonly<{
   /** Overrides the sizes written in the headers (to fake a lying entry). */
   declaredSize?: number;
   flags?: number;
+  /** Overrides the CRC-32 written in both headers. */
+  crc?: number;
+  /** Overrides the name written in the local header only. */
+  localName?: string;
 }>;
 
 function bytesOf(data: string | Uint8Array): Uint8Array {
   return typeof data === 'string' ? new TextEncoder().encode(data) : data;
 }
 
-/** A plain ZIP (no ZIP64, CRC left at 0: the reader does not check it). */
+/** A plain ZIP (no ZIP64) with real CRC-32 values unless overridden. */
 export function zipFixture(entries: readonly ZipFixtureEntry[]): Uint8Array {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
@@ -25,28 +29,32 @@ export function zipFixture(entries: readonly ZipFixtureEntry[]): Uint8Array {
     const stored = entry.method === 'store';
     const body = stored ? Buffer.from(raw) : deflateRawSync(raw);
     const name = Buffer.from(entry.name, 'utf8');
+    const localName = Buffer.from(entry.localName ?? entry.name, 'utf8');
+    const checksum = entry.crc ?? crc32(raw);
     const size = entry.declaredSize ?? raw.byteLength;
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
     local.writeUInt16LE(entry.flags ?? 0, 6);
     local.writeUInt16LE(stored ? 0 : 8, 8);
+    local.writeUInt32LE(checksum, 14);
     local.writeUInt32LE(body.byteLength, 18);
     local.writeUInt32LE(size, 22);
-    local.writeUInt16LE(name.byteLength, 26);
+    local.writeUInt16LE(localName.byteLength, 26);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(20, 4);
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(entry.flags ?? 0, 8);
     central.writeUInt16LE(stored ? 0 : 8, 10);
+    central.writeUInt32LE(checksum, 16);
     central.writeUInt32LE(body.byteLength, 20);
     central.writeUInt32LE(size, 24);
     central.writeUInt16LE(name.byteLength, 28);
     central.writeUInt32LE(offset, 42);
-    locals.push(local, name, body);
+    locals.push(local, localName, body);
     centrals.push(central, name);
-    offset += local.byteLength + name.byteLength + body.byteLength;
+    offset += local.byteLength + localName.byteLength + body.byteLength;
   }
   const directory = Buffer.concat(centrals);
   const end = Buffer.alloc(22);

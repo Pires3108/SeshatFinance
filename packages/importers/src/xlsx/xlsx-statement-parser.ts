@@ -45,39 +45,37 @@ export class XlsxStatementParser implements StatementParser {
     const opened = XlsxWorkbook.open(input.bytes);
     if (!opened.ok) return openFailure(opened);
     const { workbook } = opened;
-    let mapping = input.mapping ?? null;
-    if (mapping === null) {
-      const first = workbook.sheets[0];
-      if (first === undefined)
-        return { ok: false, reason: 'unreadable_content' };
-      const head = workbook.readSheet(first, 1);
-      if (!head.ok) return head;
-      const header = head.sheet.rows[0];
-      mapping =
-        header?.number === 1
-          ? suggestMapping(header.cells.map(cellText), first.name)
-          : null;
-      if (mapping === null) return { ok: false, reason: 'unknown_columns' };
-    }
+    const mapping = input.mapping ?? null;
     const reference =
-      mapping.sheet === undefined
+      mapping?.sheet === undefined
         ? workbook.sheets[0]
         : workbook.sheets.find((sheet) => sheet.name === mapping.sheet);
-    if (reference === undefined)
+    if (reference === undefined) {
       return { ok: false, reason: 'unknown_columns' };
-    const read = workbook.readSheet(
-      reference,
-      input.maxRows +
-        Math.min(mapping.headerRow, IMPORT_MAPPING_MAX_HEADER_ROW),
+    }
+    // One read of the sheet: a suggested mapping always uses header row 1.
+    const headerRow = Math.min(
+      mapping?.headerRow ?? 1,
+      IMPORT_MAPPING_MAX_HEADER_ROW,
     );
+    const read = workbook.readSheet(reference, input.maxRows + headerRow);
     if (!read.ok) return read;
+    let applied = mapping;
+    if (applied === null) {
+      const header = read.sheet.rows[0];
+      applied =
+        header?.number === 1
+          ? suggestMapping(header.cells.map(cellText), reference.name)
+          : null;
+      if (applied === null) return { ok: false, reason: 'unknown_columns' };
+    }
     return mapTable(
       {
         commaSeparated: false,
         date1904: workbook.date1904,
         sheets: [read.sheet],
       },
-      { ...mapping, sheet: reference.name },
+      { ...applied, sheet: reference.name },
       input.maxRows,
     );
   }

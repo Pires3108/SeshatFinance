@@ -79,8 +79,9 @@ export class SignatureImportFileInspector implements ImportFileInspector {
       if (!startsWith(bytes, zipSignature)) {
         return { ok: false, reason: 'signature_mismatch' };
       }
-      // ZIP limits, macro content types and the spreadsheetml main part.
-      const opened = XlsxWorkbook.open(bytes);
+      // ZIP limits, macro parts and the spreadsheetml main part; no sheet
+      // is inflated here (the parser opens the workbook once).
+      const opened = XlsxWorkbook.inspect(bytes);
       if (opened.ok) return { format, ok: true };
       if (opened.reason === 'macro_enabled') {
         return { ok: false, reason: 'macro_enabled' };

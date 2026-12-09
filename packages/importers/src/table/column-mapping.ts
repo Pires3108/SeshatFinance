@@ -392,19 +392,28 @@ export function suggestMapping(
 }
 
 /** Header labels of row 1 and up to five sample rows, as text. */
+/** Columns used by any of the rows: a blank header cell still counts. */
+function widthOf(rows: readonly (TableRow | undefined)[]): number {
+  return rows.reduce(
+    (width, row) => Math.max(width, row?.cells.length ?? 0),
+    0,
+  );
+}
+
+/**
+ * Header labels and samples, all as wide as the widest row: a column with
+ * data but a blank header has the label `''` (the UI names it by position).
+ */
 export function previewSheet(sheet: TableSheet): StatementSheetPreview {
-  const texts = (row: TableRow | undefined): string[] =>
-    Array.from({ length: row?.cells.length ?? 0 }, (_, index) =>
-      cellText(row?.cells[index]),
-    );
   const header = sheet.rows.find((row) => row.number === 1);
+  const samples = sheet.rows.filter((row) => row.number > 1).slice(0, 5);
+  const width = widthOf([header, ...samples]);
+  const texts = (row: TableRow | undefined): string[] =>
+    Array.from({ length: width }, (_, index) => cellText(row?.cells[index]));
   return {
     columns: texts(header),
     name: sheet.name,
-    sampleRows: sheet.rows
-      .filter((row) => row.number > 1)
-      .slice(0, 5)
-      .map(texts),
+    sampleRows: samples.map(texts),
   };
 }
 
@@ -428,13 +437,14 @@ export function mapTable(
       : table.sheets.find((item) => item.name === mapping.sheet);
   if (sheet === undefined) return { ok: false, reason: 'unknown_columns' };
   const header = sheet.rows.find((row) => row.number === mapping.headerRow);
-  const width = header?.cells.length ?? 0;
-  if (columnsOf(mapping).some((index) => index >= width)) {
-    return { ok: false, reason: 'unknown_columns' };
-  }
   const data = sheet.rows.filter(
     (row) => row.number > mapping.headerRow && !isBlankRow(row),
   );
+  // A mapped column must exist in the header or in the data rows.
+  const width = widthOf([header, ...data]);
+  if (columnsOf(mapping).some((index) => index >= width)) {
+    return { ok: false, reason: 'unknown_columns' };
+  }
   if (data.length > maxRows || sheet.overflow) {
     return { ok: false, reason: 'too_many_rows' };
   }

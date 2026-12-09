@@ -1,4 +1,4 @@
-import type { ImportMapping } from '@seshat/domain';
+import { Currency, stageImportRow, type ImportMapping } from '@seshat/domain';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -12,6 +12,7 @@ import {
   zipFixture,
 } from '../testing/xlsx-builder.fixture.js';
 import { XlsxStatementParser } from './xlsx-statement-parser.js';
+import { XlsxWorkbook } from './xlsx-workbook.js';
 
 const parser = new XlsxStatementParser();
 const strings = [
@@ -29,6 +30,40 @@ const statement =
     s('B3', 4),
     n('C3', '-82.349999999999994'),
   ]);
+
+/**
+ * About `target` characters of `unit` runs split by comments of
+ * pseudo-random hex, so the part deflates well but stays under a ratio of
+ * 100 (the shape of the code-review bombs).
+ */
+function fragmented(unit: string, runs: number, target: number): string {
+  const parts: string[] = [];
+  let size = 0;
+  let seed = 7;
+  while (size < target) {
+    let noise = '';
+    for (let index = 0; index < 220; index += 1) {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      noise += (seed >> 16).toString(16).slice(-1);
+    }
+    const chunk = `${unit.repeat(runs)}<!--${noise}-->`;
+    parts.push(chunk);
+    size += chunk.length;
+  }
+  return parts.join('');
+}
+
+function replacing(
+  sheets: Parameters<typeof xlsxEntries>[0]['sheets'],
+  name: string,
+  data: string,
+): Uint8Array {
+  return zipFixture(
+    xlsxEntries({ sheets }).map((entry) =>
+      entry.name === name ? { ...entry, data } : entry,
+    ),
+  );
+}
 
 function mapping(overrides: Partial<ImportMapping> = {}): ImportMapping {
   return {
@@ -360,6 +395,180 @@ describe('XlsxStatementParser (US-073)', () => {
         parser.preview({ bytes });
         expect(performance.now() - started).toBeLessThan(1000);
       }
+    });
+  });
+
+  describe('bounded work on hostile parts (code review)', () => {
+    const sheets = [{ name: 'Plan1', rows: row(1, [inline('A1', 'x')]) }];
+    const timed = <T>(work: () => T): Readonly<{ result: T; ms: number }> => {
+      const started = performance.now();
+      const result = work();
+      return { ms: performance.now() - started, result };
+    };
+
+    it('refuses a 45 MiB metadata part without inflating it', () => {
+      const bytes = replacing(
+        sheets,
+        '[Content_Types].xml',
+        `<Types>${fragmented('<a/>', 2000, 45 * 1024 * 1024)}</Types>`,
+      );
+      expect(bytes.byteLength).toBeLessThan(5 * 1024 * 1024);
+      const { ms, result } = timed(() => parser.preview({ bytes }));
+      expect(result).toEqual({ ok: false, reason: 'unsafe_content' });
+      expect(ms).toBeLessThan(500);
+    });
+
+    it('caps each metadata part at 1 MiB', () => {
+      const bytes = replacing(
+        sheets,
+        '[Content_Types].xml',
+        `<Types>${fragmented('<a/>', 2000, 2 * 1024 * 1024)}</Types>`,
+      );
+      const { ms, result } = timed(() => parser.preview({ bytes }));
+      expect(result).toEqual({ ok: false, reason: 'unsafe_content' });
+      expect(ms).toBeLessThan(500);
+    });
+
+    it('stops a compressed sheet of endless cells at the Excel grid', () => {
+      const bytes = replacing(
+        sheets,
+        'xl/worksheets/sheet1.xml',
+        `<worksheet><sheetData><row r="1">${fragmented('<c t="inlineStr"><is><t>0</t></is></c>', 60, 12 * 1024 * 1024)}</row></sheetData></worksheet>`,
+      );
+      expect(bytes.byteLength).toBeLessThan(5 * 1024 * 1024);
+      const heapBefore = process.memoryUsage().heapUsed;
+      const { ms, result } = timed(() => parser.preview({ bytes }));
+      expect(result).toEqual({ ok: false, reason: 'unreadable_content' });
+      expect(ms).toBeLessThan(1000);
+      expect(process.memoryUsage().heapUsed - heapBefore).toBeLessThan(
+        256 * 1024 * 1024,
+      );
+    });
+
+    it('keeps a huge fragmented value at the cell cap', () => {
+      const bytes = replacing(
+        sheets,
+        'xl/worksheets/sheet1.xml',
+        `<worksheet><sheetData><row r="1"><c r="A1"><v>${'9'.repeat(5000)}${fragmented('1<!---->', 300, 8 * 1024 * 1024)}</v></c></row></sheetData></worksheet>`,
+      );
+      const { ms, result } = timed(() => parser.preview({ bytes }));
+      expect(ms).toBeLessThan(1000);
+      expect(result).toMatchObject({ ok: true });
+      const columns = result.ok ? result.sheets[0]?.columns : [];
+      expect(columns?.[0]).toHaveLength(4096);
+    });
+
+    it('stops at the wall-clock budget as unsafe content', () => {
+      let now = 0;
+      const opened = XlsxWorkbook.open(
+        xlsxFixture({
+          sheets: [
+            {
+              name: 'Plan1',
+              rows: Array.from({ length: 5000 }, (_, index) =>
+                row(index + 1, [inline(`A${String(index + 1)}`, 'x')]),
+              ).join(''),
+            },
+          ],
+        }),
+        { budgetMs: 10, clock: () => (now += 1) },
+      );
+      expect(opened.ok).toBe(true);
+      if (!opened.ok) return;
+      const sheet = opened.workbook.sheets[0];
+      if (sheet === undefined) throw new Error('No sheet.');
+      expect(opened.workbook.readSheet(sheet, 10_000)).toEqual({
+        ok: false,
+        reason: 'unsafe_content',
+      });
+    });
+
+    it('reads a wrong CRC-32 or local name as unreadable', () => {
+      const corrupt = (change: Record<string, unknown>): unknown =>
+        parser.parse({
+          bytes: zipFixture(
+            xlsxEntries({
+              sharedStrings: strings,
+              sheets: [{ name: 'E', rows: statement }],
+            }).map((entry) =>
+              entry.name === 'xl/worksheets/sheet1.xml'
+                ? { ...entry, ...change }
+                : entry,
+            ),
+          ),
+          maxRows: 10,
+        });
+      expect(corrupt({ crc: 1 })).toEqual({
+        ok: false,
+        reason: 'unreadable_content',
+      });
+      expect(corrupt({ localName: 'xl/worksheets/sheet9.xml' })).toEqual({
+        ok: false,
+        reason: 'unreadable_content',
+      });
+    });
+  });
+
+  it('never reads a boolean as an amount or a date', () => {
+    const bytes = xlsxFixture({
+      sharedStrings: strings,
+      sheets: [
+        {
+          name: 'E',
+          rows:
+            row(1, [s('A1', 0), s('B1', 1), s('C1', 2)]) +
+            row(2, [
+              '<c r="A2" t="b"><v>1</v></c>',
+              s('B2', 3),
+              '<c r="C2" t="b"><v>0</v></c>',
+            ]),
+        },
+      ],
+    });
+    const result = parser.parse({ bytes, maxRows: 10 });
+    expect(result).toMatchObject({
+      ok: true,
+      rows: [{ amount: 'FALSE', date: 'TRUE' }],
+    });
+    const raw = result.ok ? result.rows[0] : undefined;
+    if (raw === undefined) throw new Error('No row.');
+    const staged = stageImportRow(raw, Currency.create('BRL', 2));
+    expect(staged).toMatchObject({ amount: null, occurredOn: null });
+    expect(staged.errors.map((error) => error.code)).toEqual(
+      expect.arrayContaining(['invalid_amount', 'invalid_date']),
+    );
+  });
+
+  it('reads a shared-string index outside the table as unreadable', () => {
+    const bytes = xlsxFixture({
+      sharedStrings: strings,
+      sheets: [{ name: 'E', rows: statement + row(4, [s('A4', 99)]) }],
+    });
+    expect(parser.parse({ bytes, maxRows: 10 })).toEqual({
+      ok: false,
+      reason: 'unreadable_content',
+    });
+  });
+
+  it('maps and previews a data column whose header cell is blank', () => {
+    const bytes = xlsxFixture({
+      sheets: [
+        {
+          name: 'E',
+          rows:
+            row(1, [inline('A1', 'Quando'), inline('B1', 'O quê')]) +
+            row(2, [n('A2', '46326'), inline('B2', 'x'), n('C2', '10')]),
+        },
+      ],
+    });
+    expect(parser.preview({ bytes })).toMatchObject({
+      sheets: [{ columns: ['Quando', 'O quê', ''] }],
+    });
+    expect(
+      parser.parse({ bytes, mapping: mapping(), maxRows: 10 }),
+    ).toMatchObject({
+      ok: true,
+      rows: [{ amount: '10', date: '2026-10-31' }],
     });
   });
 

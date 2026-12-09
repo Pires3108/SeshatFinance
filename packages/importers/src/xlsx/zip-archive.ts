@@ -1,13 +1,14 @@
-import { inflateRawSync } from 'node:zlib';
+import { crc32, inflateRawSync } from 'node:zlib';
 
 /**
  * A strict ZIP reader for XLSX packages, built on `node:zlib` only. It reads
  * the central directory, accepts only stored and deflate entries, and caps
  * every inflation with `maxOutputLength`, so the declared sizes are never
- * trusted alone. ZIP64, encryption and unsafe names are refused.
+ * trusted alone. ZIP64, encryption and unsafe names are refused, and the
+ * CRC-32 and local name of every entry read must match the directory.
  */
 export const ZIP_MAX_ENTRIES = 200;
-export const ZIP_MAX_TOTAL_INFLATED_BYTES = 50 * 1024 * 1024;
+export const ZIP_MAX_TOTAL_INFLATED_BYTES = 16 * 1024 * 1024;
 export const ZIP_MAX_COMPRESSION_RATIO = 100;
 /** Small entries (XML stubs) may compress far better; the ratio applies above this. */
 const RATIO_CHECK_MIN_BYTES = 64 * 1024;
@@ -27,6 +28,7 @@ export type ZipFailure = Readonly<{
 export type ZipEntry = Readonly<{
   name: string;
   method: 0 | 8;
+  crc32: number;
   compressedSize: number;
   uncompressedSize: number;
   localHeaderOffset: number;
@@ -99,6 +101,7 @@ export function readZipDirectory(bytes: Uint8Array): ZipDirectory | ZipFailure {
     if (data.getUint32(cursor, true) !== CENTRAL_SIGNATURE) return unreadable;
     const flags = data.getUint16(cursor + 8, true);
     const method = data.getUint16(cursor + 10, true);
+    const checksum = data.getUint32(cursor + 16, true);
     const compressedSize = data.getUint32(cursor + 20, true);
     const uncompressedSize = data.getUint32(cursor + 24, true);
     const nameLength = data.getUint16(cursor + 28, true);
@@ -134,6 +137,7 @@ export function readZipDirectory(bytes: Uint8Array): ZipDirectory | ZipFailure {
     if (method === 0 && compressedSize !== uncompressedSize) return unreadable;
     entries.set(name, {
       compressedSize,
+      crc32: checksum,
       localHeaderOffset,
       method,
       name,
@@ -145,25 +149,34 @@ export function readZipDirectory(bytes: Uint8Array): ZipDirectory | ZipFailure {
 }
 
 /**
- * Inflates one entry. The output is capped at its declared size and the
- * caller's remaining budget; a larger stream is unsafe (a lying header).
+ * Inflates one entry. The output is capped at its declared size, at
+ * `maxBytes` and at the caller's remaining budget; a larger stream is unsafe
+ * (a lying header). A CRC-32 or local name that differs is unreadable.
  */
 export function readZipEntry(
   bytes: Uint8Array,
   directory: ZipDirectory,
   entry: ZipEntry,
   budget: { remaining: number },
+  maxBytes: number = ZIP_MAX_TOTAL_INFLATED_BYTES,
 ): Readonly<{ ok: true; data: Uint8Array }> | ZipFailure {
-  if (entry.uncompressedSize > budget.remaining) return unsafe;
+  if (entry.uncompressedSize > Math.min(budget.remaining, maxBytes)) {
+    return unsafe;
+  }
   const data = view(bytes);
   const local = entry.localHeaderOffset;
   if (local + 30 > directory.centralDirectoryOffset) return unreadable;
   if (data.getUint32(local, true) !== LOCAL_SIGNATURE) return unreadable;
-  const start =
-    local +
-    30 +
-    data.getUint16(local + 26, true) +
-    data.getUint16(local + 28, true);
+  const nameLength = data.getUint16(local + 26, true);
+  const nameStart = local + 30;
+  if (nameStart + nameLength > directory.centralDirectoryOffset) {
+    return unreadable;
+  }
+  const localName = new TextDecoder('utf-8').decode(
+    bytes.subarray(nameStart, nameStart + nameLength),
+  );
+  if (localName !== entry.name) return unreadable;
+  const start = nameStart + nameLength + data.getUint16(local + 28, true);
   const end = start + entry.compressedSize;
   if (end > directory.centralDirectoryOffset) return unreadable;
   const raw = bytes.subarray(start, end);
@@ -181,6 +194,7 @@ export function readZipEntry(
     }
   }
   if (output.byteLength !== entry.uncompressedSize) return unreadable;
+  if (crc32(output) !== entry.crc32) return unreadable;
   budget.remaining -= output.byteLength;
   return { data: output, ok: true };
 }
