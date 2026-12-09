@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 
+import { Currency, stageImportRow } from '@seshat/domain';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -187,5 +188,96 @@ describe('OfxStatementParser (US-072)', () => {
     expect(parser.parse({ bytes, maxRows: 10 })).toEqual(
       parser.parse({ bytes: Uint8Array.from(bytes), maxRows: 10 }),
     );
+  });
+
+  it('strips comments in linear time and refuses an unclosed comment', () => {
+    const commented = bankStatement(
+      '<!-- synthetic note --><STMTTRN><DTPOSTED>20261101<TRNAMT>-1.00<FITID>A<!-- inline --><NAME>X</STMTTRN>',
+    );
+    expect(
+      parser.parse({ bytes: encode(commented), maxRows: 10 }),
+    ).toMatchObject({
+      ok: true,
+      rows: [{ description: 'X', externalId: 'A' }],
+    });
+    const hostile = `<OFX>${'<!--'.repeat((5 * 1024 * 1024) / 4)}`;
+    const started = performance.now();
+    expect(parser.parse({ bytes: encode(hostile), maxRows: 10 })).toEqual({
+      ok: false,
+      reason: 'unreadable_content',
+    });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('closes an empty SGML leaf instead of nesting what follows', () => {
+    const emptyStart = `${sgmlHeader}<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL<BANKTRANLIST><DTSTART><DTEND>20261130<STMTTRN><DTPOSTED>20261101<TRNAMT>-1.00<FITID>A<NAME>X</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>`;
+    expect(
+      parser.parse({ bytes: encode(emptyStart), maxRows: 10 }),
+    ).toMatchObject({ ok: true, rows: [{ externalId: 'A' }] });
+    const emptyMemo = bankStatement(
+      '<STMTTRN><DTPOSTED>20261101<TRNAMT>-1.00<FITID>A<MEMO><NAME>Synthetic Shop</STMTTRN>',
+    );
+    expect(
+      parser.parse({ bytes: encode(emptyMemo), maxRows: 10 }),
+    ).toMatchObject({
+      ok: true,
+      rows: [{ counterpartyName: null, description: 'Synthetic Shop' }],
+    });
+  });
+
+  it('keeps the rows of every statement, also around an empty leaf', () => {
+    const statement = (id: string, extra: string): string =>
+      `<STMTTRNRS><STMTRS><CURDEF>BRL<BANKTRANLIST>${extra}<STMTTRN><DTPOSTED>20261101<TRNAMT>-1.00<FITID>${id}<NAME>X</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS>`;
+    const text = `${sgmlHeader}<OFX><BANKMSGSRSV1>${statement('A', '<DTSTART>')}${statement('B', '')}</BANKMSGSRSV1></OFX>`;
+    expect(parser.parse({ bytes: encode(text), maxRows: 10 })).toMatchObject({
+      ok: true,
+      rows: [{ externalId: 'A' }, { externalId: 'B', rowNumber: 2 }],
+    });
+  });
+
+  it('reads bank and credit card sets in the same file, in order', () => {
+    const text = `<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>BRL<BANKTRANLIST><STMTTRN><TRNAMT>-1.00<FITID>BANK<NAME>X</STMTTRN></BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>BRL<BANKTRANLIST><STMTTRN><TRNAMT>-2.00<FITID>CARD<NAME>Y</STMTTRN></BANKTRANLIST></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>`;
+    expect(parser.parse({ bytes: encode(text), maxRows: 10 })).toMatchObject({
+      ok: true,
+      rows: [{ externalId: 'BANK' }, { externalId: 'CARD' }],
+    });
+  });
+
+  it('accepts mixed-case tags', () => {
+    const text = `<ofx><BankMsgsRsV1><stmttrnrs><StmtRs><curdef>BRL<banktranlist><StmtTrn><DtPosted>20261101<TrnAmt>-1.00<FitId>A<Name>X</StmtTrn></BankTranList></stmtrs></STMTTRNRS></bankmsgsrsv1></OFX>`;
+    expect(parser.parse({ bytes: encode(text), maxRows: 10 })).toMatchObject({
+      ok: true,
+      rows: [{ amount: '-1.00', externalId: 'A' }],
+    });
+  });
+
+  it('keeps a stray < inside an SGML value as text', () => {
+    const text = bankStatement(
+      '<STMTTRN><DTPOSTED>20261101<TRNAMT>-1.00<FITID>A<MEMO>Synthetic A < B<NAME>X</STMTTRN>',
+    );
+    expect(parser.parse({ bytes: encode(text), maxRows: 10 })).toMatchObject({
+      ok: true,
+      rows: [{ counterpartyName: 'X', description: 'Synthetic A < B' }],
+    });
+  });
+
+  it('passes an exponent TRNAMT through for the domain to reject', () => {
+    const result = parser.parse({
+      bytes: encode(
+        bankStatement(
+          '<STMTTRN><DTPOSTED>20261101<TRNAMT>1E2<FITID>A<NAME>X</STMTTRN>',
+        ),
+      ),
+      maxRows: 10,
+    });
+    const [row] = result.ok ? result.rows : [];
+    expect(row?.amount).toBe('1E2');
+    expect(
+      row === undefined
+        ? []
+        : stageImportRow(row, Currency.create('BRL', 2)).errors.map(
+            (error) => error.code,
+          ),
+    ).toEqual(['invalid_amount']);
   });
 });

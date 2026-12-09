@@ -18,7 +18,6 @@ export type OfxReadResult =
   | Readonly<{ ok: false; reason: 'unreadable_content' | 'unsafe_content' }>;
 
 const MAX_DEPTH = 64;
-const tagName = /^[A-Za-z][A-Za-z0-9._]*$/u;
 /** Any markup declaration other than a comment opener. */
 const unsafeMarkup = /<!(?!--)|<!DOCTYPE|<!ENTITY/iu;
 
@@ -63,63 +62,116 @@ function declaredCharset(preview: string): 'utf-8' | 'windows-1252' | null {
   return null;
 }
 
-/** Reads the `<OFX>` element; header lines and `<?...?>` are skipped. */
+type Failure = Readonly<{
+  ok: false;
+  reason: 'unreadable_content' | 'unsafe_content';
+}>;
+
+/** Removes `<!-- ... -->` in linear time; an unclosed comment is unreadable. */
+function stripComments(text: string): string | Failure {
+  const parts: string[] = [];
+  let position = 0;
+  for (;;) {
+    const open = text.indexOf('<!--', position);
+    if (open < 0) break;
+    const close = text.indexOf('-->', open + 4);
+    if (close < 0) return { ok: false, reason: 'unreadable_content' };
+    parts.push(text.slice(position, open));
+    position = close + 3;
+  }
+  parts.push(text.slice(position));
+  return parts.join('');
+}
+
+/** A tag at the current position: `<NAME>`, `</NAME>` or `<NAME/>`. */
+const tagAt = /<(\/?)\s*([A-Za-z][A-Za-z0-9._]*)\s*(\/?)>/uy;
+const endTags = /<\/\s*([A-Za-z][A-Za-z0-9._]*)\s*>/gu;
+
+/**
+ * Reads the `<OFX>` element; header lines and `<?...?>` are skipped. An
+ * element whose name never has an end tag in the file is an SGML leaf: it
+ * ends with its text, or empty when another tag follows directly. A `<`
+ * that does not start a tag is text.
+ */
 export function readOfxDocument(text: string): OfxReadResult {
   if (unsafeMarkup.test(text)) {
     return { ok: false, reason: 'unsafe_content' };
   }
-  const withoutComments = text.replace(/<!--[\s\S]*?-->/gu, '');
+  const withoutComments = stripComments(text);
+  if (typeof withoutComments !== 'string') return withoutComments;
   const start = withoutComments.search(/<OFX>/iu);
   if (start < 0) return { ok: false, reason: 'unreadable_content' };
   const body = withoutComments.slice(start);
+  const closedNames = new Set(
+    Array.from(body.matchAll(endTags), (match) =>
+      (match[1] ?? '').toUpperCase(),
+    ),
+  );
 
   const root: OfxElement = { children: [], name: '#document', value: null };
   const stack: OfxElement[] = [root];
   /** The last opened element still waiting for text or children. */
   let pendingLeaf: OfxElement | null = null;
-  let position = 0;
-  while (position < body.length) {
-    const open = body.indexOf('<', position);
-    const text = body.slice(position, open < 0 ? body.length : open);
-    if (text.trim().length > 0) {
-      const current = stack.at(-1);
-      if (pendingLeaf === null || current !== pendingLeaf) {
+  let textStart = 0;
+  let cursor = 0;
+  for (;;) {
+    let open = body.indexOf('<', cursor);
+    let tag: RegExpExecArray | null = null;
+    let processingInstructionEnd = -1;
+    while (open >= 0) {
+      if (body.startsWith('<?', open)) {
+        processingInstructionEnd = body.indexOf('>', open);
+        if (processingInstructionEnd < 0) {
+          return { ok: false, reason: 'unreadable_content' };
+        }
+        break;
+      }
+      tagAt.lastIndex = open;
+      tag = tagAt.exec(body);
+      if (tag !== null) break;
+      open = body.indexOf('<', open + 1);
+    }
+    const content = body.slice(textStart, open < 0 ? body.length : open);
+    if (content.trim().length > 0) {
+      if (pendingLeaf === null || stack.at(-1) !== pendingLeaf) {
         return { ok: false, reason: 'unreadable_content' };
       }
-      pendingLeaf.value = decodeEntities(text.trim());
+      pendingLeaf.value = decodeEntities(content.trim());
       // An SGML leaf has no end tag: it ends with its text.
       stack.pop();
       pendingLeaf = null;
     }
     if (open < 0) break;
-    const close = body.indexOf('>', open);
-    if (close < 0) return { ok: false, reason: 'unreadable_content' };
-    const raw = body.slice(open + 1, close).trim();
-    position = close + 1;
-    if (raw.startsWith('?')) continue;
-    if (raw.startsWith('/')) {
-      const name = raw.slice(1).trim().toUpperCase();
-      if (!tagName.test(name)) {
-        return { ok: false, reason: 'unreadable_content' };
-      }
+    if (processingInstructionEnd >= 0) {
+      textStart = cursor = processingInstructionEnd + 1;
+      continue;
+    }
+    if (tag === null) break;
+    textStart = cursor = open + tag[0].length;
+    const name = (tag[2] ?? '').toUpperCase();
+    if (tag[1] === '/') {
       pendingLeaf = null;
       const index = lastIndexOf(stack, name);
       // A stray end tag of an already-closed SGML leaf is ignored.
       if (index > 0) stack.length = index;
       continue;
     }
-    const selfClosing = raw.endsWith('/');
-    const name = (selfClosing ? raw.slice(0, -1) : raw).trim().toUpperCase();
-    if (!tagName.test(name)) return { ok: false, reason: 'unreadable_content' };
+    if (
+      pendingLeaf !== null &&
+      stack.at(-1) === pendingLeaf &&
+      !closedNames.has(pendingLeaf.name)
+    ) {
+      // An empty SGML leaf: it never has children.
+      stack.pop();
+    }
+    pendingLeaf = null;
     const element: OfxElement = { children: [], name, value: null };
     const parent = stack.at(-1);
-    if (parent === undefined)
+    if (parent === undefined) {
       return { ok: false, reason: 'unreadable_content' };
-    parent.children.push(element);
-    if (selfClosing) {
-      pendingLeaf = null;
-      continue;
     }
+    parent.children.push(element);
+    if (tag[3] === '/') continue;
     if (stack.length > MAX_DEPTH) {
       return { ok: false, reason: 'unreadable_content' };
     }
