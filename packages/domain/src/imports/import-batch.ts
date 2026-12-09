@@ -57,6 +57,8 @@ export type ImportBatchSnapshot = Readonly<{
   createdAt: Date;
   updatedAt: Date;
   discardedAt: Date | null;
+  /** When the owner confirmed the batch (US-074); null otherwise. */
+  confirmedAt: Date | null;
   version: number;
 }>;
 
@@ -134,6 +136,7 @@ export class ImportBatch {
     return new ImportBatch(
       validated({
         accountId: input.accountId,
+        confirmedAt: null,
         contentSha256: input.contentSha256,
         createdAt: input.receivedAt,
         currency: input.currency.toSnapshot(),
@@ -193,9 +196,26 @@ export class ImportBatch {
     });
   }
 
-  /** Records the user's confirmation (US-074); never executes anything. */
+  /**
+   * A staged row was edited, excluded or included (US-074). The staging
+   * version moves so concurrent reviews and confirmations see the change;
+   * totals count valid and invalid rows, excluded ones included.
+   */
+  public reviseStaging(totals: ImportBatchTotals, at: Date): void {
+    if (this.state.status !== 'preview') {
+      throw new ImportBatchStateError(
+        `Import batch in ${this.state.status} cannot be reviewed.`,
+      );
+    }
+    this.change(at, { totals });
+  }
+
+  /**
+   * Records the user's confirmation (US-074). The transactions are recorded
+   * by the confirmation command; nothing is executed outside Seshat.
+   */
   public confirm(at: Date): void {
-    this.move('confirmed', at, {});
+    this.move('confirmed', at, { confirmedAt: at });
   }
 
   /** The owner abandons the batch, or retention purges its staging. */
@@ -221,6 +241,10 @@ export class ImportBatch {
         `Import batch cannot move from ${this.state.status} to ${next}.`,
       );
     }
+    this.change(at, { ...changes, status: next });
+  }
+
+  private change(at: Date, changes: Partial<ImportBatchSnapshot>): void {
     if (at.getTime() < this.state.createdAt.getTime()) {
       throw new InvalidImportBatchError(
         'Import batch change cannot precede its creation.',
@@ -229,7 +253,6 @@ export class ImportBatch {
     this.state = validated({
       ...this.state,
       ...changes,
-      status: next,
       updatedAt: at,
       version: this.state.version + 1,
     });
@@ -285,10 +308,19 @@ function validated(snapshot: ImportBatchSnapshot): ImportBatchSnapshot {
       'Only a discarded import batch carries a discard instant.',
     );
   }
+  if ((snapshot.status === 'confirmed') !== (snapshot.confirmedAt !== null)) {
+    throw new InvalidImportBatchError(
+      'Only a confirmed import batch carries a confirmation instant.',
+    );
+  }
   if (!Number.isSafeInteger(snapshot.version) || snapshot.version < 1) {
     throw new InvalidImportBatchError('Invalid import batch version.');
   }
-  for (const value of [snapshot.createdAt, snapshot.updatedAt]) {
+  for (const value of [
+    snapshot.createdAt,
+    snapshot.updatedAt,
+    ...(snapshot.confirmedAt === null ? [] : [snapshot.confirmedAt]),
+  ]) {
     if (Number.isNaN(value.getTime())) {
       throw new InvalidImportBatchError('Invalid import batch instant.');
     }

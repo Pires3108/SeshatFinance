@@ -1,8 +1,11 @@
-import type {
-  IdempotencyRequest,
-  ImportBatchRepository,
-  ImportStagedRowPage,
-  StagedRowRecord,
+import {
+  ImportBatchConflictError,
+  type IdempotencyRequest,
+  type ImportBatchRepository,
+  type ImportConfirmationWrite,
+  type ImportStagedRowPage,
+  type ImportStagingCounts,
+  type StagedRowRecord,
 } from '@seshat/application';
 import {
   Currency,
@@ -17,9 +20,11 @@ import {
   parseImportMapping,
   stagedRowError,
   type StagedRowError,
+  type Transaction,
   type TransactionKind,
 } from '@seshat/domain';
 
+import { insertFinancialAuditEvents } from '../audit/index.js';
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import {
   claimIdempotencyKey,
@@ -32,6 +37,8 @@ type PersistedRow = Prisma.ImportStagedRowGetPayload<object>;
 
 const INSERT_CHUNK = 1000;
 const STAGING_TIMEOUT_MILLISECONDS = 60_000;
+/** Up to 10 000 entries and audit events in one transaction. */
+const CONFIRMATION_TIMEOUT_MILLISECONDS = 120_000;
 const openStatuses: readonly ImportBatchStatus[] = [
   'received',
   'validating',
@@ -113,15 +120,8 @@ export class PrismaImportBatchRepository implements ImportBatchRepository {
     ownerId: string,
     page: Readonly<{ offset: number; limit: number }>,
   ): Promise<ImportStagedRowPage> {
-    const batch = await this.client.importBatch.findFirst({
-      select: { currencyCode: true, currencyMinorUnitScale: true },
-      where: { id: batchId, ownerId },
-    });
-    if (batch === null) return { rows: [], totalCount: 0 };
-    const currency = Currency.create(
-      batch.currencyCode,
-      batch.currencyMinorUnitScale,
-    );
+    const currency = await this.batchCurrency(batchId, ownerId);
+    if (currency === null) return { rows: [], totalCount: 0 };
     const where = { batchId, ownerId };
     const [rows, totalCount] = await this.client.$transaction([
       this.client.importStagedRow.findMany({
@@ -162,6 +162,175 @@ export class PrismaImportBatchRepository implements ImportBatchRepository {
     });
   }
 
+  public async findRowForOwner(
+    batchId: string,
+    rowId: string,
+    ownerId: string,
+  ): Promise<StagedRowRecord | null> {
+    const currency = await this.batchCurrency(batchId, ownerId);
+    if (currency === null) return null;
+    const row = await this.client.importStagedRow.findFirst({
+      where: { batchId, id: rowId, ownerId },
+    });
+    return row === null ? null : restoreRow(row, currency);
+  }
+
+  public async listAllRowsForOwner(
+    batchId: string,
+    ownerId: string,
+  ): Promise<readonly StagedRowRecord[]> {
+    const currency = await this.batchCurrency(batchId, ownerId);
+    if (currency === null) return [];
+    const rows = await this.client.importStagedRow.findMany({
+      orderBy: { rowNumber: 'asc' },
+      where: { batchId, ownerId },
+    });
+    return rows.map((row) => restoreRow(row, currency));
+  }
+
+  public saveReviewedRow(
+    batch: ImportBatch,
+    expectedVersion: number,
+    row: StagedRowRecord,
+  ): Promise<boolean> {
+    const value = batch.toSnapshot();
+    const currency = batch.currency;
+    return this.client.$transaction(async (client) => {
+      const updated = await client.importBatch.updateMany({
+        data: {
+          invalidRows: value.totals.invalid,
+          totalRows: value.totals.rows,
+          updatedAt: value.updatedAt,
+          validRows: value.totals.valid,
+          version: value.version,
+        },
+        where: {
+          id: value.id,
+          ownerId: value.ownerId,
+          status: 'preview',
+          version: expectedVersion,
+        },
+      });
+      if (updated.count !== 1) return false;
+      const saved = await client.importStagedRow.updateMany({
+        data: {
+          excluded: row.excluded,
+          ...(row.editedAt === null ? {} : editedColumns(row, currency)),
+        },
+        where: { batchId: value.id, id: row.id, ownerId: value.ownerId },
+      });
+      if (saved.count !== 1) throw new ImportBatchConflictError();
+      return true;
+    });
+  }
+
+  public async summarizeRowsForOwner(
+    batchId: string,
+    ownerId: string,
+  ): Promise<ImportStagingCounts> {
+    const [row] = await this.client.$queryRaw<
+      {
+        rows: number;
+        valid: number;
+        invalid: number;
+        excluded: number;
+        income: string;
+        expense: string;
+      }[]
+    >`
+      WITH effective AS (
+        SELECT
+          "excluded",
+          jsonb_array_length("validation_errors") = 0 AS "valid",
+          CASE WHEN "edited_at" IS NULL THEN "kind" ELSE "edited_kind" END AS "kind",
+          CASE WHEN "edited_at" IS NULL THEN "amount_minor_units"
+            ELSE "edited_amount_minor_units" END AS "amount"
+        FROM "import_staged_rows"
+        WHERE "batch_id" = ${batchId}::uuid AND "owner_id" = ${ownerId}::uuid
+      )
+      SELECT
+        count(*)::int AS "rows",
+        (count(*) FILTER (WHERE NOT "excluded" AND "valid"))::int AS "valid",
+        (count(*) FILTER (WHERE NOT "excluded" AND NOT "valid"))::int AS "invalid",
+        (count(*) FILTER (WHERE "excluded"))::int AS "excluded",
+        COALESCE(sum("amount") FILTER (
+          WHERE NOT "excluded" AND "valid" AND "kind" = 'income'), 0)::text AS "income",
+        COALESCE(sum("amount") FILTER (
+          WHERE NOT "excluded" AND "valid" AND "kind" = 'expense'), 0)::text AS "expense"
+      FROM effective
+    `;
+    return {
+      excluded: row?.excluded ?? 0,
+      expenseMinorUnits: BigInt(row?.expense ?? '0'),
+      incomeMinorUnits: BigInt(row?.income ?? '0'),
+      invalid: row?.invalid ?? 0,
+      rows: row?.rows ?? 0,
+      valid: row?.valid ?? 0,
+    };
+  }
+
+  public confirmImportAtomically(
+    request: IdempotencyRequest,
+    write: ImportConfirmationWrite,
+    serialize: () => string,
+  ): Promise<string> {
+    const value = write.batch.toSnapshot();
+    return this.client.$transaction(
+      async (client) => {
+        const replayed = await claimIdempotencyKey(client, request);
+        if (replayed !== null) return replayed;
+        // Row lock first: a concurrent confirmation or review waits here and
+        // then finds another version, so entries are recorded once.
+        const confirmed = await client.importBatch.updateMany({
+          data: {
+            confirmedAt: value.confirmedAt,
+            status: value.status,
+            updatedAt: value.updatedAt,
+            version: value.version,
+          },
+          where: {
+            id: value.id,
+            ownerId: value.ownerId,
+            status: 'preview',
+            version: write.expectedVersion,
+          },
+        });
+        if (confirmed.count !== 1) throw new ImportBatchConflictError();
+        for (
+          let start = 0;
+          start < write.transactions.length;
+          start += INSERT_CHUNK
+        ) {
+          await client.transaction.createMany({
+            data: write.transactions
+              .slice(start, start + INSERT_CHUNK)
+              .map(({ externalId, transaction }) =>
+                importedTransactionColumns(transaction, externalId, value.id),
+              ),
+          });
+        }
+        await insertFinancialAuditEvents(client, write.auditEvents);
+        const response = serialize();
+        await storeIdempotentResponse(client, request, response);
+        return response;
+      },
+      { maxWait: 10_000, timeout: CONFIRMATION_TIMEOUT_MILLISECONDS },
+    );
+  }
+
+  private async batchCurrency(
+    batchId: string,
+    ownerId: string,
+  ): Promise<Currency | null> {
+    const batch = await this.client.importBatch.findFirst({
+      select: { currencyCode: true, currencyMinorUnitScale: true },
+      where: { id: batchId, ownerId },
+    });
+    return batch === null
+      ? null
+      : Currency.create(batch.currencyCode, batch.currencyMinorUnitScale);
+  }
+
   public async findStale(
     cutoff: Date,
     limit: number,
@@ -184,6 +353,7 @@ function batchColumns(
   const value = batch.toSnapshot();
   return {
     accountId: value.accountId,
+    confirmedAt: value.confirmedAt,
     contentSha256: value.contentSha256,
     createdAt: value.createdAt,
     currencyCode: value.currency.code,
@@ -218,18 +388,15 @@ function rowColumns(
   currency: Currency,
 ): Prisma.ImportStagedRowCreateManyInput {
   return {
-    amountMinorUnits:
-      row.amount === null
-        ? null
-        : Money.fromDecimal(row.amount, currency).toMinorUnits().toString(),
+    amountMinorUnits: minorUnitsColumn(row.amount, currency),
     batchId,
     counterpartyName: row.counterpartyName,
     description: row.description,
+    excluded: row.excluded,
     externalId: row.externalId,
     id: row.id,
     kind: row.kind,
-    occurredOn:
-      row.occurredOn === null ? null : new Date(`${row.occurredOn}T00:00:00Z`),
+    occurredOn: civilDateColumn(row.occurredOn),
     ownerId,
     rowNumber: row.rowNumber,
     validationErrors: row.errors.map(({ code, field }) => ({ code, field })),
@@ -239,6 +406,7 @@ function rowColumns(
 function restoreBatch(row: PersistedBatch): ImportBatch {
   return ImportBatch.restore({
     accountId: row.accountId,
+    confirmedAt: row.confirmedAt,
     contentSha256: row.contentSha256,
     createdAt: row.createdAt,
     currency: {
@@ -264,23 +432,88 @@ function restoreBatch(row: PersistedBatch): ImportBatch {
   });
 }
 
+/** Effective values: the edited ones once the row was edited (US-074). */
 function restoreRow(row: PersistedRow, currency: Currency): StagedRowRecord {
+  const edited = row.editedAt !== null;
+  const amount = edited ? row.editedAmountMinorUnits : row.amountMinorUnits;
+  const occurredOn = edited ? row.editedOccurredOn : row.occurredOn;
   return {
     amount:
-      row.amountMinorUnits === null
+      amount === null
         ? null
-        : Money.fromMinorUnits(
-            BigInt(row.amountMinorUnits.toFixed(0)),
-            currency,
-          ).toDecimal(),
-    counterpartyName: row.counterpartyName,
-    description: row.description,
+        : Money.fromMinorUnits(BigInt(amount.toFixed(0)), currency).toDecimal(),
+    counterpartyName: edited
+      ? row.editedCounterpartyName
+      : row.counterpartyName,
+    description: edited ? row.editedDescription : row.description,
+    editedAt: row.editedAt,
     errors: restoreErrors(row.validationErrors),
+    excluded: row.excluded,
     externalId: row.externalId,
     id: row.id,
-    kind: row.kind as TransactionKind | null,
-    occurredOn: row.occurredOn?.toISOString().slice(0, 10) ?? null,
+    kind: (edited ? row.editedKind : row.kind) as TransactionKind | null,
+    occurredOn: occurredOn?.toISOString().slice(0, 10) ?? null,
     rowNumber: row.rowNumber,
+  };
+}
+
+/** The edited columns hold every effective value; originals are kept. */
+function editedColumns(
+  row: StagedRowRecord,
+  currency: Currency,
+): Prisma.ImportStagedRowUpdateManyMutationInput {
+  return {
+    editedAmountMinorUnits: minorUnitsColumn(row.amount, currency),
+    editedAt: row.editedAt,
+    editedCounterpartyName: row.counterpartyName,
+    editedDescription: row.description,
+    editedKind: row.kind,
+    editedOccurredOn: civilDateColumn(row.occurredOn),
+    validationErrors: row.errors.map(({ code, field }) => ({ code, field })),
+  };
+}
+
+function minorUnitsColumn(
+  amount: string | null,
+  currency: Currency,
+): string | null {
+  return amount === null
+    ? null
+    : Money.fromDecimal(amount, currency).toMinorUnits().toString();
+}
+
+function civilDateColumn(date: string | null): Date | null {
+  return date === null ? null : new Date(`${date}T00:00:00Z`);
+}
+
+/** An imported entry keeps its batch forever (INV-032). */
+function importedTransactionColumns(
+  transaction: Transaction,
+  externalId: string | null,
+  importBatchId: string,
+): Prisma.TransactionCreateManyInput {
+  const snapshot = transaction.toSnapshot();
+  return {
+    accountId: snapshot.accountId,
+    amountMinorUnits: transaction.amount.toMinorUnits().toString(),
+    archivedAt: snapshot.archivedAt,
+    counterpartyId: null,
+    counterpartyName: snapshot.counterpartyName ?? null,
+    createdAt: snapshot.createdAt,
+    currencyCode: snapshot.amount.currency.code,
+    currencyMinorUnitScale: snapshot.amount.currency.minorUnitScale,
+    description: snapshot.description,
+    externalId,
+    id: snapshot.id,
+    importBatchId,
+    kind: snapshot.kind,
+    lifecycle: snapshot.lifecycle,
+    observations: snapshot.observations,
+    occurredAt: snapshot.occurredAt,
+    ownerId: snapshot.ownerId,
+    trashedAt: snapshot.trashedAt,
+    updatedAt: snapshot.updatedAt,
+    version: snapshot.version,
   };
 }
 

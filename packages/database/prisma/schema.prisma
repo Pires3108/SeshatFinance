@@ -417,6 +417,7 @@ enum FinancialAuditResourceType {
   forecast_event           @map("forecast-event")
   forecast_occurrence      @map("forecast-occurrence")
   forecast_scenario        @map("forecast-scenario")
+  import_batch             @map("import-batch")
 
   @@map("financial_audit_resource_type")
 }
@@ -1183,6 +1184,8 @@ model ImportBatch {
   createdAt              DateTime          @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime          @map("updated_at") @db.Timestamptz(6)
   discardedAt            DateTime?         @map("discarded_at") @db.Timestamptz(6)
+  /// US-074: when the owner confirmed the batch.
+  confirmedAt            DateTime?         @map("confirmed_at") @db.Timestamptz(6)
   version                Int
   rows                   ImportStagedRow[]
   transactions           Transaction[]
@@ -1215,6 +1218,8 @@ model ImportStagedRow {
   editedDescription               String?     @map("edited_description") @db.VarChar(500)
   editedCounterpartyName          String?     @map("edited_counterparty_name") @db.VarChar(200)
   editedAt                        DateTime?   @map("edited_at") @db.Timestamptz(6)
+  /// US-074: kept in the batch but never confirmed.
+  excluded                        Boolean     @default(false)
   duplicateStatus                 String?     @map("duplicate_status") @db.VarChar(16)
   duplicateCandidateTransactionId String?     @map("duplicate_candidate_transaction_id") @db.Uuid
   duplicateEvidence               Json?       @map("duplicate_evidence")

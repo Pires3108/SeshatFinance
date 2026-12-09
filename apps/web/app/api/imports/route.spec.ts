@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MULTIPART_MAX_BYTES } from '../../../lib/forward-multipart-to-api';
+import { POST as confirm } from './[batchId]/confirm/route';
 import { POST as discard } from './[batchId]/discard/route';
+import { POST as excludeRow } from './[batchId]/rows/[rowId]/exclude/route';
+import { POST as includeRow } from './[batchId]/rows/[rowId]/include/route';
+import { PUT as editRow } from './[batchId]/rows/[rowId]/route';
 import { GET as getBatch } from './[batchId]/route';
 import { POST as inspect } from './inspect/route';
 import { POST as upload } from './route';
@@ -386,5 +390,234 @@ describe('import batch and template proxies', () => {
     });
     const other = await createTemplate(create());
     expect(await other.json()).toEqual({ error: 'unprocessable' });
+  });
+});
+
+describe('import review and confirmation proxies (US-074)', () => {
+  const rowId = '7d1f8e0a-2c4b-4e6f-9a8b-1c2d3e4f5a6b';
+  const rowParams = { params: Promise.resolve({ batchId, rowId }) };
+  const batchParams = { params: Promise.resolve({ batchId }) };
+  const edit = {
+    amount: '10.00',
+    counterpartyName: null,
+    description: 'Linha corrigida',
+    kind: 'income',
+    occurredOn: '2026-10-07',
+    version: 3,
+  };
+
+  function json(
+    url: string,
+    method: string,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ): Request {
+    return new Request(`http://localhost:3000${url}`, {
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+      headers: { cookie: session, ...headers },
+      method,
+    });
+  }
+
+  it('forwards a row edit as PUT with only the session cookie', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ batch: {}, row: {}, summary: {} }));
+    vi.stubGlobal('fetch', fetch);
+    const response = await editRow(
+      json(`/api/imports/${batchId}/rows/${rowId}`, 'PUT', edit),
+      rowParams,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const [url, init] = fetch.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe(`/api/v1/imports/${batchId}/rows/${rowId}`);
+    expect(init.method).toBe('PUT');
+    expect(init.headers).toEqual({
+      Cookie: session,
+      'Content-Type': 'application/json',
+    });
+    expect(JSON.parse(init.body as string)).toEqual(edit);
+  });
+
+  it.each([
+    ['exclude', excludeRow],
+    ['include', includeRow],
+  ] as const)('forwards %s with the batch version', async (action, route) => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ batch: {}, row: {}, summary: {} }));
+    vi.stubGlobal('fetch', fetch);
+    const response = await route(
+      json(`/api/imports/${batchId}/rows/${rowId}/${action}`, 'POST', {
+        version: 3,
+      }),
+      rowParams,
+    );
+    expect(response.status).toBe(200);
+    const [url, init] = fetch.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe(
+      `/api/v1/imports/${batchId}/rows/${rowId}/${action}`,
+    );
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe('{"version":3}');
+  });
+
+  it('refuses bad ids, a missing session, non-JSON and oversized bodies', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const badRow = await editRow(
+      json(`/api/imports/${batchId}/rows/x`, 'PUT', edit),
+      { params: Promise.resolve({ batchId, rowId: 'x' }) },
+    );
+    expect(badRow.status).toBe(400);
+    const badBatch = await excludeRow(
+      json(`/api/imports/x/rows/${rowId}/exclude`, 'POST', { version: 1 }),
+      { params: Promise.resolve({ batchId: 'x', rowId }) },
+    );
+    expect(badBatch.status).toBe(400);
+    const anonymous = await includeRow(
+      new Request(
+        `http://localhost:3000/api/imports/${batchId}/rows/${rowId}/include`,
+        { body: '{"version":1}', method: 'POST' },
+      ),
+      rowParams,
+    );
+    expect(anonymous.status).toBe(401);
+    const notJson = await editRow(
+      json(`/api/imports/${batchId}/rows/${rowId}`, 'PUT', 'version=1'),
+      rowParams,
+    );
+    expect(notJson.status).toBe(400);
+    const huge = await editRow(
+      json(`/api/imports/${batchId}/rows/${rowId}`, 'PUT', {
+        ...edit,
+        description: 'x'.repeat(17_000),
+      }),
+      rowParams,
+    );
+    expect(huge.status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [409, 'IMPORT_BATCH_VERSION_CONFLICT', 'conflict'],
+    [422, 'IMPORT_BATCH_NOT_STAGED', 'unprocessable'],
+  ])(
+    'passes the review code %i %s and hides others',
+    async (status, code, error) => {
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValueOnce(upstream(status, code))
+          .mockResolvedValueOnce(
+            upstream(422, 'IMPORT_BATCH_HAS_INVALID_ROWS'),
+          ),
+      );
+      const passed = await editRow(
+        json(`/api/imports/${batchId}/rows/${rowId}`, 'PUT', edit),
+        rowParams,
+      );
+      expect(passed.status).toBe(status);
+      expect(await passed.json()).toEqual({ code, error });
+      const hidden = await excludeRow(
+        json(`/api/imports/${batchId}/rows/${rowId}/exclude`, 'POST', {
+          version: 3,
+        }),
+        rowParams,
+      );
+      expect(await hidden.json()).toEqual({ error: 'unprocessable' });
+    },
+  );
+
+  it('requires a UUID v4 Idempotency-Key to confirm and forwards it', async () => {
+    const fetch = vi
+      .fn()
+      .mockImplementation(() =>
+        Response.json({ batch: { id: batchId }, importedCount: 2 }),
+      );
+    vi.stubGlobal('fetch', fetch);
+    const url = `/api/imports/${batchId}/confirm`;
+    const missing = await confirm(
+      json(url, 'POST', { version: 5 }),
+      batchParams,
+    );
+    expect(missing.status).toBe(400);
+    const notV4 = await confirm(
+      json(
+        url,
+        'POST',
+        { version: 5 },
+        { 'idempotency-key': batchId.replace('-e28a-4', '-e28a-1') },
+      ),
+      batchParams,
+    );
+    expect(notV4.status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+
+    const first = await confirm(
+      json(url, 'POST', { version: 5 }, { 'idempotency-key': key }),
+      batchParams,
+    );
+    const retry = await confirm(
+      json(url, 'POST', { version: 5 }, { 'idempotency-key': key }),
+      batchParams,
+    );
+    expect(await first.json()).toEqual(await retry.json());
+    const [target, init] = fetch.mock.calls[0] as [URL, RequestInit];
+    expect(target.pathname).toBe(`/api/v1/imports/${batchId}/confirm`);
+    expect(init.headers).toEqual({
+      Cookie: session,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+    });
+    expect(init.body).toBe('{"version":5}');
+  });
+
+  it.each([
+    [409, 'IMPORT_BATCH_VERSION_CONFLICT'],
+    [422, 'IMPORT_BATCH_NOT_STAGED'],
+    [422, 'IMPORT_BATCH_HAS_INVALID_ROWS'],
+    [422, 'IMPORT_BATCH_NOTHING_TO_CONFIRM'],
+    [422, 'IMPORT_ACCOUNT_UNAVAILABLE'],
+    [422, 'IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES'],
+  ])(
+    'passes the allow-listed confirmation refusal %i %s',
+    async (status, code) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(upstream(status, code)));
+      const response = await confirm(
+        json(
+          `/api/imports/${batchId}/confirm`,
+          'POST',
+          { version: 5 },
+          { 'idempotency-key': key },
+        ),
+        batchParams,
+      );
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ code });
+    },
+  );
+
+  it('hides an unlisted confirmation error and reports outages', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(upstream(409, 'IDEMPOTENCY_CONFLICT'))
+        .mockRejectedValueOnce(new Error('down')),
+    );
+    const request = (): Request =>
+      json(
+        `/api/imports/${batchId}/confirm`,
+        'POST',
+        { version: 5 },
+        { 'idempotency-key': key },
+      );
+    const conflict = await confirm(request(), batchParams);
+    expect(await conflict.json()).toEqual({ error: 'conflict' });
+    const down = await confirm(request(), batchParams);
+    expect(down.status).toBe(503);
   });
 });

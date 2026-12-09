@@ -66,6 +66,7 @@ describe('US-031 initial ledger and audit proof', () => {
         '../../prisma/migrations/20261208090000_add_transaction_journal_columns/migration.sql',
         '../../prisma/migrations/20261208120000_add_import_batches_and_staging/migration.sql',
         '../../prisma/migrations/20261209120000_add_import_batch_mapping/migration.sql',
+        '../../prisma/migrations/20261210090000_import_preview_confirmation/migration.sql',
         '../../prisma/migrations/20261112130000_trash_elimination/migration.sql',
       ])
         await client.query(

@@ -13,6 +13,18 @@ export type ImportBatchDetails = Json<
   paths['/api/v1/imports/{batchId}']['get']
 >;
 export type ImportRow = ImportBatchDetails['rows']['items'][number];
+export type ImportSummary = ImportBatchDetails['summary'];
+export type ImportEffect = ImportSummary['effects'][number];
+/** Answer to an edit, exclude or include: the new batch version and totals. */
+export type ImportRowReview = Json<
+  paths['/api/v1/imports/{batchId}/rows/{rowId}']['put']
+>;
+export type ImportRowEdit = NonNullable<
+  paths['/api/v1/imports/{batchId}/rows/{rowId}']['put']['requestBody']
+>['content']['application/json'];
+export type ImportConfirmation = Json<
+  paths['/api/v1/imports/{batchId}/confirm']['post']
+>;
 export type ImportRowError = ImportRow['errors'][number];
 export type ImportMapping = NonNullable<ImportBatch['mapping']>;
 export type ImportFormat = ImportBatch['format'];
@@ -42,6 +54,7 @@ const statuses = new Set([
   'discarded',
 ]);
 const DECIMAL = /^\d+(?:\.\d+)?$/u;
+const SIGNED_DECIMAL = /^-?\d+(?:\.\d+)?$/u;
 const CIVIL_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
 export function isInspection(value: unknown): value is ImportInspection {
@@ -79,7 +92,9 @@ export function isBatch(value: unknown): value is ImportBatch {
     isRecord(value.totals) &&
     typeof value.totals.rows === 'number' &&
     typeof value.totals.valid === 'number' &&
-    typeof value.totals.invalid === 'number'
+    typeof value.totals.invalid === 'number' &&
+    typeof value.version === 'number' &&
+    (value.confirmedAt === null || typeof value.confirmedAt === 'string')
   );
 }
 
@@ -100,6 +115,8 @@ function isRow(value: unknown): value is ImportRow {
     (value.externalId === null || typeof value.externalId === 'string') &&
     (value.counterpartyName === null ||
       typeof value.counterpartyName === 'string') &&
+    typeof value.excluded === 'boolean' &&
+    typeof value.edited === 'boolean' &&
     Array.isArray(value.errors) &&
     value.errors.every(
       (error) =>
@@ -111,10 +128,58 @@ function isRow(value: unknown): value is ImportRow {
   );
 }
 
+function isEffect(value: unknown): value is ImportEffect {
+  return (
+    isRecord(value) &&
+    typeof value.accountId === 'string' &&
+    typeof value.currencyCode === 'string' &&
+    /^[A-Z]{3}$/u.test(value.currencyCode) &&
+    typeof value.currencyMinorUnitScale === 'number' &&
+    typeof value.income === 'string' &&
+    DECIMAL.test(value.income) &&
+    typeof value.expense === 'string' &&
+    DECIMAL.test(value.expense) &&
+    typeof value.net === 'string' &&
+    SIGNED_DECIMAL.test(value.net)
+  );
+}
+
+export function isSummary(value: unknown): value is ImportSummary {
+  return (
+    isRecord(value) &&
+    typeof value.rows === 'number' &&
+    typeof value.valid === 'number' &&
+    typeof value.invalid === 'number' &&
+    typeof value.excluded === 'number' &&
+    Array.isArray(value.effects) &&
+    value.effects.every(isEffect)
+  );
+}
+
+export function isRowReview(value: unknown): value is ImportRowReview {
+  return (
+    isRecord(value) &&
+    isBatch(value.batch) &&
+    isRow(value.row) &&
+    isSummary(value.summary)
+  );
+}
+
+export function isConfirmation(value: unknown): value is ImportConfirmation {
+  return (
+    isRecord(value) &&
+    isBatch(value.batch) &&
+    typeof value.importedCount === 'number' &&
+    Number.isInteger(value.importedCount) &&
+    value.importedCount >= 0
+  );
+}
+
 export function isBatchDetails(value: unknown): value is ImportBatchDetails {
   return (
     isRecord(value) &&
     isBatch(value.batch) &&
+    isSummary(value.summary) &&
     isRecord(value.rows) &&
     typeof value.rows.totalCount === 'number' &&
     Array.isArray(value.rows.items) &&

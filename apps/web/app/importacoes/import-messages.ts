@@ -5,7 +5,7 @@ import type {
 } from './import-contract';
 
 /**
- * pt-BR copy for the import screens (US-073). Messages are keyed by status
+ * pt-BR copy for the import screens (US-073, US-074). Messages are keyed by status
  * and public code only: server text is never shown.
  */
 
@@ -141,10 +141,28 @@ const rowActionMessages: Readonly<Record<string, string>> = {
   shorten_text: 'Encurte o texto no arquivo.',
 };
 
-/** "Data: data inválida. Corrija o formato no arquivo." */
-export function rowErrorMessage(error: ImportRowError): string {
+/** Fields the review step can correct in place (US-074). */
+const editableFields = new Set([
+  'amount',
+  'counterpartyName',
+  'date',
+  'description',
+  'kind',
+]);
+
+/**
+ * "Data: data inválida. Corrija o formato no arquivo." While the batch is
+ * still in review, a field the preview can correct points at "Corrigir".
+ */
+export function rowErrorMessage(
+  error: ImportRowError,
+  editable = false,
+): string {
   const field = rowFieldLabels[error.field] ?? 'Linha';
   const reason = rowCodeMessages[error.code] ?? 'problema não identificado';
-  const action = rowActionMessages[error.action];
+  const action =
+    editable && editableFields.has(error.field)
+      ? 'Use “Corrigir” nesta linha.'
+      : rowActionMessages[error.action];
   return `${field}: ${reason}.${action === undefined ? '' : ` ${action}`}`;
 }

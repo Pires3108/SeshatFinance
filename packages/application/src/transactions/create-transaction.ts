@@ -192,6 +192,69 @@ export class InvalidTransactionInstantRangeError extends Error {
   }
 }
 
+/** The details of a new entry, already checked against its account. */
+export type NewTransactionDetails = Readonly<{
+  actorId: string;
+  accountId: string;
+  currency: Currency;
+  amount: string;
+  kind: TransactionKind;
+  description: string | null;
+  occurredAt: Date;
+  categoryId?: string | null | undefined;
+  subcategoryId?: string | null | undefined;
+  costCenterId?: string | null | undefined;
+  tagIds?: readonly string[] | undefined;
+  counterpartyId?: string | null | undefined;
+  counterpartyName?: string | null | undefined;
+  observations?: string | null | undefined;
+}>;
+
+/**
+ * Builds a new active entry and its `created` audit event. Shared by the
+ * manual entry (US-029) and the import confirmation (US-074) so both apply
+ * the same construction and validation.
+ */
+export function recordNewTransaction(
+  details: NewTransactionDetails,
+  at: Date,
+  identifiers: IdentifierGenerator,
+): Readonly<{ transaction: Transaction; auditEvent: FinancialAuditEvent }> {
+  const transaction = Transaction.create({
+    accountId: details.accountId,
+    ...(details.categoryId === undefined
+      ? {}
+      : { categoryId: details.categoryId }),
+    ...(details.subcategoryId === undefined
+      ? {}
+      : { subcategoryId: details.subcategoryId }),
+    ...(details.costCenterId === undefined
+      ? {}
+      : { costCenterId: details.costCenterId }),
+    ...(details.tagIds === undefined ? {} : { tagIds: details.tagIds }),
+    amount: Money.fromDecimal(details.amount, details.currency),
+    createdAt: at,
+    description: details.description,
+    counterpartyId: details.counterpartyId ?? null,
+    counterpartyName: details.counterpartyName ?? null,
+    id: identifiers.generate(),
+    kind: details.kind,
+    observations: details.observations ?? null,
+    occurredAt: details.occurredAt,
+    ownerId: details.actorId,
+  });
+  const auditEvent = FinancialAuditEvent.create({
+    action: 'created',
+    actorId: details.actorId,
+    id: identifiers.generate(),
+    occurredAt: at,
+    ownerId: details.actorId,
+    resourceId: transaction.id,
+    resourceType: 'transaction',
+  });
+  return { auditEvent, transaction };
+}
+
 export class CreateTransactionUseCase {
   public constructor(
     private readonly transactions: TransactionRepository,
@@ -236,39 +299,11 @@ export class CreateTransactionUseCase {
     if (!currency.equals(account.initialBalance.currency)) {
       throw new TransactionAccountUnavailableError();
     }
-    const at = this.clock.now();
-    const transaction = Transaction.create({
-      accountId: account.id,
-      ...(command.categoryId === undefined
-        ? {}
-        : { categoryId: command.categoryId }),
-      ...(command.subcategoryId === undefined
-        ? {}
-        : { subcategoryId: command.subcategoryId }),
-      ...(command.costCenterId === undefined
-        ? {}
-        : { costCenterId: command.costCenterId }),
-      ...(command.tagIds === undefined ? {} : { tagIds: command.tagIds }),
-      amount: Money.fromDecimal(command.amount, currency),
-      createdAt: at,
-      description: command.description,
-      counterpartyId: command.counterpartyId ?? null,
-      counterpartyName: command.counterpartyName ?? null,
-      id: this.identifiers.generate(),
-      kind: command.kind,
-      observations: command.observations ?? null,
-      occurredAt: command.occurredAt,
-      ownerId: command.actorId,
-    });
-    const auditEvent = FinancialAuditEvent.create({
-      action: 'created',
-      actorId: command.actorId,
-      id: this.identifiers.generate(),
-      occurredAt: at,
-      ownerId: command.actorId,
-      resourceId: transaction.id,
-      resourceType: 'transaction',
-    });
+    const { transaction, auditEvent } = recordNewTransaction(
+      { ...command, accountId: account.id, currency },
+      this.clock.now(),
+      this.identifiers,
+    );
     try {
       await this.transactions.insert(
         transaction,

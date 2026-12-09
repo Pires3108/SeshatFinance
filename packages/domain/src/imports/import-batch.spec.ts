@@ -147,4 +147,46 @@ describe('ImportBatch (RF-079, ADR-051)', () => {
     expect(long).toHaveLength(120);
     expect(long.endsWith('.csv')).toBe(true);
   });
+
+  it('revises the staging in preview with a new version (US-074)', () => {
+    const value = batch();
+    value.startValidation(receivedAt);
+    value.presentPreview({ invalid: 1, rows: 3, valid: 2 }, receivedAt);
+    value.reviseStaging({ invalid: 0, rows: 3, valid: 3 }, later);
+    expect(value.toSnapshot()).toMatchObject({
+      status: 'preview',
+      totals: { invalid: 0, rows: 3, valid: 3 },
+      updatedAt: later,
+      version: 4,
+    });
+    expect(() => {
+      value.reviseStaging({ invalid: 0, rows: 3, valid: 2 }, later);
+    }).toThrow(InvalidImportBatchError);
+    value.confirm(later);
+    expect(() => {
+      value.reviseStaging({ invalid: 0, rows: 3, valid: 3 }, later);
+    }).toThrow(ImportBatchStateError);
+  });
+
+  it('records the confirmation instant only on a confirmed batch', () => {
+    const value = batch();
+    value.startValidation(receivedAt);
+    value.presentPreview({ invalid: 0, rows: 1, valid: 1 }, receivedAt);
+    expect(value.toSnapshot().confirmedAt).toBeNull();
+    value.confirm(later);
+    expect(value.toSnapshot()).toMatchObject({
+      confirmedAt: later,
+      status: 'confirmed',
+      version: 4,
+    });
+    expect(() => {
+      value.confirm(later);
+    }).toThrow(ImportBatchStateError);
+    expect(() =>
+      ImportBatch.restore({ ...batch().toSnapshot(), confirmedAt: later }),
+    ).toThrow(InvalidImportBatchError);
+    expect(() =>
+      ImportBatch.restore({ ...value.toSnapshot(), confirmedAt: null }),
+    ).toThrow(InvalidImportBatchError);
+  });
 });

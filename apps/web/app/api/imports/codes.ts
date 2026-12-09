@@ -14,3 +14,18 @@ export const importTemplateCodes = [
   'IMPORT_TEMPLATE_NAME_TAKEN',
   'IMPORT_TEMPLATE_VERSION_CONFLICT',
 ] as const;
+
+/** Review calls (US-074): a stale version or a batch no longer in preview. */
+export const importReviewCodes = [
+  'IMPORT_BATCH_VERSION_CONFLICT',
+  'IMPORT_BATCH_NOT_STAGED',
+] as const;
+
+/** Confirmation refusals the review screen explains (US-074, US-075). */
+export const importConfirmCodes = [
+  ...importReviewCodes,
+  'IMPORT_BATCH_HAS_INVALID_ROWS',
+  'IMPORT_BATCH_NOTHING_TO_CONFIRM',
+  'IMPORT_ACCOUNT_UNAVAILABLE',
+  'IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES',
+] as const;

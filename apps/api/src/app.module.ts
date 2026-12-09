@@ -44,8 +44,11 @@ import {
   ChangeBudgetUseCase,
   CreateBudgetUseCase,
   ListBudgetsUseCase,
+  ConfirmImportBatchUseCase,
   CreateImportBatchUseCase,
   CreateImportMappingTemplateUseCase,
+  EditImportStagedRowUseCase,
+  SetImportStagedRowExclusionUseCase,
   DeleteOwnedImportMappingTemplateUseCase,
   InspectImportFileUseCase,
   ListOwnedImportMappingTemplatesUseCase,
@@ -978,6 +981,42 @@ function statementParsers(): StatementParserRegistry {
         batches: ImportBatchRepository,
       ): DiscardOwnedImportBatchUseCase =>
         new DiscardOwnedImportBatchUseCase(batches, new SystemClock()),
+    },
+    {
+      inject: [LazyImportBatchRepository],
+      provide: EditImportStagedRowUseCase,
+      useFactory: (
+        batches: ImportBatchRepository,
+      ): EditImportStagedRowUseCase =>
+        new EditImportStagedRowUseCase(batches, new SystemClock()),
+    },
+    {
+      inject: [LazyImportBatchRepository],
+      provide: SetImportStagedRowExclusionUseCase,
+      useFactory: (
+        batches: ImportBatchRepository,
+      ): SetImportStagedRowExclusionUseCase =>
+        new SetImportStagedRowExclusionUseCase(batches, new SystemClock()),
+    },
+    {
+      inject: [
+        LazyImportBatchRepository,
+        GetOwnedAccountUseCase,
+        LazyUserProfileRepository,
+      ],
+      provide: ConfirmImportBatchUseCase,
+      useFactory: (
+        batches: ImportBatchRepository,
+        accounts: GetOwnedAccountUseCase,
+        profiles: UserProfileRepository,
+      ): ConfirmImportBatchUseCase =>
+        new ConfirmImportBatchUseCase(
+          batches,
+          new OwnedImportAccountDirectory(accounts),
+          new ForecastCalendar(profiles, new SystemClock()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
     },
     LazyInvestmentRepository,
     LazyInvestmentEventRepository,

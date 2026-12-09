@@ -256,7 +256,7 @@ export function stageImportRow(
     max: number,
     code: StagedRowErrorCode,
   ): string | null => {
-    if (text === null || Array.from(text).length <= max) return text;
+    if (text === null || text.length <= max) return text;
     report(code);
     return null;
   };
@@ -283,6 +283,102 @@ export function stageImportRow(
     rowNumber: raw.rowNumber,
   };
   return { ...staged, errors };
+}
+
+/**
+ * The editable values of a staged row (US-074): the whole set is replaced.
+ * `amount` is an unsigned decimal string in the batch currency; the kind
+ * gives the direction.
+ */
+export type StagedRowEdit = Readonly<{
+  occurredOn: string | null;
+  kind: string | null;
+  amount: string | null;
+  description: string | null;
+  counterpartyName: string | null;
+}>;
+
+/** Errors on fields an edit cannot change; they stay after an edit. */
+const fieldsKeptOnEdit: readonly StagedRowErrorField[] = [
+  'externalId',
+  'currency',
+];
+const unsignedDecimal = /^\d+(?:\.\d+)?$/u;
+
+/**
+ * Applies an edit and revalidates the row (RF-077). Invalid values are kept
+ * out of the staging (null) and reported by code, like the first staging;
+ * errors on the external id and the declared currency are kept.
+ */
+export function editStagedRow(
+  row: StagedRowSnapshot,
+  edit: StagedRowEdit,
+  currency: Currency,
+): StagedRowSnapshot {
+  const errors: StagedRowError[] = row.errors.filter((error) =>
+    fieldsKeptOnEdit.includes(error.field),
+  );
+  const report = (code: StagedRowErrorCode): void => {
+    errors.push(stagedRowError(code));
+  };
+
+  let occurredOn: string | null = null;
+  const date = edit.occurredOn?.trim() ?? '';
+  if (date.length === 0) report('missing_date');
+  else {
+    try {
+      occurredOn = CivilDate.parse(date).toString();
+    } catch {
+      report('invalid_date');
+    }
+  }
+
+  let kind: TransactionKind | null = null;
+  const kindText = edit.kind?.trim() ?? '';
+  if (kindText.length === 0) report('missing_kind');
+  else if (kindText === 'income' || kindText === 'expense') kind = kindText;
+  else report('invalid_kind');
+
+  let amount: string | null = null;
+  const value = edit.amount?.trim() ?? '';
+  if (value.length === 0) report('missing_amount');
+  else if (value.length > 40 || !unsignedDecimal.test(value)) {
+    report('invalid_amount');
+  } else {
+    try {
+      const money = Money.fromDecimal(value, currency);
+      if (money.isZero()) report('zero_amount');
+      else amount = money.toDecimal();
+    } catch {
+      report('invalid_amount');
+    }
+  }
+
+  let description = singleLineText(edit.description);
+  if (description === null) report('missing_description');
+  else if (description.length > IMPORT_DESCRIPTION_MAX_LENGTH) {
+    report('description_too_long');
+    description = null;
+  }
+  let counterpartyName = singleLineText(edit.counterpartyName);
+  if (
+    counterpartyName !== null &&
+    counterpartyName.length > IMPORT_COUNTERPARTY_NAME_MAX_LENGTH
+  ) {
+    report('counterparty_name_too_long');
+    counterpartyName = null;
+  }
+
+  return {
+    amount,
+    counterpartyName,
+    description,
+    errors,
+    externalId: row.externalId,
+    kind,
+    occurredOn,
+    rowNumber: row.rowNumber,
+  };
 }
 
 export function isStagedRowValid(row: StagedRowSnapshot): boolean {

@@ -102,20 +102,50 @@ export async function insertFinancialAuditEvent(
   client: FinancialAuditEventClient,
   event: FinancialAuditEvent,
 ): Promise<void> {
+  await client.financialAuditEvent.create({ data: auditColumns(event) });
+}
+
+const AUDIT_INSERT_CHUNK = 1000;
+
+/**
+ * Appends many events in the given order inside the caller's transaction,
+ * a chunk per statement. The trigger links each row to the chain in
+ * insertion order, as one insert per event would.
+ */
+export async function insertFinancialAuditEvents(
+  client: FinancialAuditEventClient,
+  events: readonly FinancialAuditEvent[],
+): Promise<void> {
+  for (let start = 0; start < events.length; start += AUDIT_INSERT_CHUNK) {
+    await client.financialAuditEvent.createMany({
+      data: events.slice(start, start + AUDIT_INSERT_CHUNK).map(auditColumns),
+    });
+  }
+}
+
+function auditColumns(event: FinancialAuditEvent): {
+  action: FinancialAuditAction;
+  actorId: string;
+  correlationId: string | null;
+  id: string;
+  occurredAt: Date;
+  ownerId: string;
+  resourceId: string;
+  resourceType: FinancialAuditResourceType;
+  result: string;
+} {
   const snapshot = event.toSnapshot();
-  await client.financialAuditEvent.create({
-    data: {
-      action: toPersistedAction(snapshot.action),
-      actorId: snapshot.actorId,
-      correlationId: currentCorrelationId(),
-      id: snapshot.id,
-      occurredAt: snapshot.occurredAt,
-      ownerId: snapshot.ownerId,
-      resourceId: snapshot.resourceId,
-      resourceType: toPersistedResourceType(snapshot.resourceType),
-      result: 'succeeded',
-    },
-  });
+  return {
+    action: toPersistedAction(snapshot.action),
+    actorId: snapshot.actorId,
+    correlationId: currentCorrelationId(),
+    id: snapshot.id,
+    occurredAt: snapshot.occurredAt,
+    ownerId: snapshot.ownerId,
+    resourceId: snapshot.resourceId,
+    resourceType: toPersistedResourceType(snapshot.resourceType),
+    result: 'succeeded',
+  };
 }
 
 function toPersistedAction(
@@ -178,6 +208,8 @@ function toPersistedResourceType(
       return 'forecast_occurrence';
     case 'forecast-scenario':
       return 'forecast_scenario';
+    case 'import-batch':
+      return 'import_batch';
     default:
       return resourceType;
   }
@@ -217,6 +249,8 @@ function fromPersistedResourceType(
       return 'forecast-occurrence';
     case 'forecast_scenario':
       return 'forecast-scenario';
+    case 'import_batch':
+      return 'import-batch';
     default:
       return resourceType;
   }
