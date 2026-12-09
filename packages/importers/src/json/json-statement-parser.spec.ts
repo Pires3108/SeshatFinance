@@ -133,4 +133,34 @@ describe('JsonStatementParser (US-072)', () => {
       parser.parse({ bytes: encode(document([item, item, item])), maxRows: 2 }),
     ).toEqual({ ok: false, reason: 'too_many_rows' });
   });
+
+  it('produces the same rows for the same bytes', () => {
+    const bytes = readFileSync(
+      new URL('../../test/fixtures/statement-v1.json', import.meta.url),
+    );
+    expect(
+      parser.parse({ bytes: Uint8Array.from(bytes), maxRows: 10 }),
+    ).toEqual(parser.parse({ bytes, maxRows: 10 }));
+  });
+
+  it('treats __proto__ keys as plain data, never as the prototype', () => {
+    const root = parser.parse({
+      bytes: encode(
+        '{"__proto__":{"format":"seshat-import","version":1},"currency":"BRL","transactions":[]}',
+      ),
+      maxRows: 10,
+    });
+    expect(root).toEqual({ ok: false, reason: 'unrecognized_layout' });
+    const row = parser.parse({
+      bytes: encode(
+        '{"format":"seshat-import","version":1,"currency":"BRL","transactions":[{"__proto__":{"kind":"income","amount":"1"},"date":"2026-11-01","description":"x"}]}',
+      ),
+      maxRows: 10,
+    });
+    expect(row).toMatchObject({
+      ok: true,
+      rows: [{ amount: null, issues: ['missing_kind'] }],
+    });
+    expect(({} as Record<string, unknown>).kind).toBeUndefined();
+  });
 });
