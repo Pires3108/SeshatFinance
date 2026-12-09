@@ -124,6 +124,7 @@ describe('import batches in PostgreSQL (US-071, US-072, RN-038, INV-030)', () =>
     await prisma().importBatch.create({
       data: {
         accountId,
+        confirmedAt: state.status === 'confirmed' ? state.updatedAt : null,
         contentSha256: 'f'.repeat(64),
         createdAt: state.updatedAt,
         currencyCode: 'BRL',
