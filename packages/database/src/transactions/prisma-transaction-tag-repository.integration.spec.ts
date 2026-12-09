@@ -57,6 +57,7 @@ describe('PrismaTransactionTagRepository', () => {
       '../../prisma/migrations/20261109120000_transaction_time_zone/migration.sql',
       '../../prisma/migrations/20261208090000_add_transaction_journal_columns/migration.sql',
       '../../prisma/migrations/20261208120000_add_import_batches_and_staging/migration.sql',
+      '../../prisma/migrations/20261209120000_add_import_batch_mapping/migration.sql',
       '../../prisma/migrations/20261112130000_trash_elimination/migration.sql',
     ];
     const migrationClient = new Client({

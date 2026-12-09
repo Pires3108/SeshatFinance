@@ -11,7 +11,10 @@ import {
   type ImportBatchStatus,
   type ImportFailureCode,
   type ImportFormat,
+  canonicalImportMappingJson,
   isStagedRowErrorCode,
+  isStagedRowErrorField,
+  parseImportMapping,
   stagedRowError,
   type StagedRowError,
   type TransactionKind,
@@ -191,6 +194,14 @@ function batchColumns(
     format: value.format,
     id: value.id,
     invalidRows: value.totals.invalid,
+    ...(value.mapping === null
+      ? {}
+      : {
+          mapping: JSON.parse(
+            canonicalImportMappingJson(value.mapping),
+          ) as Prisma.InputJsonObject,
+          mappingTemplateId: value.mappingTemplateId,
+        }),
     ownerId: value.ownerId,
     status: value.status,
     totalRows: value.totals.rows,
@@ -239,6 +250,8 @@ function restoreBatch(row: PersistedBatch): ImportBatch {
     fileName: row.fileName,
     format: row.format as ImportFormat,
     id: row.id,
+    mapping: row.mapping === null ? null : parseImportMapping(row.mapping),
+    mappingTemplateId: row.mappingTemplateId,
     ownerId: row.ownerId,
     status: row.status as ImportBatchStatus,
     totals: {
@@ -279,10 +292,16 @@ function restoreRow(row: PersistedRow, currency: Currency): StagedRowRecord {
 function restoreErrors(value: Prisma.JsonValue): StagedRowError[] {
   if (!Array.isArray(value)) return [stagedRowError('invalid_row')];
   return value.map((entry) => {
-    const code =
+    const object =
       typeof entry === 'object' && entry !== null && !Array.isArray(entry)
-        ? entry.code
-        : entry;
-    return stagedRowError(isStagedRowErrorCode(code) ? code : 'invalid_row');
+        ? entry
+        : null;
+    const code = object === null ? entry : object.code;
+    if (!isStagedRowErrorCode(code)) return stagedRowError('invalid_row');
+    const field = object?.field;
+    return stagedRowError(
+      code,
+      isStagedRowErrorField(field) ? field : undefined,
+    );
   });
 }

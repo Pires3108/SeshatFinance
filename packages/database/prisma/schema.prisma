@@ -1177,6 +1177,9 @@ model ImportBatch {
   totalRows              Int               @map("total_rows")
   validRows              Int               @map("valid_rows")
   invalidRows            Int               @map("invalid_rows")
+  /// Column mapping of a tabular batch (US-073); positions only.
+  mapping                Json?
+  mappingTemplateId      String?           @map("mapping_template_id") @db.Uuid
   createdAt              DateTime          @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime          @map("updated_at") @db.Timestamptz(6)
   discardedAt            DateTime?         @map("discarded_at") @db.Timestamptz(6)
