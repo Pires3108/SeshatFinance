@@ -1,14 +1,10 @@
-import { Currency, ImportBatch, type RawStatementRow } from '@seshat/domain';
+import { Currency, type RawStatementRow } from '@seshat/domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  IdempotencyConflictError,
-  type IdempotencyRequest,
-} from '../ports/idempotency.js';
+import { IdempotencyConflictError } from '../ports/idempotency.js';
+import { InMemoryImportBatches } from './import-batch-test-store.js';
 import type {
-  ImportBatchRepository,
   ImportFileInspection,
-  StagedRowRecord,
   StatementParseResult,
 } from './import-ports.js';
 import {
@@ -34,117 +30,6 @@ const accountId = '7c2c7a54-73fe-49a3-b0ea-19034bf22baf';
 const key = '0f1d8b5e-8a3c-4d1e-9c4b-2b0b6b3f9a10';
 const brl = Currency.create('BRL', 2);
 const bytes = new TextEncoder().encode('data,descricao,valor\n');
-
-class InMemoryImportBatches implements ImportBatchRepository {
-  public readonly batches = new Map<string, ImportBatch>();
-  public readonly rows = new Map<string, readonly StagedRowRecord[]>();
-  public readonly responses = new Map<
-    string,
-    { payload: string; response: string }
-  >();
-  public stageCalls = 0;
-
-  public findIdempotentResponse(
-    request: IdempotencyRequest,
-  ): Promise<string | null> {
-    const stored = this.responses.get(
-      `${request.ownerId}:${request.operation}:${request.key}`,
-    );
-    if (stored === undefined) return Promise.resolve(null);
-    if (stored.payload !== JSON.stringify(request.payload)) {
-      return Promise.reject(new IdempotencyConflictError());
-    }
-    return Promise.resolve(stored.response);
-  }
-
-  public stageAtomically(
-    request: IdempotencyRequest,
-    batch: ImportBatch,
-    rows: readonly StagedRowRecord[],
-    serialize: (batch: ImportBatch) => string,
-  ): Promise<string> {
-    this.stageCalls += 1;
-    const response = serialize(batch);
-    this.batches.set(batch.id, ImportBatch.restore(batch.toSnapshot()));
-    this.rows.set(batch.id, rows);
-    this.responses.set(
-      `${request.ownerId}:${request.operation}:${request.key}`,
-      { payload: JSON.stringify(request.payload), response },
-    );
-    return Promise.resolve(response);
-  }
-
-  public findByIdForOwner(
-    id: string,
-    owner: string,
-  ): Promise<ImportBatch | null> {
-    const batch = this.batches.get(id);
-    return Promise.resolve(
-      batch?.ownerId === owner ? ImportBatch.restore(batch.toSnapshot()) : null,
-    );
-  }
-
-  public listForOwner(
-    owner: string,
-    page: Readonly<{ offset: number; limit: number }>,
-  ): Promise<
-    Readonly<{ batches: readonly ImportBatch[]; totalCount: number }>
-  > {
-    const owned = [...this.batches.values()].filter(
-      (batch) => batch.ownerId === owner,
-    );
-    return Promise.resolve({
-      batches: owned.slice(page.offset, page.offset + page.limit),
-      totalCount: owned.length,
-    });
-  }
-
-  public listRowsForOwner(
-    batchId: string,
-    owner: string,
-    page: Readonly<{ offset: number; limit: number }>,
-  ): Promise<
-    Readonly<{ rows: readonly StagedRowRecord[]; totalCount: number }>
-  > {
-    const rows =
-      this.batches.get(batchId)?.ownerId === owner
-        ? (this.rows.get(batchId) ?? [])
-        : [];
-    return Promise.resolve({
-      rows: rows.slice(page.offset, page.offset + page.limit),
-      totalCount: rows.length,
-    });
-  }
-
-  public saveDiscarded(
-    batch: ImportBatch,
-    expectedVersion: number,
-  ): Promise<boolean> {
-    const current = this.batches.get(batch.id);
-    if (current?.version !== expectedVersion) return Promise.resolve(false);
-    this.batches.set(batch.id, ImportBatch.restore(batch.toSnapshot()));
-    this.rows.delete(batch.id);
-    return Promise.resolve(true);
-  }
-
-  public findStale(
-    cutoff: Date,
-    limit: number,
-  ): Promise<readonly ImportBatch[]> {
-    return Promise.resolve(
-      [...this.batches.values()]
-        .filter((batch) => {
-          const snapshot = batch.toSnapshot();
-          return (
-            !['confirmed', 'discarded'].includes(snapshot.status) &&
-            snapshot.updatedAt.getTime() < cutoff.getTime()
-          );
-        })
-        .slice(0, limit)
-        .map((batch) => ImportBatch.restore(batch.toSnapshot())),
-    );
-  }
-}
 
 const rows = (count: number): RawStatementRow[] =>
   Array.from({ length: count }, (_, index) => ({

@@ -33,6 +33,10 @@ import type {
   StatementSheetPreview,
 } from './import-ports.js';
 import { ImportMappingTemplateNotFoundError } from './manage-import-mapping-template.js';
+import {
+  summarizeImportBatch,
+  type ImportBatchSummary,
+} from './import-batch-summary.js';
 
 export const CREATE_IMPORT_BATCH_OPERATION = 'import-batch.create';
 export const IMPORT_PAGE_MAX_LIMIT = 200;
@@ -156,6 +160,7 @@ export type ImportPageQuery = Readonly<{ offset?: number; limit?: number }>;
 
 export type ImportBatchDetails = Readonly<{
   batch: ImportBatch;
+  summary: ImportBatchSummary;
   rows: ImportStagedRowPage;
   offset: number;
   limit: number;
@@ -260,6 +265,8 @@ export class CreateImportBatchUseCase {
     } else {
       rows = parsed.rows.map((raw) => ({
         ...stageImportRow(raw, currency),
+        editedAt: null,
+        excluded: false,
         id: this.identifiers.generate(),
       }));
       const valid = rows.filter(isStagedRowValid).length;
@@ -367,7 +374,7 @@ export class GetOwnedImportBatchUseCase {
   public constructor(
     private readonly batches: Pick<
       ImportBatchRepository,
-      'findByIdForOwner' | 'listRowsForOwner'
+      'findByIdForOwner' | 'listRowsForOwner' | 'summarizeRowsForOwner'
     >,
   ) {}
 
@@ -385,7 +392,16 @@ export class GetOwnedImportBatchUseCase {
       query.actorId,
       page,
     );
-    return { batch, rows, ...page };
+    const counts = await this.batches.summarizeRowsForOwner(
+      batch.id,
+      query.actorId,
+    );
+    return {
+      batch,
+      rows,
+      summary: summarizeImportBatch(batch, counts),
+      ...page,
+    };
   }
 }
 
@@ -502,6 +518,7 @@ export function serializeImportBatchResponse(batch: ImportBatch): string {
   const snapshot = batch.toSnapshot();
   return JSON.stringify({
     ...snapshot,
+    confirmedAt: snapshot.confirmedAt?.toISOString() ?? null,
     createdAt: snapshot.createdAt.toISOString(),
     discardedAt: snapshot.discardedAt?.toISOString() ?? null,
     updatedAt: snapshot.updatedAt.toISOString(),
@@ -511,8 +528,9 @@ export function serializeImportBatchResponse(batch: ImportBatch): string {
 export function parseImportBatchResponse(response: string): ImportBatch {
   const raw = JSON.parse(response) as Omit<
     ImportBatchSnapshot,
-    'createdAt' | 'updatedAt' | 'discardedAt'
+    'createdAt' | 'updatedAt' | 'discardedAt' | 'confirmedAt'
   > & {
+    confirmedAt?: string | null;
     createdAt: string;
     updatedAt: string;
     discardedAt: string | null;
@@ -523,6 +541,10 @@ export function parseImportBatchResponse(response: string): ImportBatch {
     ...raw,
     mapping: raw.mapping ?? null,
     mappingTemplateId: raw.mappingTemplateId ?? null,
+    confirmedAt:
+      raw.confirmedAt === undefined || raw.confirmedAt === null
+        ? null
+        : new Date(raw.confirmedAt),
     createdAt: new Date(raw.createdAt),
     discardedAt: raw.discardedAt === null ? null : new Date(raw.discardedAt),
     updatedAt: new Date(raw.updatedAt),

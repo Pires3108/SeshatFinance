@@ -1,11 +1,13 @@
 import type {
   Currency,
+  FinancialAuditEvent,
   ImportBatch,
   ImportFormat,
   ImportMapping,
   ImportMappingTemplate,
   RawStatementRow,
   StagedRowSnapshot,
+  Transaction,
 } from '@seshat/domain';
 
 import type { IdempotencyRequest } from '../ports/idempotency.js';
@@ -103,7 +105,41 @@ export interface ImportAccountDirectory {
   ): Promise<Currency | null>;
 }
 
-export type StagedRowRecord = StagedRowSnapshot & Readonly<{ id: string }>;
+/**
+ * A staged row as reviewed (US-074). The snapshot holds the effective
+ * values: the edited ones once `editedAt` is set, the staged ones before.
+ * An excluded row is kept in the batch but never confirmed.
+ */
+export type StagedRowRecord = StagedRowSnapshot &
+  Readonly<{ id: string; excluded: boolean; editedAt: Date | null }>;
+
+/** Counters and minor-unit sums of a batch staging (US-074). */
+export type ImportStagingCounts = Readonly<{
+  rows: number;
+  /** Included rows without errors. */
+  valid: number;
+  /** Included rows with errors. */
+  invalid: number;
+  excluded: number;
+  /** Sums of included valid rows, unsigned, in the batch currency. */
+  incomeMinorUnits: bigint;
+  expenseMinorUnits: bigint;
+}>;
+
+/** An entry created by a confirmation, with its file identifier. */
+export type ImportedTransaction = Readonly<{
+  transaction: Transaction;
+  externalId: string | null;
+}>;
+
+/** Everything one confirmation writes, all or nothing (US-074). */
+export type ImportConfirmationWrite = Readonly<{
+  /** Already confirmed; saved only if the stored version still matches. */
+  batch: ImportBatch;
+  expectedVersion: number;
+  transactions: readonly ImportedTransaction[];
+  auditEvents: readonly FinancialAuditEvent[];
+}>;
 
 export type ImportStagedRowPage = Readonly<{
   rows: readonly StagedRowRecord[];
@@ -139,6 +175,42 @@ export interface ImportBatchRepository {
   saveDiscarded(batch: ImportBatch, expectedVersion: number): Promise<boolean>;
   /** Unconfirmed, undiscarded batches unchanged since the cutoff. */
   findStale(cutoff: Date, limit: number): Promise<readonly ImportBatch[]>;
+  findRowForOwner(
+    batchId: string,
+    rowId: string,
+    ownerId: string,
+  ): Promise<StagedRowRecord | null>;
+  /** Every staged row, by row number (at most IMPORT_MAX_ROWS). */
+  listAllRowsForOwner(
+    batchId: string,
+    ownerId: string,
+  ): Promise<readonly StagedRowRecord[]>;
+  /**
+   * Saves a revised batch (new version and totals) and one reviewed row
+   * when the batch is still in preview at the expected version; false when
+   * another request changed it first. Never touches transactions (INV-030).
+   */
+  saveReviewedRow(
+    batch: ImportBatch,
+    expectedVersion: number,
+    row: StagedRowRecord,
+  ): Promise<boolean>;
+  summarizeRowsForOwner(
+    batchId: string,
+    ownerId: string,
+  ): Promise<ImportStagingCounts>;
+  /**
+   * Claims the key, then in one transaction moves the batch from preview at
+   * the expected version to confirmed, inserts the entries linked to the
+   * batch (INV-032), their audit events and the stored response. Returns
+   * the stored response on a replay; throws ImportBatchConflictError when
+   * the batch changed, so nothing is written.
+   */
+  confirmAtomically(
+    request: IdempotencyRequest,
+    write: ImportConfirmationWrite,
+    serialize: () => string,
+  ): Promise<string>;
 }
 
 export type MappingTemplateWrite = 'saved' | 'conflict' | 'duplicate_name';
