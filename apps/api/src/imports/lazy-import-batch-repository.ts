@@ -2,11 +2,16 @@ import type {
   IdempotencyRequest,
   ImportBatchRepository,
   ImportConfirmationWrite,
+  ImportDuplicateRevision,
   ImportStagedRowPage,
   ImportStagingCounts,
   StagedRowRecord,
 } from '@seshat/application';
-import type { ImportBatch } from '@seshat/domain';
+import type {
+  DuplicateProbeRow,
+  DuplicateTransactionRecord,
+  ImportBatch,
+} from '@seshat/domain';
 import { PrismaImportBatchRepository } from '@seshat/database';
 import { Injectable } from '@nestjs/common';
 
@@ -95,8 +100,38 @@ export class LazyImportBatchRepository implements ImportBatchRepository {
     batch: ImportBatch,
     expectedVersion: number,
     row: StagedRowRecord,
+    duplicates: readonly ImportDuplicateRevision[] = [],
   ): Promise<boolean> {
-    return this.getRepository().saveReviewedRow(batch, expectedVersion, row);
+    return this.getRepository().saveReviewedRow(
+      batch,
+      expectedVersion,
+      row,
+      duplicates,
+    );
+  }
+
+  public saveDuplicateRevisions(
+    batch: ImportBatch,
+    expectedVersion: number,
+    revisions: readonly ImportDuplicateRevision[],
+  ): Promise<boolean> {
+    return this.getRepository().saveDuplicateRevisions(
+      batch,
+      expectedVersion,
+      revisions,
+    );
+  }
+
+  public findDuplicateCandidates(
+    ownerId: string,
+    accountId: string,
+    rows: readonly DuplicateProbeRow[],
+  ): Promise<readonly DuplicateTransactionRecord[]> {
+    return this.getRepository().findDuplicateCandidates(
+      ownerId,
+      accountId,
+      rows,
+    );
   }
 
   public summarizeRowsForOwner(

@@ -1,6 +1,7 @@
 import {
   ConfirmImportBatchUseCase,
   CreateImportBatchUseCase,
+  DecideImportDuplicateUseCase,
   DiscardOwnedImportBatchUseCase,
   EditImportStagedRowUseCase,
   GetOwnedImportBatchUseCase,
@@ -17,6 +18,7 @@ import {
   ImportMappingTemplateFormatMismatchError,
   ImportMappingTemplateNotFoundError,
   ImportRowLimitExceededError,
+  ImportRowNotDuplicateError,
   ImportStagedRowNotFoundError,
   InspectImportFileUseCase,
   ListOwnedImportBatchesUseCase,
@@ -29,7 +31,12 @@ import {
 import {
   IMPORT_COUNTERPARTY_NAME_MAX_LENGTH,
   IMPORT_DESCRIPTION_MAX_LENGTH,
+  IMPORT_DUPLICATE_REASON_MAX_LENGTH,
   ImportBatchStateError,
+  importDuplicateDecisions,
+  importDuplicateMatchFields,
+  importDuplicateStatuses,
+  InvalidImportDuplicateError,
   importBatchStatuses,
   importFailureCodes,
   importFormats,
@@ -38,6 +45,7 @@ import {
   stagedRowErrorFields,
   type ImportBatch,
   type ImportMapping,
+  type StagedRowDuplicate,
 } from '@seshat/domain';
 import {
   BadRequestException,
@@ -143,6 +151,16 @@ const rowEditSchema = z.strictObject({
   version: versionSchema,
 });
 type RowEditBody = z.infer<typeof rowEditSchema>;
+const duplicateDecisionSchema = z.strictObject({
+  decision: z.enum(importDuplicateDecisions),
+  reason: z
+    .string()
+    .max(IMPORT_DUPLICATE_REASON_MAX_LENGTH * 4)
+    .nullable()
+    .optional(),
+  version: versionSchema,
+});
+type DuplicateDecisionBody = z.infer<typeof duplicateDecisionSchema>;
 
 function definedPage(query: PageRequest): { limit?: number; offset?: number } {
   return {
@@ -249,6 +267,81 @@ const rowProperties: Record<string, SchemaObject> = {
   kind: { enum: ['income', 'expense'], nullable: true, type: 'string' },
   occurredOn: { format: 'date', nullable: true, type: 'string' },
   rowNumber: { maximum: 10000, minimum: 1, type: 'integer' },
+  duplicate: {
+    description:
+      'Duplicate suspicion (US-075, rule v1) and the holder decision; null when none. Candidates are only entries of the same owner and account, or earlier rows of the same file.',
+    nullable: true,
+    properties: {
+      decidedAt: { format: 'date-time', nullable: true, type: 'string' },
+      decision: {
+        description:
+          'keep_existing: the row is not recorded. import_new and keep_both: the row is recorded and the compared entry is left untouched. Null while undecided.',
+        enum: [...importDuplicateDecisions],
+        nullable: true,
+        type: 'string',
+      },
+      evidence: {
+        properties: {
+          candidate: {
+            description:
+              'Snapshot of the compared record when it was compared. id is set for kind transaction, rowNumber for kind staged_row.',
+            properties: {
+              amount: {
+                description: 'Unsigned decimal in the candidate currency.',
+                nullable: true,
+                type: 'string',
+              },
+              counterpartyName: { nullable: true, type: 'string' },
+              currencyCode: { pattern: '^[A-Z]{3}$', type: 'string' },
+              description: { nullable: true, type: 'string' },
+              entryKind: {
+                enum: ['income', 'expense'],
+                nullable: true,
+                type: 'string',
+              },
+              id: { format: 'uuid', nullable: true, type: 'string' },
+              kind: { enum: ['transaction', 'staged_row'], type: 'string' },
+              occurredOn: { format: 'date', nullable: true, type: 'string' },
+              rowNumber: {
+                maximum: 10000,
+                minimum: 1,
+                nullable: true,
+                type: 'integer',
+              },
+            },
+            required: [
+              'kind',
+              'id',
+              'rowNumber',
+              'occurredOn',
+              'entryKind',
+              'amount',
+              'currencyCode',
+              'description',
+              'counterpartyName',
+            ],
+            type: 'object',
+          },
+          matchedFields: {
+            items: { enum: [...importDuplicateMatchFields], type: 'string' },
+            type: 'array',
+          },
+          ruleVersion: { minimum: 1, type: 'integer' },
+        },
+        required: ['candidate', 'matchedFields', 'ruleVersion'],
+        type: 'object',
+      },
+      reason: {
+        description: 'Optional note the holder gave with the decision.',
+        maxLength: IMPORT_DUPLICATE_REASON_MAX_LENGTH,
+        nullable: true,
+        type: 'string',
+      },
+      status: { enum: [...importDuplicateStatuses], type: 'string' },
+    },
+    required: ['status', 'decision', 'decidedAt', 'reason', 'evidence'],
+    type: 'object',
+  },
 };
 const rowSchema: SchemaObject = {
   properties: rowProperties,
@@ -279,6 +372,18 @@ const summaryProperties: Record<string, SchemaObject> = {
     },
     type: 'array',
   },
+  duplicates: {
+    description:
+      'Duplicate suspicions among included rows. Confirmation needs undecided = 0; keptExisting rows are not recorded and are left out of effects.',
+    properties: {
+      exact: { minimum: 0, type: 'integer' },
+      keptExisting: { minimum: 0, type: 'integer' },
+      suspected: { minimum: 0, type: 'integer' },
+      undecided: { minimum: 0, type: 'integer' },
+    },
+    required: ['exact', 'suspected', 'undecided', 'keptExisting'],
+    type: 'object',
+  },
   excluded: { minimum: 0, type: 'integer' },
   invalid: {
     description: 'Included rows with errors; confirmation needs 0.',
@@ -307,6 +412,12 @@ const confirmationProperties: Record<string, SchemaObject> = {
   batch: batchSchema,
   importedCount: {
     description: 'Entries recorded by the confirmation.',
+    minimum: 0,
+    type: 'integer',
+  },
+  skippedCount: {
+    description:
+      'Included rows not recorded because the holder kept the existing entry.',
     minimum: 0,
     type: 'integer',
   },
@@ -421,6 +532,29 @@ export type ImportStagedRowResponse = Readonly<{
   errors: readonly Readonly<{ field: string; code: string; action: string }>[];
   excluded: boolean;
   edited: boolean;
+  duplicate: ImportRowDuplicateResponse | null;
+}>;
+
+export type ImportRowDuplicateResponse = Readonly<{
+  status: string;
+  decision: string | null;
+  decidedAt: string | null;
+  reason: string | null;
+  evidence: Readonly<{
+    ruleVersion: number;
+    matchedFields: readonly string[];
+    candidate: Readonly<{
+      kind: 'transaction' | 'staged_row';
+      id: string | null;
+      rowNumber: number | null;
+      occurredOn: string | null;
+      entryKind: string | null;
+      amount: string | null;
+      currencyCode: string;
+      description: string | null;
+      counterpartyName: string | null;
+    }>;
+  }>;
 }>;
 
 export type ImportBatchSummaryResponse = Readonly<{
@@ -428,6 +562,12 @@ export type ImportBatchSummaryResponse = Readonly<{
   valid: number;
   invalid: number;
   excluded: number;
+  duplicates: Readonly<{
+    exact: number;
+    suspected: number;
+    undecided: number;
+    keptExisting: number;
+  }>;
   effects: readonly Readonly<{
     accountId: string;
     currencyCode: string;
@@ -447,6 +587,7 @@ export type ImportRowReviewResponse = Readonly<{
 export type ImportConfirmationResponse = Readonly<{
   batch: ImportBatchResponse;
   importedCount: number;
+  skippedCount: number;
 }>;
 
 type PageResponse<Item> = Readonly<{
@@ -500,6 +641,8 @@ export class ImportController {
     private readonly setExclusion: SetImportStagedRowExclusionUseCase,
     @Inject(ConfirmImportBatchUseCase)
     private readonly confirmBatch: ConfirmImportBatchUseCase,
+    @Inject(DecideImportDuplicateUseCase)
+    private readonly decideDuplicate: DecideImportDuplicateUseCase,
     @Inject(AuthenticatedActorContext)
     private readonly actors: AuthenticatedActorContext,
   ) {}
@@ -889,6 +1032,68 @@ export class ImportController {
     return this.changeExclusion(request, batchId, rowId, body.version, false);
   }
 
+  @Post(':batchId/rows/:rowId/duplicate-decision')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Decide on a duplicate suspicion: keep the existing entry, import the new row or keep both (revisable until confirmation; never changes the existing entry)',
+  })
+  @ApiParam({ format: 'uuid', name: 'batchId', type: 'string' })
+  @ApiParam({ format: 'uuid', name: 'rowId', type: 'string' })
+  @ApiBody({
+    schema: {
+      properties: {
+        decision: { enum: [...importDuplicateDecisions], type: 'string' },
+        reason: {
+          description: `Optional note, up to ${String(IMPORT_DUPLICATE_REASON_MAX_LENGTH)} characters.`,
+          nullable: true,
+          type: 'string',
+        },
+        version: { minimum: 1, type: 'integer' },
+      },
+      required: ['decision', 'version'],
+      type: 'object',
+    },
+  })
+  @ApiOkResponse({
+    schema: {
+      properties: reviewProperties,
+      required: Object.keys(reviewProperties),
+      type: 'object',
+    },
+  })
+  @ApiBadRequestResponse({ description: 'Invalid payload' })
+  @ApiNotFoundResponse({ description: 'Owned import batch or row not found' })
+  @ApiConflictResponse({
+    description: 'IMPORT_BATCH_VERSION_CONFLICT: stale staging version',
+  })
+  @ApiUnprocessableEntityResponse({
+    description:
+      'IMPORT_BATCH_NOT_STAGED (batch no longer in preview) or IMPORT_ROW_NOT_DUPLICATE (row has no suspicion)',
+  })
+  public async decideRowDuplicate(
+    @Req() request: FastifyRequest,
+    @Param('batchId', new ZodValidationPipe(idSchema)) batchId: string,
+    @Param('rowId', new ZodValidationPipe(idSchema)) rowId: string,
+    @Body(new ZodValidationPipe(duplicateDecisionSchema))
+    body: DuplicateDecisionBody,
+  ): Promise<ImportRowReviewResponse> {
+    try {
+      return mapReview(
+        await this.decideDuplicate.execute({
+          actorId: this.actorId(request),
+          batchId,
+          decision: body.decision,
+          reason: body.reason ?? null,
+          rowId,
+          version: body.version,
+        }),
+      );
+    } catch (error) {
+      throw mapError(error);
+    }
+  }
+
   @Post(':batchId/confirm')
   @HttpCode(200)
   @ApiOperation({
@@ -909,7 +1114,7 @@ export class ImportController {
   @ApiNotFoundResponse({ description: 'Owned import batch not found' })
   @ApiConflictResponse({
     description:
-      'IMPORT_BATCH_VERSION_CONFLICT (stale version or a concurrent change), or idempotency key reused or in use',
+      'IMPORT_BATCH_VERSION_CONFLICT (stale version or a concurrent change), IMPORT_BATCH_DUPLICATES_CHANGED (a compared entry changed or a new candidate appeared: nothing was written, the affected rows need a new decision and the batch version moved), or idempotency key reused or in use',
   })
   @ApiUnprocessableEntityResponse({
     description:
@@ -933,6 +1138,7 @@ export class ImportController {
       return {
         batch: mapBatch(result.batch),
         importedCount: result.importedCount,
+        skippedCount: result.skippedCount,
       };
     } catch (error) {
       throw mapError(error);
@@ -995,6 +1201,7 @@ function mapRow(row: StagedRowRecord): ImportStagedRowResponse {
     amount: row.amount,
     counterpartyName: row.counterpartyName,
     description: row.description,
+    duplicate: mapDuplicate(row.duplicate ?? null),
     edited: row.editedAt !== null,
     errors: row.errors.map(({ action, code, field }) => ({
       action,
@@ -1010,6 +1217,35 @@ function mapRow(row: StagedRowRecord): ImportStagedRowResponse {
   };
 }
 
+/** Only the owner's own candidate values; never version metadata. */
+function mapDuplicate(
+  duplicate: StagedRowDuplicate | null,
+): ImportRowDuplicateResponse | null {
+  if (duplicate === null) return null;
+  const { candidate } = duplicate.evidence;
+  return {
+    decidedAt: duplicate.decidedAt?.toISOString() ?? null,
+    decision: duplicate.decision,
+    evidence: {
+      candidate: {
+        amount: candidate.amount,
+        counterpartyName: candidate.counterpartyName,
+        currencyCode: candidate.currencyCode,
+        description: candidate.description,
+        entryKind: candidate.entryKind,
+        id: candidate.kind === 'transaction' ? candidate.id : null,
+        kind: candidate.kind,
+        occurredOn: candidate.occurredOn,
+        rowNumber: candidate.kind === 'staged_row' ? candidate.rowNumber : null,
+      },
+      matchedFields: [...duplicate.evidence.matchedFields],
+      ruleVersion: duplicate.evidence.ruleVersion,
+    },
+    reason: duplicate.reason,
+    status: duplicate.evidence.status,
+  };
+}
+
 function mapSummary(summary: ImportBatchSummary): ImportBatchSummaryResponse {
   return {
     effects: summary.effects.map((effect) => ({
@@ -1020,6 +1256,7 @@ function mapSummary(summary: ImportBatchSummary): ImportBatchSummaryResponse {
       income: effect.income,
       net: effect.net,
     })),
+    duplicates: { ...summary.duplicates },
     excluded: summary.excluded,
     invalid: summary.invalid,
     rows: summary.rows,
@@ -1041,6 +1278,10 @@ const confirmationRefusals: Readonly<
   account_unavailable: [
     'IMPORT_ACCOUNT_UNAVAILABLE',
     'A conta de destino não está mais ativa nesta moeda.',
+  ],
+  duplicates_changed: [
+    'IMPORT_BATCH_DUPLICATES_CHANGED',
+    'Um lançamento comparado mudou ou surgiu uma nova possível duplicidade. Revise as linhas marcadas antes de confirmar.',
   ],
   invalid_rows: [
     'IMPORT_BATCH_HAS_INVALID_ROWS',
@@ -1120,10 +1361,22 @@ function mapError(error: unknown): Error {
   if (error instanceof ImportConfirmationRefusedError) {
     const [code, message] = confirmationRefusals[error.reason];
     return new PublicErrorException(
-      HttpStatus.UNPROCESSABLE_ENTITY,
+      error.reason === 'duplicates_changed'
+        ? HttpStatus.CONFLICT
+        : HttpStatus.UNPROCESSABLE_ENTITY,
       code,
       message,
     );
+  }
+  if (error instanceof ImportRowNotDuplicateError) {
+    return new PublicErrorException(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'IMPORT_ROW_NOT_DUPLICATE',
+      'Esta linha não tem possível duplicidade para decidir.',
+    );
+  }
+  if (error instanceof InvalidImportDuplicateError) {
+    return new BadRequestException('Invalid duplicate decision.');
   }
   if (error instanceof ImportBatchStateError) {
     return new UnprocessableEntityException('Import batch state.');
