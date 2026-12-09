@@ -2,24 +2,67 @@ import type {
   StatementParser,
   StatementParseResult,
 } from '@seshat/application';
-import type { ImportFormat, RawStatementRow } from '@seshat/domain';
+import type {
+  ImportFormat,
+  RawStatementRow,
+  StagedRowErrorCode,
+} from '@seshat/domain';
 import { parse } from 'csv-parse/sync';
 
 const MAX_RECORD_BYTES = 64 * 1024;
 
 type ColumnKey =
-  'date' | 'description' | 'amount' | 'externalId' | 'counterpartyName';
+  | 'date'
+  | 'description'
+  | 'amount'
+  | 'debit'
+  | 'credit'
+  | 'kind'
+  | 'externalId'
+  | 'counterpartyName';
 
-const headerAliases: Readonly<Record<string, ColumnKey>> = {
+/**
+ * Documented header aliases (pt-BR and English), compared without case,
+ * accents or repeated spaces. The first matching column wins.
+ */
+export const csvHeaderAliases: Readonly<Record<string, ColumnKey>> = {
+  amount: 'amount',
   contraparte: 'counterpartyName',
+  credit: 'credit',
+  credito: 'credit',
   data: 'date',
+  'data de lancamento': 'date',
+  'data lancamento': 'date',
+  date: 'date',
+  debit: 'debit',
+  debito: 'debit',
   descricao: 'description',
+  description: 'description',
   favorecido: 'counterpartyName',
+  fitid: 'externalId',
+  historico: 'description',
   id: 'externalId',
   identificador: 'externalId',
+  memo: 'description',
+  payee: 'counterpartyName',
+  tipo: 'kind',
+  type: 'kind',
   valor: 'amount',
+  value: 'amount',
 };
-const requiredColumns: readonly ColumnKey[] = ['date', 'description', 'amount'];
+
+const kindAliases: Readonly<Record<string, 'income' | 'expense'>> = {
+  c: 'income',
+  credit: 'income',
+  credito: 'income',
+  d: 'expense',
+  debit: 'expense',
+  debito: 'expense',
+  despesa: 'expense',
+  receita: 'income',
+};
+
+export type CsvDelimiter = ',' | ';' | '\t';
 
 /** Decodes UTF-8 (with or without BOM), falling back to Windows-1252. */
 function decode(bytes: Uint8Array): string {
@@ -30,15 +73,38 @@ function decode(bytes: Uint8Array): string {
   }
 }
 
-function normalizeHeader(value: string): string {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+/** Lower case, no accents, single spaces. */
+function normalizeLabel(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .toLowerCase();
 }
 
-function delimiterOf(text: string): ',' | ';' {
-  const firstLine = text.slice(0, text.search(/\r?\n|$/u));
-  const semicolons = firstLine.split(';').length - 1;
-  const commas = firstLine.split(',').length - 1;
-  return semicolons > 0 && semicolons >= commas ? ';' : ',';
+/**
+ * The delimiter most used in the header line outside quotes. Ties prefer
+ * tab, then `;`; a header without any is `,`.
+ */
+export function detectCsvDelimiter(text: string): CsvDelimiter {
+  const counts: Record<CsvDelimiter, number> = { '\t': 0, ',': 0, ';': 0 };
+  let quoted = false;
+  for (const character of text) {
+    if (character === '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (character === '\n' || character === '\r') break;
+    else if (character === '\t' || character === ';' || character === ',') {
+      counts[character] += 1;
+    }
+  }
+  let best: CsvDelimiter = ',';
+  for (const candidate of [';', '\t'] as const) {
+    if (counts[candidate] > 0 && counts[candidate] >= counts[best]) {
+      best = candidate;
+    }
+  }
+  return best;
 }
 
 export type CsvDecimalConvention = 'dot' | 'pt-BR' | 'unknown';
@@ -72,7 +138,7 @@ function compactAmount(cell: string | undefined): {
  */
 export function detectCsvDecimalConvention(
   cells: readonly (string | undefined)[],
-  delimiter: ',' | ';',
+  delimiter: CsvDelimiter,
 ): CsvDecimalConvention {
   const digits = cells.map((cell) => compactAmount(cell).digits);
   const ptBr = digits.some((value) => commaDecimal.test(value));
@@ -117,10 +183,79 @@ export function normalizeCsvDate(cell: string | undefined): string | null {
   return raw;
 }
 
+const plainDecimal = /^-?\d+(?:\.\d+)?$/u;
+const zeroDecimal = /^-?0+(?:\.0+)?$/u;
+
+type AmountReading = Readonly<{
+  amount: string | null;
+  issues: readonly StagedRowErrorCode[];
+}>;
+
+/** Unsigned form of a normalized amount, or null when it is not a number. */
+function unsigned(amount: string | null): string | null {
+  if (amount === null || !plainDecimal.test(amount)) return null;
+  return amount.startsWith('-') ? amount.slice(1) : amount;
+}
+
 /**
- * Minimal CSV reader for US-071 (ADR-051): header `data,descricao,valor`
- * (or `;`-separated), optional `identificador` and `favorecido`. Cells are
- * plain text; nothing is evaluated.
+ * Debit and credit columns: the one that holds a non-zero value gives the
+ * amount (debit is an expense). Both filled is `conflicting_amount`.
+ */
+function readDebitCredit(
+  debit: string | null,
+  credit: string | null,
+): AmountReading {
+  const filled = (value: string | null): boolean =>
+    value !== null && !zeroDecimal.test(value);
+  if (filled(debit) && filled(credit)) {
+    return { amount: null, issues: ['conflicting_amount'] };
+  }
+  const value = filled(debit) ? debit : filled(credit) ? credit : null;
+  if (value === null) {
+    // Only zeros (or nothing): let the domain report zero or missing.
+    return { amount: debit ?? credit, issues: [] };
+  }
+  const magnitude = unsigned(value);
+  if (magnitude === null) return { amount: null, issues: ['invalid_amount'] };
+  if (value === debit) return { amount: `-${magnitude}`, issues: [] };
+  // A negative credit is not an income; it is never guessed.
+  if (value.startsWith('-')) {
+    return { amount: null, issues: ['invalid_amount'] };
+  }
+  return { amount: magnitude, issues: [] };
+}
+
+/**
+ * A `tipo`/`type` column gives the sign of an unsigned amount; an empty
+ * cell keeps the amount's own sign. A negative amount marked as income is
+ * `conflicting_kind`; the sign is never flipped silently.
+ */
+function applyKind(
+  amount: string | null,
+  kindCell: string | undefined,
+): AmountReading {
+  const label = normalizeLabel(kindCell ?? '');
+  if (label.length === 0) return { amount, issues: [] };
+  const kind = kindAliases[label];
+  if (kind === undefined) return { amount, issues: ['invalid_kind'] };
+  const magnitude = unsigned(amount);
+  if (magnitude === null) return { amount, issues: [] };
+  if (kind === 'income' && amount?.startsWith('-') === true) {
+    return { amount, issues: ['conflicting_kind'] };
+  }
+  return {
+    amount: kind === 'expense' ? `-${magnitude}` : magnitude,
+    issues: [],
+  };
+}
+
+/**
+ * CSV statements (ADR-051, US-072): `,`, `;` or tab separated, UTF-8 (with
+ * or without BOM) or Windows-1252, header aliases in pt-BR and English, a
+ * single amount column (optionally signed by a type column) or debit and
+ * credit columns, and one decimal convention per file. Cells are plain
+ * text; nothing is evaluated. A header without the date, description and
+ * amount columns is `unknown_columns` (mapping comes with US-073).
  */
 export class CsvStatementParser implements StatementParser {
   public readonly format: ImportFormat = 'csv';
@@ -129,7 +264,7 @@ export class CsvStatementParser implements StatementParser {
     input: Readonly<{ bytes: Uint8Array; maxRows: number }>,
   ): StatementParseResult {
     const text = decode(input.bytes).replace(/^\ufeff/u, '');
-    const delimiter = delimiterOf(text);
+    const delimiter = detectCsvDelimiter(text);
     let records: string[][];
     try {
       records = parse(text, {
@@ -148,11 +283,13 @@ export class CsvStatementParser implements StatementParser {
     if (header === undefined) return { ok: false, reason: 'no_rows' };
     const columns = new Map<ColumnKey, number>();
     header.forEach((name, index) => {
-      const key = headerAliases[normalizeHeader(name)];
+      const key = csvHeaderAliases[normalizeLabel(name)];
       if (key !== undefined && !columns.has(key)) columns.set(key, index);
     });
-    if (requiredColumns.some((key) => !columns.has(key))) {
-      return { ok: false, reason: 'unrecognized_layout' };
+    const hasAmount =
+      columns.has('amount') || columns.has('debit') || columns.has('credit');
+    if (!columns.has('date') || !columns.has('description') || !hasAmount) {
+      return { ok: false, reason: 'unknown_columns' };
     }
     if (data.length > input.maxRows) {
       return { ok: false, reason: 'too_many_rows' };
@@ -162,18 +299,33 @@ export class CsvStatementParser implements StatementParser {
       const index = columns.get(key);
       return index === undefined ? undefined : record[index];
     };
+    const amountKeys: readonly ColumnKey[] = columns.has('amount')
+      ? ['amount']
+      : ['debit', 'credit'];
     const convention = detectCsvDecimalConvention(
-      data.map((record) => cell(record, 'amount')),
+      data.flatMap((record) => amountKeys.map((key) => cell(record, key))),
       delimiter,
     );
-    const rows = data.map((record, index): RawStatementRow => ({
-      amount: normalizeCsvAmount(cell(record, 'amount'), convention),
-      counterpartyName: cell(record, 'counterpartyName') ?? null,
-      date: normalizeCsvDate(cell(record, 'date')),
-      description: cell(record, 'description') ?? null,
-      externalId: cell(record, 'externalId') ?? null,
-      rowNumber: index + 1,
-    }));
+    const rows = data.map((record, index): RawStatementRow => {
+      const reading = columns.has('amount')
+        ? applyKind(
+            normalizeCsvAmount(cell(record, 'amount'), convention),
+            cell(record, 'kind'),
+          )
+        : readDebitCredit(
+            normalizeCsvAmount(cell(record, 'debit'), convention),
+            normalizeCsvAmount(cell(record, 'credit'), convention),
+          );
+      return {
+        amount: reading.amount,
+        counterpartyName: cell(record, 'counterpartyName') ?? null,
+        date: normalizeCsvDate(cell(record, 'date')),
+        description: cell(record, 'description') ?? null,
+        externalId: cell(record, 'externalId') ?? null,
+        rowNumber: index + 1,
+        ...(reading.issues.length === 0 ? {} : { issues: reading.issues }),
+      };
+    });
     return { ok: true, rows };
   }
 }

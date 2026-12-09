@@ -12,7 +12,12 @@ import {
   type CreateImportBatchCommand,
   type StatementParseResult,
 } from '@seshat/application';
-import { Currency, type RawStatementRow } from '@seshat/domain';
+import {
+  Currency,
+  stagedRowError,
+  type ImportFormat,
+  type RawStatementRow,
+} from '@seshat/domain';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -25,12 +30,13 @@ const ownerId = '33333333-3333-4333-8333-333333333333';
 const otherId = '22222222-2222-4222-8222-222222222222';
 const brl = Currency.create('BRL', 2);
 
-describe('import batches in PostgreSQL (US-071, RN-038, INV-030)', () => {
+describe('import batches in PostgreSQL (US-071, US-072, RN-038, INV-030)', () => {
   let stop: (() => Promise<void>) | undefined;
   let client: PrismaClient | undefined;
   let now = new Date('2026-12-08T10:00:00.000Z');
   let parsed: StatementParseResult = { ok: true, rows: [] };
   let digest = 'a'.repeat(64);
+  let format: ImportFormat = 'csv';
 
   beforeAll(async (): Promise<void> => {
     const container = await new PostgreSqlContainer('postgres:17-alpine')
@@ -77,8 +83,11 @@ describe('import batches in PostgreSQL (US-071, RN-038, INV-030)', () => {
         activeAccountCurrency: (owner: string) =>
           Promise.resolve(owner === ownerId ? brl : null),
       },
-      { inspect: () => ({ format: 'csv', ok: true }) },
-      new StatementParserRegistry([{ format: 'csv', parse: () => parsed }]),
+      { inspect: () => ({ format, ok: true }) },
+      new StatementParserRegistry([
+        { format: 'csv', parse: () => parsed },
+        { format: 'ofx', parse: () => parsed },
+      ]),
       { sha256Hex: () => digest },
       clock,
       { generate: (): string => randomUUID() },
@@ -192,13 +201,103 @@ describe('import batches in PostgreSQL (US-071, RN-038, INV-030)', () => {
       kind: 'income',
     });
     expect(details.rows.rows[2]).toMatchObject({
-      errors: ['invalid_date'],
+      errors: [stagedRowError('invalid_date')],
       occurredOn: null,
     });
+    const stored = await prisma().importStagedRow.findFirstOrThrow({
+      where: { batchId: batch.id, rowNumber: 3 },
+    });
+    expect(stored.validationErrors).toEqual([
+      { code: 'invalid_date', field: 'date' },
+    ]);
     expect(await transactionCount()).toBe(before);
     expect(
       await prisma().account.findUniqueOrThrow({ where: { id: accountId } }),
     ).toEqual(balanceBefore);
+  });
+
+  it('stages an OFX batch without touching transactions or balances', async () => {
+    const accountId = await account();
+    const before = await transactionCount();
+    const balanceBefore = await prisma().account.findUniqueOrThrow({
+      where: { id: accountId },
+    });
+    // Rows as OfxStatementParser reads them: FITID, CURDEF on each row.
+    parsed = {
+      ok: true,
+      rows: [
+        {
+          amount: '1500.00',
+          counterpartyName: 'Synthetic Employer',
+          currency: 'BRL',
+          date: '2026-11-05',
+          description: 'Synthetic salary',
+          externalId: 'SYN-OFX-1',
+          rowNumber: 1,
+        },
+        {
+          amount: '-82.35',
+          counterpartyName: null,
+          currency: 'BRL',
+          date: '2026-11-30',
+          description: 'Synthetic market',
+          externalId: 'SYN-OFX-2',
+          rowNumber: 2,
+        },
+      ],
+    };
+    digest = '7'.repeat(64);
+    format = 'ofx';
+    try {
+      const batch = await useCase().execute({
+        ...command(accountId),
+        fileName: 'extrato.ofx',
+      });
+      expect(batch.toSnapshot()).toMatchObject({
+        format: 'ofx',
+        status: 'preview',
+        totals: { invalid: 0, rows: 2, valid: 2 },
+      });
+      expect(
+        await prisma().importStagedRow.findMany({
+          orderBy: { rowNumber: 'asc' },
+          select: { externalId: true, kind: true },
+          where: { batchId: batch.id },
+        }),
+      ).toEqual([
+        { externalId: 'SYN-OFX-1', kind: 'income' },
+        { externalId: 'SYN-OFX-2', kind: 'expense' },
+      ]);
+    } finally {
+      format = 'csv';
+    }
+    expect(await transactionCount()).toBe(before);
+    expect(await prisma().transaction.count({ where: { accountId } })).toBe(0);
+    expect(
+      await prisma().account.findUniqueOrThrow({ where: { id: accountId } }),
+    ).toEqual(balanceBefore);
+  });
+
+  it('restores row errors stored as bare codes before US-072', async () => {
+    const accountId = await account();
+    const batchId = await insertBatch(accountId, {
+      discardedAt: null,
+      rows: 1,
+      status: 'confirmed',
+      updatedAt: now,
+    });
+    await prisma().importStagedRow.updateMany({
+      data: { validationErrors: ['invalid_amount', 'not_a_code'] },
+      where: { batchId },
+    });
+    const page = await repository().listRowsForOwner(batchId, ownerId, {
+      limit: 10,
+      offset: 0,
+    });
+    expect(page.rows[0]?.errors).toEqual([
+      stagedRowError('invalid_amount'),
+      stagedRowError('invalid_row'),
+    ]);
   });
 
   it('replays the same key without duplicating staging and rejects another file', async () => {
@@ -273,8 +372,11 @@ describe('import batches in PostgreSQL (US-071, RN-038, INV-030)', () => {
     const bypass = new CreateImportBatchUseCase(
       repository(),
       { activeAccountCurrency: () => Promise.resolve(brl) },
-      { inspect: () => ({ format: 'csv', ok: true }) },
-      new StatementParserRegistry([{ format: 'csv', parse: () => parsed }]),
+      { inspect: () => ({ format, ok: true }) },
+      new StatementParserRegistry([
+        { format: 'csv', parse: () => parsed },
+        { format: 'ofx', parse: () => parsed },
+      ]),
       { sha256Hex: () => digest },
       clock,
       { generate: (): string => randomUUID() },

@@ -295,7 +295,16 @@ describe('US-071 import upload, batch and staging (HTTP)', () => {
       url: `/api/v1/imports/${String(batch.id)}?offset=2`,
     });
     expect(third.json()).toMatchObject({
-      rows: { items: [{ amount: null, errors: ['invalid_amount'] }] },
+      rows: {
+        items: [
+          {
+            amount: null,
+            errors: [
+              { action: 'fix_format', code: 'invalid_amount', field: 'amount' },
+            ],
+          },
+        ],
+      },
     });
 
     const list = await app.inject({
@@ -383,7 +392,7 @@ describe('US-071 import upload, batch and staging (HTTP)', () => {
     const response = await upload(csv('a,b,c\n1,2,3\n'));
     expect(response.statusCode).toBe(201);
     expect(response.json()).toMatchObject({
-      failureCode: 'unrecognized_layout',
+      failureCode: 'unknown_columns',
       status: 'failed',
       totals: { rows: 0 },
     });

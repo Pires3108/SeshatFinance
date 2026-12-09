@@ -11,7 +11,9 @@ import {
   type ImportBatchStatus,
   type ImportFailureCode,
   type ImportFormat,
-  type StagedRowErrorCode,
+  isStagedRowErrorCode,
+  stagedRowError,
+  type StagedRowError,
   type TransactionKind,
 } from '@seshat/domain';
 
@@ -219,7 +221,7 @@ function rowColumns(
       row.occurredOn === null ? null : new Date(`${row.occurredOn}T00:00:00Z`),
     ownerId,
     rowNumber: row.rowNumber,
-    validationErrors: [...row.errors],
+    validationErrors: row.errors.map(({ code, field }) => ({ code, field })),
   };
 }
 
@@ -260,11 +262,27 @@ function restoreRow(row: PersistedRow, currency: Currency): StagedRowRecord {
           ).toDecimal(),
     counterpartyName: row.counterpartyName,
     description: row.description,
-    errors: row.validationErrors as StagedRowErrorCode[],
+    errors: restoreErrors(row.validationErrors),
     externalId: row.externalId,
     id: row.id,
     kind: row.kind as TransactionKind | null,
     occurredOn: row.occurredOn?.toISOString().slice(0, 10) ?? null,
     rowNumber: row.rowNumber,
   };
+}
+
+/**
+ * `validation_errors` holds `{ code, field }` objects; rows staged before
+ * US-072 hold bare codes. Both restore to the full error (with its action);
+ * unknown entries are kept as an invalid row so nothing turns valid.
+ */
+function restoreErrors(value: Prisma.JsonValue): StagedRowError[] {
+  if (!Array.isArray(value)) return [stagedRowError('invalid_row')];
+  return value.map((entry) => {
+    const code =
+      typeof entry === 'object' && entry !== null && !Array.isArray(entry)
+        ? entry.code
+        : entry;
+    return stagedRowError(isStagedRowErrorCode(code) ? code : 'invalid_row');
+  });
 }

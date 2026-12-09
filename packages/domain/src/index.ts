@@ -541,10 +541,17 @@ export {
 } from './imports/import-batch.js';
 export {
   InvalidStagedRowError,
+  isStagedRowErrorCode,
   isStagedRowValid,
+  stagedRowError,
+  stagedRowErrorActions,
   stagedRowErrorCodes,
+  stagedRowErrorFields,
   stageImportRow,
   type RawStatementRow,
+  type StagedRowError,
+  type StagedRowErrorAction,
   type StagedRowErrorCode,
+  type StagedRowErrorField,
   type StagedRowSnapshot,
 } from './imports/staged-row.js';

@@ -233,7 +233,9 @@ describe('import batch use cases (US-071)', () => {
       kind: 'expense',
       occurredOn: '2026-11-30',
     });
-    expect(staged[1]?.errors).toEqual(['invalid_amount']);
+    expect(staged[1]?.errors).toEqual([
+      { action: 'fix_format', code: 'invalid_amount', field: 'amount' },
+    ]);
   });
 
   it('replays the same key without parsing or staging twice', async () => {

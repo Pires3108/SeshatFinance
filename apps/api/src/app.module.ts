@@ -241,6 +241,8 @@ import {
 } from '@seshat/database';
 import {
   CsvStatementParser,
+  JsonStatementParser,
+  OfxStatementParser,
   Sha256ContentDigest,
   SignatureImportFileInspector,
 } from '@seshat/importers';
@@ -874,7 +876,11 @@ import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-rep
           batches,
           new OwnedImportAccountDirectory(accounts),
           new SignatureImportFileInspector(),
-          new StatementParserRegistry([new CsvStatementParser()]),
+          new StatementParserRegistry([
+            new OfxStatementParser(),
+            new CsvStatementParser(),
+            new JsonStatementParser(),
+          ]),
           new Sha256ContentDigest(),
           new SystemClock(),
           new SystemIdentifierGenerator(),
