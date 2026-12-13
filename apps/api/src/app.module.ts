@@ -64,6 +64,7 @@ import {
   TemporalBudgetEntrySource,
   type BudgetRepository,
   CreateFamilyGroupUseCase,
+  ChangeFamilyGroupRoleUseCase,
   GetOwnedCreditCardUseCase,
   GetOwnedTransferUseCase,
   ListOwnedTransfersUseCase,
@@ -2081,6 +2082,18 @@ function statementParsers(): StatementParserRegistry {
       provide: ListOwnFamilyGroupsUseCase,
       useFactory: (groups: FamilyGroupRepository): ListOwnFamilyGroupsUseCase =>
         new ListOwnFamilyGroupsUseCase(groups),
+    },
+    {
+      inject: [LazyFamilyGroupRepository],
+      provide: ChangeFamilyGroupRoleUseCase,
+      useFactory: (
+        groups: FamilyGroupRepository,
+      ): ChangeFamilyGroupRoleUseCase =>
+        new ChangeFamilyGroupRoleUseCase(
+          groups,
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
     },
     {
       inject: [LazyAccountRepository, LazyCreditCardRepository],
