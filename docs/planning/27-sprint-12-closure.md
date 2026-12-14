@@ -1,0 +1,27 @@
+# Sprint 12 — Evidência de encerramento
+
+**Data:** 14/12/2026. **Objetivo do roadmap:** importar dados estruturados com revisão e segurança: upload temporário, lote e staging; OFX, CSV, JSON e XLSX com mapeamento de colunas; prévia editável; detecção assistida de duplicidades; confirmação atômica e idempotente com vínculo permanente ao lote. **Saída:** implementação integrada das US-071 a US-076.
+
+| História | Jira                                                             | PRs integrados à `main`                                                 | Evidência principal                                                                                                                                                                                                         |
+| -------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| US-071   | [SESHAT-87](https://nicolaspires.atlassian.net/browse/SESHAT-87) | [#233](https://github.com/Pires3108/SeshatFinance/pull/233) (`76694af`) | ADR-051: o arquivo é lido só em memória e nunca gravado; lote e staging no PostgreSQL; limites de 5 MiB e 10 000 linhas; validação de extensão e tipo real; descarte e limpeza de lotes abandonados.                        |
+| US-072   | [SESHAT-88](https://nicolaspires.atlassian.net/browse/SESHAT-88) | [#234](https://github.com/Pires3108/SeshatFinance/pull/234) (`dd7d359`) | Leitores próprios de OFX 1.x/2.x (sem DOCTYPE nem ENTITY), CSV e JSON versionado, com encodings, separadores e formatos pt-BR; erros por linha `{field, code, action}`.                                                     |
+| US-073   | [SESHAT-89](https://nicolaspires.atlassian.net/browse/SESHAT-89) | [#235](https://github.com/Pires3108/SeshatFinance/pull/235) (`f926af2`) | Leitor XLSX próprio sobre `node:zlib` com limites contra bomba de compressão, CRC e prazo; mapeamento antes do staging, modelos por titular e a tela `/importacoes`. GuardianGate aprovado com ressalvas, todas corrigidas. |
+| US-074   | [SESHAT-90](https://nicolaspires.atlassian.net/browse/SESHAT-90) | [#236](https://github.com/Pires3108/SeshatFinance/pull/236) (`5a0d1cd`) | Prévia editável e versionada (INV-030) e confirmação atômica e idempotente com auditoria e `import_batch_id` permanente (INV-032). GuardianGate aprovado com ressalvas, corrigidas e reverificadas.                         |
+| US-075   | [SESHAT-91](https://nicolaspires.atlassian.net/browse/SESHAT-91) | [#237](https://github.com/Pires3108/SeshatFinance/pull/237) (`8628a88`) | Regra de duplicidade v1 explicável, decisão humana por linha com autor e motivo, revalidação dos candidatos na confirmação (INV-031) e comparação lado a lado. GuardianGate aprovado com a ressalva A-04.                   |
+| US-076   | [SESHAT-92](https://nicolaspires.atlassian.net/browse/SESHAT-92) | [#238](https://github.com/Pires3108/SeshatFinance/pull/238) (`9782a12`) | Invariantes INV-030 a INV-032 no PostgreSQL, arquivos maliciosos nos leitores e no HTTP, autorização horizontal e [matriz 21](../quality/21-matriz-de-rastreabilidade-s12-importacao-estruturada.md).                       |
+
+**Verificação:** todos os PRs foram integrados com o check `quality` verde. O CI inclui as quatro jornadas Playwright de `imports.e2e.ts`: CSV, XLSX com modelo, correção e confirmação, e duplicidades. Cada história teve revisão do code-reviewer antes do merge. As histórias com tela (US-073 a US-075) tiveram o carimbo do GuardianGate no navegador, com o saldo e o banco conferidos. A matriz 21 liga cada RF, RN, CA e invariante aos testes, PRs e execuções do CI, e mantém as lacunas explícitas.
+
+**Riscos e limites:**
+
+- **Leitura síncrona.** A leitura acontece na própria requisição da API, com 5 MiB e 10 000 linhas, abaixo do RNF-010. A fila `import.parse` no worker fica para a Sprint 13 (ADR-051).
+- **Modelos de mapeamento.** A tela salva e aplica modelos, mas ainda não renomeia nem exclui; a API já oferece as duas operações.
+- **Filtros por página.** Os filtros de linhas a corrigir e de duplicidades a decidir agem na página atual. A tela mostra as contagens do lote inteiro, e o filtro no servidor fica para o backlog.
+- **Duplicidade concorrente.** Um lançamento manual criado durante a confirmação, depois da releitura dos candidatos, não é detectado como duplicidade.
+- **Dependência da aplicação.** A INV-032 depende de nenhum caminho da aplicação reescrever `import_batch_id`. A FK `RESTRICT` não impede um `UPDATE` para NULL.
+- **Tela a 1024 px.** A coluna Ações cobre cerca de 20 px da Contraparte (ressalva A-04 do GuardianGate); o conteúdo aparece ao rolar.
+- **Teste intermitente.** `transactions-persistence.e2e.ts:270` falhou uma vez no CI por modo estrito, porque o mesmo valor aparece nas reservas. É anterior à sprint e fica como débito de teste.
+- **Sem deploy.** Nenhum deploy de produção faz parte deste encerramento.
+
+**Portão de encerramento:** SESHAT-87 a SESHAT-92 estão em Concluído, cada uma com evidência no Jira. O EP-10 (SESHAT-11) continua Em Progresso, porque a Sprint 13 continua a importação. O EP-13 continua aberto. O encerramento da sprint no Jira ocorrerá após a integração deste documento, que só será integrado depois do próprio CI verde.
