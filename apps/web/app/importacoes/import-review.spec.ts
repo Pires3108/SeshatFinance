@@ -733,7 +733,7 @@ describe('duplicate review (US-075)', () => {
       savedDecisionReason({
         ...suspicion,
         reason: 'Duas compras iguais',
-      } as ImportRowDuplicate),
+      }),
     ).toBe('Duas compras iguais');
   });
 
