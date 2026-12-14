@@ -349,6 +349,35 @@ describe('import preview review and confirmation (US-074)', () => {
     expect(repository.confirmed).toHaveLength(1);
   });
 
+  it('replays a same-key retry that reads the batch just after it was confirmed', async () => {
+    await exclusion().execute({
+      actorId: ownerId,
+      batchId,
+      excluded: true,
+      rowId: rowId(2),
+      version: version(),
+    });
+    const command = {
+      actorId: ownerId,
+      batchId,
+      idempotencyKey: key,
+      version: version(),
+    };
+    const original = await confirm().execute(command);
+    // The retry's first lookup ran before the original request committed.
+    const lookup = repository.findIdempotentResponse.bind(repository);
+    let calls = 0;
+    repository.findIdempotentResponse = (request) => {
+      calls += 1;
+      return calls === 1 ? Promise.resolve(null) : lookup(request);
+    };
+    const retried = await confirm().execute(command);
+    expect(calls).toBe(2);
+    expect(retried.importedCount).toBe(original.importedCount);
+    expect(retried.batch.toSnapshot()).toEqual(original.batch.toSnapshot());
+    expect(repository.confirmed).toHaveLength(1);
+  });
+
   it('refuses a stale version, other owners and an unavailable account', async () => {
     await exclusion().execute({
       actorId: ownerId,
