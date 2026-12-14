@@ -1,12 +1,20 @@
-import { Currency, ImportBatch, Money } from '@seshat/domain';
+import {
+  Currency,
+  ImportBatch,
+  importsStagedRow,
+  Money,
+  type DuplicateTransactionRecord,
+} from '@seshat/domain';
 
 import {
   IdempotencyConflictError,
   type IdempotencyRequest,
 } from '../ports/idempotency.js';
+import { ImportDuplicatesChangedError } from './import-duplicates.js';
 import type {
   ImportBatchRepository,
   ImportConfirmationWrite,
+  ImportDuplicateRevision,
   ImportStagingCounts,
   StagedRowRecord,
 } from './import-ports.js';
@@ -26,6 +34,49 @@ export class InMemoryImportBatches implements ImportBatchRepository {
   public confirmCalls = 0;
   public failConfirmation = false;
   public readonly confirmed: ImportConfirmationWrite[] = [];
+  /** Recorded entries by `owner:account`, for duplicate detection. */
+  public readonly entries = new Map<string, DuplicateTransactionRecord[]>();
+
+  public findDuplicateCandidates(
+    ownerId: string,
+    accountId: string,
+  ): Promise<readonly DuplicateTransactionRecord[]> {
+    return Promise.resolve([
+      ...(this.entries.get(`${ownerId}:${accountId}`) ?? []),
+    ]);
+  }
+
+  public saveDuplicateRevisions(
+    batch: ImportBatch,
+    expectedVersion: number,
+    revisions: readonly ImportDuplicateRevision[],
+  ): Promise<boolean> {
+    const current = this.batches.get(batch.id);
+    if (current?.version !== expectedVersion || current.status !== 'preview') {
+      return Promise.resolve(false);
+    }
+    this.batches.set(batch.id, ImportBatch.restore(batch.toSnapshot()));
+    this.applyRevisions(batch.id, revisions);
+    return Promise.resolve(true);
+  }
+
+  private applyRevisions(
+    batchId: string,
+    revisions: readonly ImportDuplicateRevision[],
+  ): void {
+    const byRow = new Map(
+      revisions.map((revision) => [revision.rowId, revision]),
+    );
+    this.rows.set(
+      batchId,
+      (this.rows.get(batchId) ?? []).map((stored) => {
+        const revision = byRow.get(stored.id);
+        return revision === undefined
+          ? stored
+          : { ...stored, duplicate: revision.duplicate };
+      }),
+    );
+  }
 
   public findIdempotentResponse(
     request: IdempotencyRequest,
@@ -155,6 +206,7 @@ export class InMemoryImportBatches implements ImportBatchRepository {
     batch: ImportBatch,
     expectedVersion: number,
     row: StagedRowRecord,
+    duplicates: readonly ImportDuplicateRevision[] = [],
   ): Promise<boolean> {
     const current = this.batches.get(batch.id);
     if (current?.version !== expectedVersion || current.status !== 'preview') {
@@ -167,6 +219,7 @@ export class InMemoryImportBatches implements ImportBatchRepository {
         stored.id === row.id ? row : stored,
       ),
     );
+    this.applyRevisions(batch.id, duplicates);
     return Promise.resolve(true);
   }
 
@@ -178,9 +231,16 @@ export class InMemoryImportBatches implements ImportBatchRepository {
     const rows = batch?.ownerId === owner ? (this.rows.get(batchId) ?? []) : [];
     const included = rows.filter((row) => !row.excluded);
     const valid = included.filter((row) => row.errors.length === 0);
+    const status = (value: 'exact' | 'suspected'): number =>
+      included.filter((row) => row.duplicate?.evidence.status === value).length;
     const sum = (kind: 'income' | 'expense'): bigint =>
       valid
-        .filter((row) => row.kind === kind && row.amount !== null)
+        .filter(
+          (row) =>
+            row.kind === kind &&
+            row.amount !== null &&
+            importsStagedRow(row.duplicate),
+        )
         .reduce(
           (total, row) =>
             total +
@@ -191,8 +251,15 @@ export class InMemoryImportBatches implements ImportBatchRepository {
           0n,
         );
     return Promise.resolve({
+      exactDuplicates: status('exact'),
       excluded: rows.length - included.length,
       expenseMinorUnits: sum('expense'),
+      keptExisting: included.filter((row) => !importsStagedRow(row.duplicate))
+        .length,
+      suspectedDuplicates: status('suspected'),
+      undecidedDuplicates: included.filter(
+        (row) => row.duplicate?.decision === null,
+      ).length,
       incomeMinorUnits: sum('income'),
       invalid: included.length - valid.length,
       rows: rows.length,
@@ -218,6 +285,16 @@ export class InMemoryImportBatches implements ImportBatchRepository {
     }
     if (this.failConfirmation) {
       return Promise.reject(new Error('Synthetic confirmation failure.'));
+    }
+    const revalidation = write.duplicateRevalidation;
+    if (revalidation !== undefined) {
+      const revisions = revalidation.revise(
+        this.entries.get(`${write.batch.ownerId}:${revalidation.accountId}`) ??
+          [],
+      );
+      if (revisions.length > 0) {
+        return Promise.reject(new ImportDuplicatesChangedError(revisions));
+      }
     }
     this.batches.set(
       write.batch.id,

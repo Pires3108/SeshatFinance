@@ -744,6 +744,23 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/imports/{batchId}/rows/{rowId}/duplicate-decision": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Decide on a duplicate suspicion: keep the existing entry, import the new row or keep both (revisable until confirmation; never changes the existing entry) */
+        readonly post: operations["ImportController_decideRowDuplicate"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/imports/{batchId}/confirm": {
         readonly parameters: {
             readonly query?: never;
@@ -7559,6 +7576,13 @@ export interface operations {
                                 /** @description income − expense; may be negative. */
                                 readonly net: string;
                             }[];
+                            /** @description Duplicate suspicions among included rows. Confirmation needs undecided = 0; keptExisting rows are not recorded and are left out of effects. */
+                            readonly duplicates: {
+                                readonly exact: number;
+                                readonly keptExisting: number;
+                                readonly suspected: number;
+                                readonly undecided: number;
+                            };
                             readonly excluded: number;
                             /** @description Included rows with errors; confirmation needs 0. */
                             readonly invalid: number;
@@ -7596,6 +7620,41 @@ export interface operations {
                                 /** Format: date */
                                 readonly occurredOn: string | null;
                                 readonly rowNumber: number;
+                                /** @description Duplicate suspicion (US-075, rule v1) and the holder decision; null when none. Candidates are only entries of the same owner and account, or earlier rows of the same file. */
+                                readonly duplicate: {
+                                    /** Format: date-time */
+                                    readonly decidedAt: string | null;
+                                    /**
+                                     * @description keep_existing: the row is not recorded. import_new and keep_both: the row is recorded and the compared entry is left untouched. Null while undecided.
+                                     * @enum {string|null}
+                                     */
+                                    readonly decision: "keep_existing" | "import_new" | "keep_both" | null;
+                                    readonly evidence: {
+                                        /** @description Snapshot of the compared record when it was compared. id is set for kind transaction, rowNumber for kind staged_row. */
+                                        readonly candidate: {
+                                            /** @description Unsigned decimal in the candidate currency. */
+                                            readonly amount: string | null;
+                                            readonly counterpartyName: string | null;
+                                            readonly currencyCode: string;
+                                            readonly description: string | null;
+                                            /** @enum {string|null} */
+                                            readonly entryKind: "income" | "expense" | null;
+                                            /** Format: uuid */
+                                            readonly id: string | null;
+                                            /** @enum {string} */
+                                            readonly kind: "transaction" | "staged_row";
+                                            /** Format: date */
+                                            readonly occurredOn: string | null;
+                                            readonly rowNumber: number | null;
+                                        };
+                                        readonly matchedFields: readonly ("externalId" | "occurredOn" | "kind" | "amount" | "currency" | "description" | "counterpartyName")[];
+                                        readonly ruleVersion: number;
+                                    };
+                                    /** @description Optional note the holder gave with the decision. */
+                                    readonly reason: string | null;
+                                    /** @enum {string} */
+                                    readonly status: "exact" | "suspected";
+                                } | null;
                             }[];
                         };
                     };
@@ -7852,6 +7911,41 @@ export interface operations {
                             /** Format: date */
                             readonly occurredOn: string | null;
                             readonly rowNumber: number;
+                            /** @description Duplicate suspicion (US-075, rule v1) and the holder decision; null when none. Candidates are only entries of the same owner and account, or earlier rows of the same file. */
+                            readonly duplicate: {
+                                /** Format: date-time */
+                                readonly decidedAt: string | null;
+                                /**
+                                 * @description keep_existing: the row is not recorded. import_new and keep_both: the row is recorded and the compared entry is left untouched. Null while undecided.
+                                 * @enum {string|null}
+                                 */
+                                readonly decision: "keep_existing" | "import_new" | "keep_both" | null;
+                                readonly evidence: {
+                                    /** @description Snapshot of the compared record when it was compared. id is set for kind transaction, rowNumber for kind staged_row. */
+                                    readonly candidate: {
+                                        /** @description Unsigned decimal in the candidate currency. */
+                                        readonly amount: string | null;
+                                        readonly counterpartyName: string | null;
+                                        readonly currencyCode: string;
+                                        readonly description: string | null;
+                                        /** @enum {string|null} */
+                                        readonly entryKind: "income" | "expense" | null;
+                                        /** Format: uuid */
+                                        readonly id: string | null;
+                                        /** @enum {string} */
+                                        readonly kind: "transaction" | "staged_row";
+                                        /** Format: date */
+                                        readonly occurredOn: string | null;
+                                        readonly rowNumber: number | null;
+                                    };
+                                    readonly matchedFields: readonly ("externalId" | "occurredOn" | "kind" | "amount" | "currency" | "description" | "counterpartyName")[];
+                                    readonly ruleVersion: number;
+                                };
+                                /** @description Optional note the holder gave with the decision. */
+                                readonly reason: string | null;
+                                /** @enum {string} */
+                                readonly status: "exact" | "suspected";
+                            } | null;
                         };
                         /** @description Batch summary for the review screen. */
                         readonly summary: {
@@ -7868,6 +7962,13 @@ export interface operations {
                                 /** @description income − expense; may be negative. */
                                 readonly net: string;
                             }[];
+                            /** @description Duplicate suspicions among included rows. Confirmation needs undecided = 0; keptExisting rows are not recorded and are left out of effects. */
+                            readonly duplicates: {
+                                readonly exact: number;
+                                readonly keptExisting: number;
+                                readonly suspected: number;
+                                readonly undecided: number;
+                            };
                             readonly excluded: number;
                             /** @description Included rows with errors; confirmation needs 0. */
                             readonly invalid: number;
@@ -8030,6 +8131,41 @@ export interface operations {
                             /** Format: date */
                             readonly occurredOn: string | null;
                             readonly rowNumber: number;
+                            /** @description Duplicate suspicion (US-075, rule v1) and the holder decision; null when none. Candidates are only entries of the same owner and account, or earlier rows of the same file. */
+                            readonly duplicate: {
+                                /** Format: date-time */
+                                readonly decidedAt: string | null;
+                                /**
+                                 * @description keep_existing: the row is not recorded. import_new and keep_both: the row is recorded and the compared entry is left untouched. Null while undecided.
+                                 * @enum {string|null}
+                                 */
+                                readonly decision: "keep_existing" | "import_new" | "keep_both" | null;
+                                readonly evidence: {
+                                    /** @description Snapshot of the compared record when it was compared. id is set for kind transaction, rowNumber for kind staged_row. */
+                                    readonly candidate: {
+                                        /** @description Unsigned decimal in the candidate currency. */
+                                        readonly amount: string | null;
+                                        readonly counterpartyName: string | null;
+                                        readonly currencyCode: string;
+                                        readonly description: string | null;
+                                        /** @enum {string|null} */
+                                        readonly entryKind: "income" | "expense" | null;
+                                        /** Format: uuid */
+                                        readonly id: string | null;
+                                        /** @enum {string} */
+                                        readonly kind: "transaction" | "staged_row";
+                                        /** Format: date */
+                                        readonly occurredOn: string | null;
+                                        readonly rowNumber: number | null;
+                                    };
+                                    readonly matchedFields: readonly ("externalId" | "occurredOn" | "kind" | "amount" | "currency" | "description" | "counterpartyName")[];
+                                    readonly ruleVersion: number;
+                                };
+                                /** @description Optional note the holder gave with the decision. */
+                                readonly reason: string | null;
+                                /** @enum {string} */
+                                readonly status: "exact" | "suspected";
+                            } | null;
                         };
                         /** @description Batch summary for the review screen. */
                         readonly summary: {
@@ -8046,6 +8182,13 @@ export interface operations {
                                 /** @description income − expense; may be negative. */
                                 readonly net: string;
                             }[];
+                            /** @description Duplicate suspicions among included rows. Confirmation needs undecided = 0; keptExisting rows are not recorded and are left out of effects. */
+                            readonly duplicates: {
+                                readonly exact: number;
+                                readonly keptExisting: number;
+                                readonly suspected: number;
+                                readonly undecided: number;
+                            };
                             readonly excluded: number;
                             /** @description Included rows with errors; confirmation needs 0. */
                             readonly invalid: number;
@@ -8201,6 +8344,41 @@ export interface operations {
                             /** Format: date */
                             readonly occurredOn: string | null;
                             readonly rowNumber: number;
+                            /** @description Duplicate suspicion (US-075, rule v1) and the holder decision; null when none. Candidates are only entries of the same owner and account, or earlier rows of the same file. */
+                            readonly duplicate: {
+                                /** Format: date-time */
+                                readonly decidedAt: string | null;
+                                /**
+                                 * @description keep_existing: the row is not recorded. import_new and keep_both: the row is recorded and the compared entry is left untouched. Null while undecided.
+                                 * @enum {string|null}
+                                 */
+                                readonly decision: "keep_existing" | "import_new" | "keep_both" | null;
+                                readonly evidence: {
+                                    /** @description Snapshot of the compared record when it was compared. id is set for kind transaction, rowNumber for kind staged_row. */
+                                    readonly candidate: {
+                                        /** @description Unsigned decimal in the candidate currency. */
+                                        readonly amount: string | null;
+                                        readonly counterpartyName: string | null;
+                                        readonly currencyCode: string;
+                                        readonly description: string | null;
+                                        /** @enum {string|null} */
+                                        readonly entryKind: "income" | "expense" | null;
+                                        /** Format: uuid */
+                                        readonly id: string | null;
+                                        /** @enum {string} */
+                                        readonly kind: "transaction" | "staged_row";
+                                        /** Format: date */
+                                        readonly occurredOn: string | null;
+                                        readonly rowNumber: number | null;
+                                    };
+                                    readonly matchedFields: readonly ("externalId" | "occurredOn" | "kind" | "amount" | "currency" | "description" | "counterpartyName")[];
+                                    readonly ruleVersion: number;
+                                };
+                                /** @description Optional note the holder gave with the decision. */
+                                readonly reason: string | null;
+                                /** @enum {string} */
+                                readonly status: "exact" | "suspected";
+                            } | null;
                         };
                         /** @description Batch summary for the review screen. */
                         readonly summary: {
@@ -8217,6 +8395,13 @@ export interface operations {
                                 /** @description income − expense; may be negative. */
                                 readonly net: string;
                             }[];
+                            /** @description Duplicate suspicions among included rows. Confirmation needs undecided = 0; keptExisting rows are not recorded and are left out of effects. */
+                            readonly duplicates: {
+                                readonly exact: number;
+                                readonly keptExisting: number;
+                                readonly suspected: number;
+                                readonly undecided: number;
+                            };
                             readonly excluded: number;
                             /** @description Included rows with errors; confirmation needs 0. */
                             readonly invalid: number;
@@ -8249,6 +8434,230 @@ export interface operations {
                 content?: never;
             };
             /** @description IMPORT_BATCH_NOT_STAGED: batch no longer in preview */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportController_decideRowDuplicate: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly rowId: string;
+                readonly batchId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    /** @enum {string} */
+                    readonly decision: "keep_existing" | "import_new" | "keep_both";
+                    /** @description Optional note, up to 200 characters. */
+                    readonly reason?: string | null;
+                    readonly version: number;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @description An import batch. Staged rows never affect balances before confirmation. */
+                        readonly batch: {
+                            /** Format: uuid */
+                            readonly accountId: string;
+                            /** Format: date-time */
+                            readonly createdAt: string;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** Format: date-time */
+                            readonly discardedAt: string | null;
+                            /**
+                             * @description Why a readable file produced no staged rows.
+                             * @enum {string|null}
+                             */
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            /** @description Base name only; the file itself is never stored. */
+                            readonly fileName: string;
+                            /** @enum {string} */
+                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @description Column mapping the rows were staged with (CSV, XLSX). */
+                            readonly mapping: {
+                                readonly columns: {
+                                    readonly date: number;
+                                    readonly description: number;
+                                    readonly amount?: number;
+                                    readonly debit?: number;
+                                    readonly credit?: number;
+                                    readonly kind?: number;
+                                    readonly externalId?: number;
+                                    readonly counterparty?: number;
+                                };
+                                /** @enum {string} */
+                                readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                                /** @enum {string} */
+                                readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                                readonly headerRow: number;
+                                /** @description XLSX sheet name; the first sheet when absent. */
+                                readonly sheet?: string;
+                                /** @enum {integer} */
+                                readonly version: 1;
+                            } | null;
+                            /**
+                             * Format: uuid
+                             * @description Template the mapping came from, kept for traceability.
+                             */
+                            readonly mappingTemplateId: string | null;
+                            /** @enum {string} */
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly totals: {
+                                readonly invalid: number;
+                                readonly rows: number;
+                                readonly valid: number;
+                            };
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            /**
+                             * Format: date-time
+                             * @description When the batch was confirmed; null otherwise.
+                             */
+                            readonly confirmedAt: string | null;
+                            /** @description Staging version: send it back to edit, exclude, include or confirm. */
+                            readonly version: number;
+                        };
+                        readonly row: {
+                            /** @description Unsigned decimal in the batch currency; null when invalid. */
+                            readonly amount: string | null;
+                            readonly counterpartyName: string | null;
+                            readonly description: string | null;
+                            /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
+                            readonly errors: readonly {
+                                /** @enum {string} */
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                /** @enum {string} */
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                /** @enum {string} */
+                                readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
+                            }[];
+                            /** @description Whether the holder edited the row (values shown are the edited ones). */
+                            readonly edited: boolean;
+                            /** @description Kept in the batch but never confirmed. */
+                            readonly excluded: boolean;
+                            readonly externalId: string | null;
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @enum {string|null} */
+                            readonly kind: "income" | "expense" | null;
+                            /** Format: date */
+                            readonly occurredOn: string | null;
+                            readonly rowNumber: number;
+                            /** @description Duplicate suspicion (US-075, rule v1) and the holder decision; null when none. Candidates are only entries of the same owner and account, or earlier rows of the same file. */
+                            readonly duplicate: {
+                                /** Format: date-time */
+                                readonly decidedAt: string | null;
+                                /**
+                                 * @description keep_existing: the row is not recorded. import_new and keep_both: the row is recorded and the compared entry is left untouched. Null while undecided.
+                                 * @enum {string|null}
+                                 */
+                                readonly decision: "keep_existing" | "import_new" | "keep_both" | null;
+                                readonly evidence: {
+                                    /** @description Snapshot of the compared record when it was compared. id is set for kind transaction, rowNumber for kind staged_row. */
+                                    readonly candidate: {
+                                        /** @description Unsigned decimal in the candidate currency. */
+                                        readonly amount: string | null;
+                                        readonly counterpartyName: string | null;
+                                        readonly currencyCode: string;
+                                        readonly description: string | null;
+                                        /** @enum {string|null} */
+                                        readonly entryKind: "income" | "expense" | null;
+                                        /** Format: uuid */
+                                        readonly id: string | null;
+                                        /** @enum {string} */
+                                        readonly kind: "transaction" | "staged_row";
+                                        /** Format: date */
+                                        readonly occurredOn: string | null;
+                                        readonly rowNumber: number | null;
+                                    };
+                                    readonly matchedFields: readonly ("externalId" | "occurredOn" | "kind" | "amount" | "currency" | "description" | "counterpartyName")[];
+                                    readonly ruleVersion: number;
+                                };
+                                /** @description Optional note the holder gave with the decision. */
+                                readonly reason: string | null;
+                                /** @enum {string} */
+                                readonly status: "exact" | "suspected";
+                            } | null;
+                        };
+                        /** @description Batch summary for the review screen. */
+                        readonly summary: {
+                            /** @description Predicted effect of the confirmation per account and currency. */
+                            readonly effects: readonly {
+                                /** Format: uuid */
+                                readonly accountId: string;
+                                readonly currencyCode: string;
+                                readonly currencyMinorUnitScale: number;
+                                /** @description Sum of included valid expenses. */
+                                readonly expense: string;
+                                /** @description Sum of included valid incomes. */
+                                readonly income: string;
+                                /** @description income − expense; may be negative. */
+                                readonly net: string;
+                            }[];
+                            /** @description Duplicate suspicions among included rows. Confirmation needs undecided = 0; keptExisting rows are not recorded and are left out of effects. */
+                            readonly duplicates: {
+                                readonly exact: number;
+                                readonly keptExisting: number;
+                                readonly suspected: number;
+                                readonly undecided: number;
+                            };
+                            readonly excluded: number;
+                            /** @description Included rows with errors; confirmation needs 0. */
+                            readonly invalid: number;
+                            readonly rows: number;
+                            /** @description Included rows without errors: what is confirmed. */
+                            readonly valid: number;
+                        };
+                    };
+                };
+            };
+            /** @description Invalid payload */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned import batch or row not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_VERSION_CONFLICT: stale staging version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_NOT_STAGED (batch no longer in preview) or IMPORT_ROW_NOT_DUPLICATE (row has no suspicion) */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
@@ -8350,6 +8759,8 @@ export interface operations {
                         };
                         /** @description Entries recorded by the confirmation. */
                         readonly importedCount: number;
+                        /** @description Included rows not recorded because the holder kept the existing entry. */
+                        readonly skippedCount: number;
                     };
                 };
             };
@@ -8374,7 +8785,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description IMPORT_BATCH_VERSION_CONFLICT (stale version or a concurrent change), or idempotency key reused or in use */
+            /** @description IMPORT_BATCH_VERSION_CONFLICT (stale version or a concurrent change), IMPORT_BATCH_DUPLICATES_CHANGED (a compared entry changed or a new candidate appeared: nothing was written, the affected rows need a new decision and the batch version moved), or idempotency key reused or in use */
             readonly 409: {
                 headers: {
                     readonly [name: string]: unknown;

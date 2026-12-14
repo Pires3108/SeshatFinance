@@ -137,6 +137,7 @@ describe('import preview review and confirmation (US-074)', () => {
           net: '89.50',
         },
       ],
+      duplicates: { exact: 0, keptExisting: 0, suspected: 0, undecided: 0 },
       excluded: 0,
       invalid: 1,
       rows: 3,

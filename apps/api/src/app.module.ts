@@ -45,6 +45,7 @@ import {
   CreateBudgetUseCase,
   ListBudgetsUseCase,
   ConfirmImportBatchUseCase,
+  DecideImportDuplicateUseCase,
   CreateImportBatchUseCase,
   CreateImportMappingTemplateUseCase,
   EditImportStagedRowUseCase,
@@ -989,6 +990,14 @@ function statementParsers(): StatementParserRegistry {
         batches: ImportBatchRepository,
       ): EditImportStagedRowUseCase =>
         new EditImportStagedRowUseCase(batches, new SystemClock()),
+    },
+    {
+      inject: [LazyImportBatchRepository],
+      provide: DecideImportDuplicateUseCase,
+      useFactory: (
+        batches: ImportBatchRepository,
+      ): DecideImportDuplicateUseCase =>
+        new DecideImportDuplicateUseCase(batches, new SystemClock()),
     },
     {
       inject: [LazyImportBatchRepository],

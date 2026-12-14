@@ -26,6 +26,19 @@ export type ImportConfirmation = Json<
   paths['/api/v1/imports/{batchId}/confirm']['post']
 >;
 export type ImportRowError = ImportRow['errors'][number];
+/** Duplicate suspicion of a staged row (US-075); null when none. */
+export type ImportRowDuplicate = NonNullable<ImportRow['duplicate']>;
+export type ImportDuplicateDecision = NonNullable<
+  ImportRowDuplicate['decision']
+>;
+export type ImportDuplicateMatchField =
+  ImportRowDuplicate['evidence']['matchedFields'][number];
+export type ImportDuplicateCandidate =
+  ImportRowDuplicate['evidence']['candidate'];
+export type ImportDuplicateCounts = ImportSummary['duplicates'];
+export type ImportDuplicateDecisionBody = NonNullable<
+  paths['/api/v1/imports/{batchId}/rows/{rowId}/duplicate-decision']['post']['requestBody']
+>['content']['application/json'];
 export type ImportMapping = NonNullable<ImportBatch['mapping']>;
 export type ImportFormat = ImportBatch['format'];
 export type ImportFailureCode = NonNullable<ImportBatch['failureCode']>;
@@ -56,6 +69,73 @@ const statuses = new Set([
 const DECIMAL = /^\d+(?:\.\d+)?$/u;
 const SIGNED_DECIMAL = /^-?\d+(?:\.\d+)?$/u;
 const CIVIL_DATE = /^\d{4}-\d{2}-\d{2}$/u;
+const CURRENCY = /^[A-Z]{3}$/u;
+const decisions = new Set(['keep_existing', 'import_new', 'keep_both']);
+const matchFields = new Set([
+  'externalId',
+  'occurredOn',
+  'kind',
+  'amount',
+  'currency',
+  'description',
+  'counterpartyName',
+]);
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function isNullableString(value: unknown): boolean {
+  return value === null || typeof value === 'string';
+}
+
+function isCandidate(value: unknown): value is ImportDuplicateCandidate {
+  return (
+    isRecord(value) &&
+    (value.kind === 'transaction' || value.kind === 'staged_row') &&
+    isNullableString(value.id) &&
+    (value.rowNumber === null || isCount(value.rowNumber)) &&
+    (value.occurredOn === null ||
+      (typeof value.occurredOn === 'string' &&
+        CIVIL_DATE.test(value.occurredOn))) &&
+    (value.entryKind === null ||
+      value.entryKind === 'income' ||
+      value.entryKind === 'expense') &&
+    (value.amount === null ||
+      (typeof value.amount === 'string' && DECIMAL.test(value.amount))) &&
+    typeof value.currencyCode === 'string' &&
+    CURRENCY.test(value.currencyCode) &&
+    isNullableString(value.description) &&
+    isNullableString(value.counterpartyName)
+  );
+}
+
+/** The reason saved with the decision, when the API sends it. */
+export function savedDecisionReason(
+  duplicate: ImportRowDuplicate,
+): string | null {
+  const reason = (duplicate as Readonly<{ reason?: unknown }>).reason;
+  return typeof reason === 'string' && reason.trim().length > 0 ? reason : null;
+}
+
+function isDuplicate(value: unknown): value is ImportRowDuplicate {
+  return (
+    isRecord(value) &&
+    (value.status === 'exact' || value.status === 'suspected') &&
+    (value.decision === null ||
+      (typeof value.decision === 'string' && decisions.has(value.decision))) &&
+    isNullableString(value.decidedAt) &&
+    // The stored reason is being added to the contract: absent, null or text.
+    (value.reason === undefined || isNullableString(value.reason)) &&
+    isRecord(value.evidence) &&
+    typeof value.evidence.ruleVersion === 'number' &&
+    Array.isArray(value.evidence.matchedFields) &&
+    value.evidence.matchedFields.every(
+      (field) => typeof field === 'string' && matchFields.has(field),
+    ) &&
+    isCandidate(value.evidence.candidate)
+  );
+}
 
 export function isInspection(value: unknown): value is ImportInspection {
   return (
@@ -117,6 +197,7 @@ function isRow(value: unknown): value is ImportRow {
       typeof value.counterpartyName === 'string') &&
     typeof value.excluded === 'boolean' &&
     typeof value.edited === 'boolean' &&
+    (value.duplicate === null || isDuplicate(value.duplicate)) &&
     Array.isArray(value.errors) &&
     value.errors.every(
       (error) =>
@@ -151,6 +232,11 @@ export function isSummary(value: unknown): value is ImportSummary {
     typeof value.valid === 'number' &&
     typeof value.invalid === 'number' &&
     typeof value.excluded === 'number' &&
+    isRecord(value.duplicates) &&
+    isCount(value.duplicates.exact) &&
+    isCount(value.duplicates.suspected) &&
+    isCount(value.duplicates.undecided) &&
+    isCount(value.duplicates.keptExisting) &&
     Array.isArray(value.effects) &&
     value.effects.every(isEffect)
   );
@@ -169,9 +255,8 @@ export function isConfirmation(value: unknown): value is ImportConfirmation {
   return (
     isRecord(value) &&
     isBatch(value.batch) &&
-    typeof value.importedCount === 'number' &&
-    Number.isInteger(value.importedCount) &&
-    value.importedCount >= 0
+    isCount(value.importedCount) &&
+    isCount(value.skippedCount)
   );
 }
 

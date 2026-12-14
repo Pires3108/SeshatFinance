@@ -60,6 +60,7 @@ describe('PrismaCounterpartyRepository', () => {
       '../../prisma/migrations/20260921210000_create_financial_audit_events/migration.sql',
       '../../prisma/migrations/20261112120000_financial_audit_hash_chain/migration.sql',
       '../../prisma/migrations/20261210090000_import_preview_confirmation/migration.sql',
+      '../../prisma/migrations/20261211090000_import_duplicate_decisions/migration.sql',
       '../../prisma/migrations/20261112130000_trash_elimination/migration.sql',
     ]) {
       await client.query(

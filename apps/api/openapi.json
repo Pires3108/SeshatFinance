@@ -13147,6 +13147,34 @@
                           },
                           "type": "array"
                         },
+                        "duplicates": {
+                          "description": "Duplicate suspicions among included rows. Confirmation needs undecided = 0; keptExisting rows are not recorded and are left out of effects.",
+                          "properties": {
+                            "exact": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "keptExisting": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "suspected": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "undecided": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "exact",
+                            "suspected",
+                            "undecided",
+                            "keptExisting"
+                          ],
+                          "type": "object"
+                        },
                         "excluded": {
                           "minimum": 0,
                           "type": "integer"
@@ -13168,6 +13196,7 @@
                       },
                       "required": [
                         "effects",
+                        "duplicates",
                         "excluded",
                         "invalid",
                         "rows",
@@ -13298,6 +13327,136 @@
                                 "maximum": 10000,
                                 "minimum": 1,
                                 "type": "integer"
+                              },
+                              "duplicate": {
+                                "description": "Duplicate suspicion (US-075, rule v1) and the holder decision; null when none. Candidates are only entries of the same owner and account, or earlier rows of the same file.",
+                                "nullable": true,
+                                "properties": {
+                                  "decidedAt": {
+                                    "format": "date-time",
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "decision": {
+                                    "description": "keep_existing: the row is not recorded. import_new and keep_both: the row is recorded and the compared entry is left untouched. Null while undecided.",
+                                    "enum": [
+                                      "keep_existing",
+                                      "import_new",
+                                      "keep_both"
+                                    ],
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "evidence": {
+                                    "properties": {
+                                      "candidate": {
+                                        "description": "Snapshot of the compared record when it was compared. id is set for kind transaction, rowNumber for kind staged_row.",
+                                        "properties": {
+                                          "amount": {
+                                            "description": "Unsigned decimal in the candidate currency.",
+                                            "nullable": true,
+                                            "type": "string"
+                                          },
+                                          "counterpartyName": {
+                                            "nullable": true,
+                                            "type": "string"
+                                          },
+                                          "currencyCode": {
+                                            "pattern": "^[A-Z]{3}$",
+                                            "type": "string"
+                                          },
+                                          "description": {
+                                            "nullable": true,
+                                            "type": "string"
+                                          },
+                                          "entryKind": {
+                                            "enum": ["income", "expense"],
+                                            "nullable": true,
+                                            "type": "string"
+                                          },
+                                          "id": {
+                                            "format": "uuid",
+                                            "nullable": true,
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "enum": [
+                                              "transaction",
+                                              "staged_row"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "occurredOn": {
+                                            "format": "date",
+                                            "nullable": true,
+                                            "type": "string"
+                                          },
+                                          "rowNumber": {
+                                            "maximum": 10000,
+                                            "minimum": 1,
+                                            "nullable": true,
+                                            "type": "integer"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "id",
+                                          "rowNumber",
+                                          "occurredOn",
+                                          "entryKind",
+                                          "amount",
+                                          "currencyCode",
+                                          "description",
+                                          "counterpartyName"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "matchedFields": {
+                                        "items": {
+                                          "enum": [
+                                            "externalId",
+                                            "occurredOn",
+                                            "kind",
+                                            "amount",
+                                            "currency",
+                                            "description",
+                                            "counterpartyName"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "ruleVersion": {
+                                        "minimum": 1,
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "candidate",
+                                      "matchedFields",
+                                      "ruleVersion"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "reason": {
+                                    "description": "Optional note the holder gave with the decision.",
+                                    "maxLength": 200,
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "status": {
+                                    "enum": ["exact", "suspected"],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "decision",
+                                  "decidedAt",
+                                  "reason",
+                                  "evidence"
+                                ],
+                                "type": "object"
                               }
                             },
                             "required": [
@@ -13311,7 +13470,8 @@
                               "id",
                               "kind",
                               "occurredOn",
-                              "rowNumber"
+                              "rowNumber",
+                              "duplicate"
                             ],
                             "type": "object"
                           },
@@ -13991,6 +14151,133 @@
                           "maximum": 10000,
                           "minimum": 1,
                           "type": "integer"
+                        },
+                        "duplicate": {
+                          "description": "Duplicate suspicion (US-075, rule v1) and the holder decision; null when none. Candidates are only entries of the same owner and account, or earlier rows of the same file.",
+                          "nullable": true,
+                          "properties": {
+                            "decidedAt": {
+                              "format": "date-time",
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "decision": {
+                              "description": "keep_existing: the row is not recorded. import_new and keep_both: the row is recorded and the compared entry is left untouched. Null while undecided.",
+                              "enum": [
+                                "keep_existing",
+                                "import_new",
+                                "keep_both"
+                              ],
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "evidence": {
+                              "properties": {
+                                "candidate": {
+                                  "description": "Snapshot of the compared record when it was compared. id is set for kind transaction, rowNumber for kind staged_row.",
+                                  "properties": {
+                                    "amount": {
+                                      "description": "Unsigned decimal in the candidate currency.",
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "counterpartyName": {
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "currencyCode": {
+                                      "pattern": "^[A-Z]{3}$",
+                                      "type": "string"
+                                    },
+                                    "description": {
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "entryKind": {
+                                      "enum": ["income", "expense"],
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "format": "uuid",
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["transaction", "staged_row"],
+                                      "type": "string"
+                                    },
+                                    "occurredOn": {
+                                      "format": "date",
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "rowNumber": {
+                                      "maximum": 10000,
+                                      "minimum": 1,
+                                      "nullable": true,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "id",
+                                    "rowNumber",
+                                    "occurredOn",
+                                    "entryKind",
+                                    "amount",
+                                    "currencyCode",
+                                    "description",
+                                    "counterpartyName"
+                                  ],
+                                  "type": "object"
+                                },
+                                "matchedFields": {
+                                  "items": {
+                                    "enum": [
+                                      "externalId",
+                                      "occurredOn",
+                                      "kind",
+                                      "amount",
+                                      "currency",
+                                      "description",
+                                      "counterpartyName"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "ruleVersion": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "candidate",
+                                "matchedFields",
+                                "ruleVersion"
+                              ],
+                              "type": "object"
+                            },
+                            "reason": {
+                              "description": "Optional note the holder gave with the decision.",
+                              "maxLength": 200,
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": ["exact", "suspected"],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "decision",
+                            "decidedAt",
+                            "reason",
+                            "evidence"
+                          ],
+                          "type": "object"
                         }
                       },
                       "required": [
@@ -14004,7 +14291,8 @@
                         "id",
                         "kind",
                         "occurredOn",
-                        "rowNumber"
+                        "rowNumber",
+                        "duplicate"
                       ],
                       "type": "object"
                     },
@@ -14056,6 +14344,34 @@
                           },
                           "type": "array"
                         },
+                        "duplicates": {
+                          "description": "Duplicate suspicions among included rows. Confirmation needs undecided = 0; keptExisting rows are not recorded and are left out of effects.",
+                          "properties": {
+                            "exact": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "keptExisting": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "suspected": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "undecided": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "exact",
+                            "suspected",
+                            "undecided",
+                            "keptExisting"
+                          ],
+                          "type": "object"
+                        },
                         "excluded": {
                           "minimum": 0,
                           "type": "integer"
@@ -14077,6 +14393,7 @@
                       },
                       "required": [
                         "effects",
+                        "duplicates",
                         "excluded",
                         "invalid",
                         "rows",
@@ -14479,6 +14796,133 @@
                           "maximum": 10000,
                           "minimum": 1,
                           "type": "integer"
+                        },
+                        "duplicate": {
+                          "description": "Duplicate suspicion (US-075, rule v1) and the holder decision; null when none. Candidates are only entries of the same owner and account, or earlier rows of the same file.",
+                          "nullable": true,
+                          "properties": {
+                            "decidedAt": {
+                              "format": "date-time",
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "decision": {
+                              "description": "keep_existing: the row is not recorded. import_new and keep_both: the row is recorded and the compared entry is left untouched. Null while undecided.",
+                              "enum": [
+                                "keep_existing",
+                                "import_new",
+                                "keep_both"
+                              ],
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "evidence": {
+                              "properties": {
+                                "candidate": {
+                                  "description": "Snapshot of the compared record when it was compared. id is set for kind transaction, rowNumber for kind staged_row.",
+                                  "properties": {
+                                    "amount": {
+                                      "description": "Unsigned decimal in the candidate currency.",
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "counterpartyName": {
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "currencyCode": {
+                                      "pattern": "^[A-Z]{3}$",
+                                      "type": "string"
+                                    },
+                                    "description": {
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "entryKind": {
+                                      "enum": ["income", "expense"],
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "format": "uuid",
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["transaction", "staged_row"],
+                                      "type": "string"
+                                    },
+                                    "occurredOn": {
+                                      "format": "date",
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "rowNumber": {
+                                      "maximum": 10000,
+                                      "minimum": 1,
+                                      "nullable": true,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "id",
+                                    "rowNumber",
+                                    "occurredOn",
+                                    "entryKind",
+                                    "amount",
+                                    "currencyCode",
+                                    "description",
+                                    "counterpartyName"
+                                  ],
+                                  "type": "object"
+                                },
+                                "matchedFields": {
+                                  "items": {
+                                    "enum": [
+                                      "externalId",
+                                      "occurredOn",
+                                      "kind",
+                                      "amount",
+                                      "currency",
+                                      "description",
+                                      "counterpartyName"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "ruleVersion": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "candidate",
+                                "matchedFields",
+                                "ruleVersion"
+                              ],
+                              "type": "object"
+                            },
+                            "reason": {
+                              "description": "Optional note the holder gave with the decision.",
+                              "maxLength": 200,
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": ["exact", "suspected"],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "decision",
+                            "decidedAt",
+                            "reason",
+                            "evidence"
+                          ],
+                          "type": "object"
                         }
                       },
                       "required": [
@@ -14492,7 +14936,8 @@
                         "id",
                         "kind",
                         "occurredOn",
-                        "rowNumber"
+                        "rowNumber",
+                        "duplicate"
                       ],
                       "type": "object"
                     },
@@ -14544,6 +14989,34 @@
                           },
                           "type": "array"
                         },
+                        "duplicates": {
+                          "description": "Duplicate suspicions among included rows. Confirmation needs undecided = 0; keptExisting rows are not recorded and are left out of effects.",
+                          "properties": {
+                            "exact": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "keptExisting": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "suspected": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "undecided": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "exact",
+                            "suspected",
+                            "undecided",
+                            "keptExisting"
+                          ],
+                          "type": "object"
+                        },
                         "excluded": {
                           "minimum": 0,
                           "type": "integer"
@@ -14565,6 +15038,7 @@
                       },
                       "required": [
                         "effects",
+                        "duplicates",
                         "excluded",
                         "invalid",
                         "rows",
@@ -14964,6 +15438,133 @@
                           "maximum": 10000,
                           "minimum": 1,
                           "type": "integer"
+                        },
+                        "duplicate": {
+                          "description": "Duplicate suspicion (US-075, rule v1) and the holder decision; null when none. Candidates are only entries of the same owner and account, or earlier rows of the same file.",
+                          "nullable": true,
+                          "properties": {
+                            "decidedAt": {
+                              "format": "date-time",
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "decision": {
+                              "description": "keep_existing: the row is not recorded. import_new and keep_both: the row is recorded and the compared entry is left untouched. Null while undecided.",
+                              "enum": [
+                                "keep_existing",
+                                "import_new",
+                                "keep_both"
+                              ],
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "evidence": {
+                              "properties": {
+                                "candidate": {
+                                  "description": "Snapshot of the compared record when it was compared. id is set for kind transaction, rowNumber for kind staged_row.",
+                                  "properties": {
+                                    "amount": {
+                                      "description": "Unsigned decimal in the candidate currency.",
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "counterpartyName": {
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "currencyCode": {
+                                      "pattern": "^[A-Z]{3}$",
+                                      "type": "string"
+                                    },
+                                    "description": {
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "entryKind": {
+                                      "enum": ["income", "expense"],
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "format": "uuid",
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["transaction", "staged_row"],
+                                      "type": "string"
+                                    },
+                                    "occurredOn": {
+                                      "format": "date",
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "rowNumber": {
+                                      "maximum": 10000,
+                                      "minimum": 1,
+                                      "nullable": true,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "id",
+                                    "rowNumber",
+                                    "occurredOn",
+                                    "entryKind",
+                                    "amount",
+                                    "currencyCode",
+                                    "description",
+                                    "counterpartyName"
+                                  ],
+                                  "type": "object"
+                                },
+                                "matchedFields": {
+                                  "items": {
+                                    "enum": [
+                                      "externalId",
+                                      "occurredOn",
+                                      "kind",
+                                      "amount",
+                                      "currency",
+                                      "description",
+                                      "counterpartyName"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "ruleVersion": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "candidate",
+                                "matchedFields",
+                                "ruleVersion"
+                              ],
+                              "type": "object"
+                            },
+                            "reason": {
+                              "description": "Optional note the holder gave with the decision.",
+                              "maxLength": 200,
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": ["exact", "suspected"],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "decision",
+                            "decidedAt",
+                            "reason",
+                            "evidence"
+                          ],
+                          "type": "object"
                         }
                       },
                       "required": [
@@ -14977,7 +15578,8 @@
                         "id",
                         "kind",
                         "occurredOn",
-                        "rowNumber"
+                        "rowNumber",
+                        "duplicate"
                       ],
                       "type": "object"
                     },
@@ -15029,6 +15631,34 @@
                           },
                           "type": "array"
                         },
+                        "duplicates": {
+                          "description": "Duplicate suspicions among included rows. Confirmation needs undecided = 0; keptExisting rows are not recorded and are left out of effects.",
+                          "properties": {
+                            "exact": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "keptExisting": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "suspected": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "undecided": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "exact",
+                            "suspected",
+                            "undecided",
+                            "keptExisting"
+                          ],
+                          "type": "object"
+                        },
                         "excluded": {
                           "minimum": 0,
                           "type": "integer"
@@ -15050,6 +15680,7 @@
                       },
                       "required": [
                         "effects",
+                        "duplicates",
                         "excluded",
                         "invalid",
                         "rows",
@@ -15083,6 +15714,660 @@
           }
         ],
         "summary": "Include an excluded staged row again",
+        "tags": ["imports"]
+      }
+    },
+    "/api/v1/imports/{batchId}/rows/{rowId}/duplicate-decision": {
+      "post": {
+        "operationId": "ImportController_decideRowDuplicate",
+        "parameters": [
+          {
+            "name": "rowId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "batchId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "decision": {
+                    "enum": ["keep_existing", "import_new", "keep_both"],
+                    "type": "string"
+                  },
+                  "reason": {
+                    "description": "Optional note, up to 200 characters.",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "version": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": ["decision", "version"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "batch": {
+                      "description": "An import batch. Staged rows never affect balances before confirmation.",
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "discardedAt": {
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "failureCode": {
+                          "description": "Why a readable file produced no staged rows.",
+                          "enum": [
+                            "unreadable_content",
+                            "unrecognized_layout",
+                            "unknown_columns",
+                            "unsupported_version",
+                            "unsafe_content",
+                            "no_rows"
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "fileName": {
+                          "description": "Base name only; the file itself is never stored.",
+                          "maxLength": 120,
+                          "type": "string"
+                        },
+                        "format": {
+                          "enum": ["ofx", "csv", "json", "xlsx"],
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "mapping": {
+                          "description": "Column mapping the rows were staged with (CSV, XLSX).",
+                          "properties": {
+                            "columns": {
+                              "properties": {
+                                "date": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "description": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "amount": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "debit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "credit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "kind": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "externalId": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "counterparty": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": ["date", "description"],
+                              "type": "object"
+                            },
+                            "dateFormat": {
+                              "enum": [
+                                "auto",
+                                "dd/mm/yyyy",
+                                "yyyy-mm-dd",
+                                "mm/dd/yyyy"
+                              ],
+                              "type": "string"
+                            },
+                            "decimalConvention": {
+                              "enum": ["auto", "pt-BR", "dot"],
+                              "type": "string"
+                            },
+                            "headerRow": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "sheet": {
+                              "description": "XLSX sheet name; the first sheet when absent.",
+                              "maxLength": 100,
+                              "type": "string"
+                            },
+                            "version": {
+                              "enum": [1],
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "headerRow",
+                            "columns",
+                            "decimalConvention",
+                            "dateFormat"
+                          ],
+                          "type": "object",
+                          "nullable": true
+                        },
+                        "mappingTemplateId": {
+                          "description": "Template the mapping came from, kept for traceability.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "received",
+                            "validating",
+                            "preview",
+                            "confirmed",
+                            "failed",
+                            "discarded"
+                          ],
+                          "type": "string"
+                        },
+                        "totals": {
+                          "properties": {
+                            "invalid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rows": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "valid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["rows", "valid", "invalid"],
+                          "type": "object"
+                        },
+                        "updatedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "confirmedAt": {
+                          "description": "When the batch was confirmed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Staging version: send it back to edit, exclude, include or confirm.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "createdAt",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "discardedAt",
+                        "failureCode",
+                        "fileName",
+                        "format",
+                        "id",
+                        "mapping",
+                        "mappingTemplateId",
+                        "status",
+                        "totals",
+                        "updatedAt",
+                        "confirmedAt",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "row": {
+                      "properties": {
+                        "amount": {
+                          "description": "Unsigned decimal in the batch currency; null when invalid.",
+                          "nullable": true,
+                          "pattern": "^\\d+(?:\\.\\d+)?$",
+                          "type": "string"
+                        },
+                        "counterpartyName": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "description": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "errors": {
+                          "description": "Row errors: the field, the reason and the suggested action. Codes only; never values from the file.",
+                          "items": {
+                            "properties": {
+                              "action": {
+                                "enum": [
+                                  "provide_value",
+                                  "fix_format",
+                                  "fix_value",
+                                  "quote_amount",
+                                  "keep_single_amount",
+                                  "shorten_text",
+                                  "choose_matching_account",
+                                  "replace_formula_with_value"
+                                ],
+                                "type": "string"
+                              },
+                              "code": {
+                                "enum": [
+                                  "missing_date",
+                                  "invalid_date",
+                                  "missing_amount",
+                                  "invalid_amount",
+                                  "zero_amount",
+                                  "amount_must_be_string",
+                                  "conflicting_amount",
+                                  "missing_kind",
+                                  "invalid_kind",
+                                  "conflicting_kind",
+                                  "missing_description",
+                                  "invalid_description",
+                                  "description_too_long",
+                                  "invalid_external_id",
+                                  "external_id_too_long",
+                                  "invalid_counterparty_name",
+                                  "counterparty_name_too_long",
+                                  "currency_mismatch",
+                                  "invalid_row",
+                                  "formula_cell"
+                                ],
+                                "type": "string"
+                              },
+                              "field": {
+                                "enum": [
+                                  "row",
+                                  "date",
+                                  "amount",
+                                  "kind",
+                                  "description",
+                                  "externalId",
+                                  "counterpartyName",
+                                  "currency"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": ["field", "code", "action"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "edited": {
+                          "description": "Whether the holder edited the row (values shown are the edited ones).",
+                          "type": "boolean"
+                        },
+                        "excluded": {
+                          "description": "Kept in the batch but never confirmed.",
+                          "type": "boolean"
+                        },
+                        "externalId": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": ["income", "expense"],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "occurredOn": {
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "rowNumber": {
+                          "maximum": 10000,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "duplicate": {
+                          "description": "Duplicate suspicion (US-075, rule v1) and the holder decision; null when none. Candidates are only entries of the same owner and account, or earlier rows of the same file.",
+                          "nullable": true,
+                          "properties": {
+                            "decidedAt": {
+                              "format": "date-time",
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "decision": {
+                              "description": "keep_existing: the row is not recorded. import_new and keep_both: the row is recorded and the compared entry is left untouched. Null while undecided.",
+                              "enum": [
+                                "keep_existing",
+                                "import_new",
+                                "keep_both"
+                              ],
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "evidence": {
+                              "properties": {
+                                "candidate": {
+                                  "description": "Snapshot of the compared record when it was compared. id is set for kind transaction, rowNumber for kind staged_row.",
+                                  "properties": {
+                                    "amount": {
+                                      "description": "Unsigned decimal in the candidate currency.",
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "counterpartyName": {
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "currencyCode": {
+                                      "pattern": "^[A-Z]{3}$",
+                                      "type": "string"
+                                    },
+                                    "description": {
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "entryKind": {
+                                      "enum": ["income", "expense"],
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "format": "uuid",
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": ["transaction", "staged_row"],
+                                      "type": "string"
+                                    },
+                                    "occurredOn": {
+                                      "format": "date",
+                                      "nullable": true,
+                                      "type": "string"
+                                    },
+                                    "rowNumber": {
+                                      "maximum": 10000,
+                                      "minimum": 1,
+                                      "nullable": true,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "id",
+                                    "rowNumber",
+                                    "occurredOn",
+                                    "entryKind",
+                                    "amount",
+                                    "currencyCode",
+                                    "description",
+                                    "counterpartyName"
+                                  ],
+                                  "type": "object"
+                                },
+                                "matchedFields": {
+                                  "items": {
+                                    "enum": [
+                                      "externalId",
+                                      "occurredOn",
+                                      "kind",
+                                      "amount",
+                                      "currency",
+                                      "description",
+                                      "counterpartyName"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "ruleVersion": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "candidate",
+                                "matchedFields",
+                                "ruleVersion"
+                              ],
+                              "type": "object"
+                            },
+                            "reason": {
+                              "description": "Optional note the holder gave with the decision.",
+                              "maxLength": 200,
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": ["exact", "suspected"],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "decision",
+                            "decidedAt",
+                            "reason",
+                            "evidence"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "amount",
+                        "counterpartyName",
+                        "description",
+                        "errors",
+                        "edited",
+                        "excluded",
+                        "externalId",
+                        "id",
+                        "kind",
+                        "occurredOn",
+                        "rowNumber",
+                        "duplicate"
+                      ],
+                      "type": "object"
+                    },
+                    "summary": {
+                      "description": "Batch summary for the review screen.",
+                      "properties": {
+                        "effects": {
+                          "description": "Predicted effect of the confirmation per account and currency.",
+                          "items": {
+                            "properties": {
+                              "accountId": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "currencyCode": {
+                                "pattern": "^[A-Z]{3}$",
+                                "type": "string"
+                              },
+                              "currencyMinorUnitScale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "expense": {
+                                "description": "Sum of included valid expenses.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              },
+                              "income": {
+                                "description": "Sum of included valid incomes.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              },
+                              "net": {
+                                "description": "income − expense; may be negative.",
+                                "pattern": "^-?\\d+(?:\\.\\d+)?$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "accountId",
+                              "currencyCode",
+                              "currencyMinorUnitScale",
+                              "expense",
+                              "income",
+                              "net"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "duplicates": {
+                          "description": "Duplicate suspicions among included rows. Confirmation needs undecided = 0; keptExisting rows are not recorded and are left out of effects.",
+                          "properties": {
+                            "exact": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "keptExisting": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "suspected": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "undecided": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "exact",
+                            "suspected",
+                            "undecided",
+                            "keptExisting"
+                          ],
+                          "type": "object"
+                        },
+                        "excluded": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "invalid": {
+                          "description": "Included rows with errors; confirmation needs 0.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rows": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "valid": {
+                          "description": "Included rows without errors: what is confirmed.",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "effects",
+                        "duplicates",
+                        "excluded",
+                        "invalid",
+                        "rows",
+                        "valid"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["batch", "row", "summary"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned import batch or row not found"
+          },
+          "409": {
+            "description": "IMPORT_BATCH_VERSION_CONFLICT: stale staging version"
+          },
+          "422": {
+            "description": "IMPORT_BATCH_NOT_STAGED (batch no longer in preview) or IMPORT_ROW_NOT_DUPLICATE (row has no suspicion)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Decide on a duplicate suspicion: keep the existing entry, import the new row or keep both (revisable until confirmation; never changes the existing entry)",
         "tags": ["imports"]
       }
     },
@@ -15347,9 +16632,14 @@
                       "description": "Entries recorded by the confirmation.",
                       "minimum": 0,
                       "type": "integer"
+                    },
+                    "skippedCount": {
+                      "description": "Included rows not recorded because the holder kept the existing entry.",
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
-                  "required": ["batch", "importedCount"],
+                  "required": ["batch", "importedCount", "skippedCount"],
                   "type": "object"
                 }
               }
@@ -15365,7 +16655,7 @@
             "description": "Owned import batch not found"
           },
           "409": {
-            "description": "IMPORT_BATCH_VERSION_CONFLICT (stale version or a concurrent change), or idempotency key reused or in use"
+            "description": "IMPORT_BATCH_VERSION_CONFLICT (stale version or a concurrent change), IMPORT_BATCH_DUPLICATES_CHANGED (a compared entry changed or a new candidate appeared: nothing was written, the affected rows need a new decision and the batch version moved), or idempotency key reused or in use"
           },
           "422": {
             "description": "IMPORT_BATCH_NOT_STAGED, IMPORT_BATCH_HAS_INVALID_ROWS, IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES, IMPORT_BATCH_NOTHING_TO_CONFIRM or IMPORT_ACCOUNT_UNAVAILABLE"

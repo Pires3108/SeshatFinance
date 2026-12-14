@@ -1,11 +1,15 @@
 import {
   CivilDate,
+  decideImportDuplicate,
   editStagedRow,
   FinancialAuditEvent,
+  importsStagedRow,
   isStagedRowValid,
+  isUndecidedImportDuplicate,
   startOfCivilDay,
   type ImportBatch,
   type ImportBatchTotals,
+  type ImportDuplicateDecision,
   type StagedRowEdit,
 } from '@seshat/domain';
 
@@ -20,9 +24,16 @@ import {
   summarizeImportBatch,
   type ImportBatchSummary,
 } from './import-batch-summary.js';
+import {
+  ImportDuplicatesChangedError,
+  ImportRowNotDuplicateError,
+  reviseImportDuplicates,
+  withImportDuplicates,
+} from './import-duplicates.js';
 import type {
   ImportAccountDirectory,
   ImportBatchRepository,
+  ImportDuplicateRevision,
   ImportedTransaction,
   StagedRowRecord,
 } from './import-ports.js';
@@ -70,9 +81,15 @@ export const invalidRowConfirmationCheck: ImportRowConfirmationCheck = (row) =>
     ? null
     : 'invalid_row';
 
+/** A duplicate suspicion needs the holder's decision (US-075, RN-039). */
+export const undecidedDuplicateConfirmationCheck: ImportRowConfirmationCheck = (
+  row,
+) => (isUndecidedImportDuplicate(row.duplicate) ? 'undecided_duplicate' : null);
+
 export type ImportConfirmationRefusal =
   | 'invalid_rows'
   | 'undecided_duplicates'
+  | 'duplicates_changed'
   | 'nothing_to_confirm'
   | 'account_unavailable';
 
@@ -101,6 +118,12 @@ type ReviewRepository = Pick<
   | 'saveReviewedRow'
   | 'summarizeRowsForOwner'
 >;
+
+type EditRepository = ReviewRepository &
+  Pick<
+    ImportBatchRepository,
+    'listAllRowsForOwner' | 'findDuplicateCandidates'
+  >;
 
 type ReviewTarget = Readonly<{
   actorId: string;
@@ -133,23 +156,61 @@ async function saveReview(
   expectedVersion: number,
   row: StagedRowRecord,
   actorId: string,
+  duplicates: readonly ImportDuplicateRevision[] = [],
 ): Promise<ImportRowReview> {
-  if (!(await batches.saveReviewedRow(batch, expectedVersion, row))) {
+  if (
+    !(await batches.saveReviewedRow(batch, expectedVersion, row, duplicates))
+  ) {
     throw new ImportBatchConflictError();
   }
   const counts = await batches.summarizeRowsForOwner(batch.id, actorId);
   return { batch, row, summary: summarizeImportBatch(batch, counts) };
 }
 
+/**
+ * Saves one reviewed row after running the duplicate rule again over the
+ * whole batch (US-075): an edit, an exclusion or a decision can change
+ * which rows will be recorded and so which rows match each other. Other
+ * rows whose suspicion changed are saved in the same write.
+ */
+async function saveWithDuplicates(
+  batches: EditRepository,
+  batch: ImportBatch,
+  expectedVersion: number,
+  changed: StagedRowRecord,
+  actorId: string,
+): Promise<ImportRowReview> {
+  const all = (await batches.listAllRowsForOwner(batch.id, actorId)).map(
+    (stored) => (stored.id === changed.id ? changed : stored),
+  );
+  const candidates = await batches.findDuplicateCandidates(
+    actorId,
+    batch.toSnapshot().accountId,
+    all,
+  );
+  const revisions = reviseImportDuplicates(all, candidates, batch.currency);
+  const [saved] = withImportDuplicates([changed], revisions);
+  return saveReview(
+    batches,
+    batch,
+    expectedVersion,
+    saved ?? changed,
+    actorId,
+    revisions.filter((revision) => revision.rowId !== changed.id),
+  );
+}
+
 export type EditImportStagedRowCommand = ReviewTarget & StagedRowEdit;
 
 /**
- * Edits one staged row and revalidates it (RF-077). Only the staging and
- * the batch version change: no entry and no balance (INV-030).
+ * Edits one staged row and revalidates it (RF-077), duplicate suspicions
+ * included (US-075): the whole batch is compared again, since an edit can
+ * create or remove a match with another row. Only the staging and the batch
+ * version change: no entry and no balance (INV-030).
  */
 export class EditImportStagedRowUseCase {
   public constructor(
-    private readonly batches: ReviewRepository,
+    private readonly batches: EditRepository,
     private readonly clock: Clock,
   ) {}
 
@@ -169,6 +230,13 @@ export class EditImportStagedRowUseCase {
       batch.currency,
     );
     const at = this.clock.now();
+    const edited: StagedRowRecord = {
+      ...revised,
+      duplicate: row.duplicate ?? null,
+      editedAt: at,
+      excluded: row.excluded,
+      id: row.id,
+    };
     const expectedVersion = batch.version;
     batch.reviseStaging(
       revisedTotals(
@@ -178,23 +246,75 @@ export class EditImportStagedRowUseCase {
       ),
       at,
     );
-    return saveReview(
+    return saveWithDuplicates(
       this.batches,
       batch,
       expectedVersion,
-      { ...revised, editedAt: at, excluded: row.excluded, id: row.id },
+      edited,
+      command.actorId,
+    );
+  }
+}
+
+export type DecideImportDuplicateCommand = ReviewTarget &
+  Readonly<{ decision: ImportDuplicateDecision; reason?: string | null }>;
+
+/**
+ * Records the holder's decision on a duplicate suspicion (US-075, RN-039):
+ * keep the existing entry (the row is not recorded, but stays in the
+ * staging), import the new one or keep both. Revisable until confirmation;
+ * repeating the current decision writes nothing. The compared entry is
+ * never changed or deleted.
+ */
+export class DecideImportDuplicateUseCase {
+  public constructor(
+    private readonly batches: EditRepository,
+    private readonly clock: Clock,
+  ) {}
+
+  public async execute(
+    command: DecideImportDuplicateCommand,
+  ): Promise<ImportRowReview> {
+    const { batch, row } = await loadReviewTarget(this.batches, command);
+    const duplicate = row.duplicate ?? null;
+    if (duplicate === null) throw new ImportRowNotDuplicateError();
+    const at = this.clock.now();
+    const decided = decideImportDuplicate(duplicate, {
+      decidedAt: at,
+      decidedBy: command.actorId,
+      decision: command.decision,
+      reason: command.reason,
+    });
+    if (
+      decided.decision === duplicate.decision &&
+      decided.reason === duplicate.reason
+    ) {
+      const counts = await this.batches.summarizeRowsForOwner(
+        batch.id,
+        command.actorId,
+      );
+      return { batch, row, summary: summarizeImportBatch(batch, counts) };
+    }
+    const expectedVersion = batch.version;
+    batch.reviseStaging(batch.toSnapshot().totals, at);
+    return saveWithDuplicates(
+      this.batches,
+      batch,
+      expectedVersion,
+      { ...row, duplicate: decided },
       command.actorId,
     );
   }
 }
 
 /**
- * Excludes a row from the confirmation, or includes it again. Repeating
- * the current state writes nothing.
+ * Excludes a row from the confirmation, or includes it again, and runs the
+ * duplicate rule again (an excluded row is never "the existing record" of
+ * another row). Repeating the current state writes nothing.
  */
 export class SetImportStagedRowExclusionUseCase {
   public constructor(
-    private readonly batches: ReviewRepository,
+    private readonly batches: EditRepository,
     private readonly clock: Clock,
   ) {}
 
@@ -211,7 +331,7 @@ export class SetImportStagedRowExclusionUseCase {
     }
     const expectedVersion = batch.version;
     batch.reviseStaging(batch.toSnapshot().totals, this.clock.now());
-    return saveReview(
+    return saveWithDuplicates(
       this.batches,
       batch,
       expectedVersion,
@@ -238,6 +358,8 @@ export type ImportConfirmationResult = Readonly<{
   batch: ImportBatch;
   /** Entries recorded by the confirmation. */
   importedCount: number;
+  /** Included rows not recorded because the holder kept the existing one. */
+  skippedCount: number;
 }>;
 
 /**
@@ -254,6 +376,7 @@ export class ConfirmImportBatchUseCase {
       | 'findByIdForOwner'
       | 'listAllRowsForOwner'
       | 'confirmImportAtomically'
+      | 'saveDuplicateRevisions'
     >,
     private readonly accounts: ImportAccountDirectory,
     private readonly calendar: ImportOwnerCalendar,
@@ -261,6 +384,7 @@ export class ConfirmImportBatchUseCase {
     private readonly identifiers: IdentifierGenerator,
     private readonly checks: readonly ImportRowConfirmationCheck[] = [
       invalidRowConfirmationCheck,
+      undecidedDuplicateConfirmationCheck,
     ],
   ) {}
 
@@ -296,6 +420,10 @@ export class ConfirmImportBatchUseCase {
     );
     const included = rows.filter((row) => !row.excluded);
     this.assertConfirmable(included);
+    const recorded = included.filter((row) => importsStagedRow(row.duplicate));
+    if (recorded.length === 0) {
+      throw new ImportConfirmationRefusedError('nothing_to_confirm');
+    }
 
     const snapshot = batch.toSnapshot();
     const currency = await this.accounts.activeAccountCurrency(
@@ -308,7 +436,7 @@ export class ConfirmImportBatchUseCase {
     const timeZone = await this.calendar.timeZoneOf(command.actorId);
     const transactions: ImportedTransaction[] = [];
     const auditEvents: FinancialAuditEvent[] = [];
-    for (const row of included) {
+    for (const row of recorded) {
       const { transaction, auditEvent } = recordNewTransaction(
         {
           accountId: snapshot.accountId,
@@ -342,16 +470,72 @@ export class ConfirmImportBatchUseCase {
         resourceType: 'import-batch',
       }),
     );
-    const stored = await this.batches.confirmImportAtomically(
-      request,
-      { auditEvents, batch, expectedVersion, transactions },
-      () =>
-        serializeImportConfirmationResponse({
+    const includedIds = new Set(included.map((row) => row.id));
+    const batchCurrency = batch.currency;
+    let stored: string;
+    try {
+      stored = await this.batches.confirmImportAtomically(
+        request,
+        {
+          auditEvents,
           batch,
-          importedCount: transactions.length,
-        }),
-    );
+          duplicateRevalidation: {
+            accountId: snapshot.accountId,
+            probes: rows,
+            revise: (candidates) =>
+              reviseImportDuplicates(rows, candidates, batchCurrency).filter(
+                (revision) => includedIds.has(revision.rowId),
+              ),
+          },
+          expectedVersion,
+          transactions,
+        },
+        () =>
+          serializeImportConfirmationResponse({
+            batch,
+            importedCount: transactions.length,
+            skippedCount: included.length - recorded.length,
+          }),
+      );
+    } catch (error) {
+      if (!(error instanceof ImportDuplicatesChangedError)) throw error;
+      try {
+        await this.markForReview(command, expectedVersion, error.revisions);
+      } catch {
+        // A concurrent change won; the refusal below still stands and the
+        // holder reloads the batch either way.
+      }
+      throw new ImportConfirmationRefusedError(
+        'duplicates_changed',
+        error.revisions.slice(0, 100).map((revision) => revision.rowNumber),
+      );
+    }
     return parseImportConfirmationResponse(stored);
+  }
+
+  /**
+   * Saves the new evidence (decisions reset) after the refused confirmation
+   * rolled back, so the holder reviews the changed rows (US-075, INV-031).
+   * A concurrent change wins; the holder reloads either way.
+   */
+  private async markForReview(
+    command: ConfirmImportBatchCommand,
+    expectedVersion: number,
+    revisions: readonly ImportDuplicateRevision[],
+  ): Promise<void> {
+    const current = await this.batches.findByIdForOwner(
+      command.batchId,
+      command.actorId,
+    );
+    if (current?.status !== 'preview' || current.version !== expectedVersion) {
+      return;
+    }
+    current.reviseStaging(current.toSnapshot().totals, this.clock.now());
+    await this.batches.saveDuplicateRevisions(
+      current,
+      expectedVersion,
+      revisions,
+    );
   }
 
   private assertConfirmable(included: readonly StagedRowRecord[]): void {
@@ -407,6 +591,7 @@ export function serializeImportConfirmationResponse(
   return JSON.stringify({
     batch: JSON.parse(serializeImportBatchResponse(result.batch)) as unknown,
     importedCount: result.importedCount,
+    skippedCount: result.skippedCount,
   });
 }
 
@@ -416,9 +601,11 @@ export function parseImportConfirmationResponse(
   const raw = JSON.parse(response) as {
     batch: unknown;
     importedCount: number;
+    skippedCount?: number;
   };
   return {
     batch: parseImportBatchResponse(JSON.stringify(raw.batch)),
     importedCount: raw.importedCount,
+    skippedCount: raw.skippedCount ?? 0,
   };
 }
