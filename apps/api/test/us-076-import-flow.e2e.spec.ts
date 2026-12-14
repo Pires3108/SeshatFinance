@@ -591,7 +591,7 @@ describe('US-076 import flow, malicious files and authorization (HTTP)', () => {
     });
     expect(stored.body).not.toContain('contentSha256');
     expect(stored.body).not.toContain('id;data;descricao;valor');
-    expect(stored.body).not.toContain('etc');
+    expect(stored.body).not.toContain('../');
     for (const suffix of ['file', 'download', 'original', 'raw']) {
       const response = await app.inject({
         headers: auth(),

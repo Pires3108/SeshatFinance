@@ -12,6 +12,7 @@ import {
   GetOwnedAccountBalanceUseCase,
   GetOwnedImportBatchUseCase,
   GetWealthSeriesUseCase,
+  IdempotencyConflictError,
   ImportBatchConflictError,
   ImportBatchNotFoundError,
   ImportBatchNotStagedError,
@@ -477,11 +478,11 @@ describe('S12 import invariants in PostgreSQL (US-076, INV-030, INV-031, INV-032
     await expect(
       prisma()
         .$executeRaw`UPDATE import_staged_rows SET duplicate_decision = 'keep_existing', duplicate_decided_by = ${ownerId}::uuid, duplicate_decided_at = now() WHERE batch_id = ${batch.id}::uuid AND row_number = 3`,
-    ).rejects.toThrow();
+    ).rejects.toThrow(/import_staged_rows_duplicate_decision_check/u);
     await expect(
       prisma()
         .$executeRaw`UPDATE import_staged_rows SET duplicate_decision = 'keep_existing' WHERE batch_id = ${batch.id}::uuid AND row_number = 1`,
-    ).rejects.toThrow();
+    ).rejects.toThrow(/import_staged_rows_duplicate_decided_check/u);
 
     // One decision is not enough: every included suspicion needs one.
     await decide(batch.id, 1, 'keep_existing');
@@ -705,6 +706,13 @@ describe('S12 import invariants in PostgreSQL (US-076, INV-030, INV-031, INV-032
       confirmUseCase().execute(command),
     ]);
     expect(retries.some((result) => result.status === 'fulfilled')).toBe(true);
+    // A parallel retry may only lose with "key in use" (ADR-035), never with
+    // any other error.
+    for (const result of retries) {
+      if (result.status === 'rejected') {
+        expect(result.reason).toBeInstanceOf(IdempotencyConflictError);
+      }
+    }
     const late = await confirmUseCase().execute(command);
     expect(late).toMatchObject({ importedCount: 2, skippedCount: 0 });
     expect(
@@ -724,6 +732,8 @@ describe('S12 import invariants in PostgreSQL (US-076, INV-030, INV-031, INV-032
         description: 'Synthetic refund',
       },
     ]);
+    // Read the row id first so both writes start together.
+    const refundRowId = await rowId(racing.id, 2);
     const outcomes = await Promise.allSettled([
       confirmUseCase().execute({
         actorId: ownerId,
@@ -739,7 +749,7 @@ describe('S12 import invariants in PostgreSQL (US-076, INV-030, INV-031, INV-032
         description: 'Synthetic refund',
         kind: 'income',
         occurredOn: '2026-11-30',
-        rowId: await rowId(racing.id, 2),
+        rowId: refundRowId,
         version: racing.version,
       }),
     ]);
