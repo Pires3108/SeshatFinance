@@ -712,9 +712,30 @@ export function ImportWizard(): ReactNode {
     }
   }
 
+  /** Duplicate suspicions in the batch, before or after a review call. */
+  function hasSuspicions(summary: ImportRowReview['summary']): boolean {
+    return summary.duplicates.exact + summary.duplicates.suspected > 0;
+  }
+
+  /**
+   * Any row change re-runs duplicate detection on the whole batch: other
+   * rows of this page may have gained or lost a suspicion (or a decision),
+   * so the page is re-read quietly when the batch has or had duplicates
+   * (focus stays where the caller puts it; rows keep their keys).
+   */
+  async function refreshSuspicions(
+    hadDuplicates: boolean,
+    result: ImportRowReview,
+  ): Promise<void> {
+    if (hadDuplicates || hasSuspicions(result.summary))
+      await loadRows(result.batch.id, offset, true);
+  }
+
   async function saveRow(row: ImportRow, values: EditValues): Promise<void> {
+    const hadDuplicates = details !== null && hasSuspicions(details.summary);
     const result = await review(row, 'edit', values);
     if (result === null) return;
+    await refreshSuspicions(hadDuplicates, result);
     const label = `Linha ${String(result.row.rowNumber)}`;
     if (result.row.errors.length === 0) {
       setEditingRowId(null);
@@ -737,22 +758,13 @@ export function ImportWizard(): ReactNode {
     // The final summary would be stale: any row change closes it.
     setConfirmOpen(false);
     setConfirmError(null);
-    const hadDuplicates =
-      details !== null &&
-      details.summary.duplicates.exact + details.summary.duplicates.suspected >
-        0;
+    const hadDuplicates = details !== null && hasSuspicions(details.summary);
     const result = await review(row, row.excluded ? 'include' : 'exclude');
     if (result === null) return;
     if (result.row.excluded && editingRowId === row.id) setEditingRowId(null);
     if (result.row.excluded && decidingRowId === row.id) setDecidingRowId(null);
-    // Excluding or including re-runs duplicate detection: other rows of this
-    // page may have gained or lost a suspicion, so the page is re-read
-    // quietly (the toggled button keeps focus; rows keep their keys).
-    if (
-      hadDuplicates ||
-      result.summary.duplicates.exact + result.summary.duplicates.suspected > 0
-    )
-      await loadRows(result.batch.id, offset, true);
+    // The toggled button keeps focus while the page is re-read.
+    await refreshSuspicions(hadDuplicates, result);
     setFeedback({
       // The toggled button stays unless the filter hides the row (R-02).
       focus: leavesFilteredView(result.row, filter),
@@ -770,9 +782,11 @@ export function ImportWizard(): ReactNode {
   ): Promise<void> {
     setConfirmOpen(false);
     setConfirmError(null);
+    const hadDuplicates = details !== null && hasSuspicions(details.summary);
     const result = await review(row, 'decide', { decision, reason });
     if (result === null) return;
     setDecidingRowId(null);
+    await refreshSuspicions(hadDuplicates, result);
     setFeedback({
       focus: true,
       kind: 'success',

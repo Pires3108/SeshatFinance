@@ -1122,7 +1122,11 @@ li[tabindex='-1']:focus {
     right: 0;
     z-index: 1;
     background: #f7faf9;
-    box-shadow: inset 1px 0 0 #b8ceca;
+    /* Solid, with a left shadow: when the region scrolls, the columns pass
+       visibly under it and scrolling to the end reveals all of them. */
+    box-shadow:
+      inset 1px 0 0 #b8ceca,
+      -6px 0 8px -6px rgb(16 83 77 / 35%);
   }
   .forecast-page .import-rows .import-row-excluded .import-row-actions-cell {
     background: #f1f5f4;
@@ -1130,6 +1134,24 @@ li[tabindex='-1']:focus {
   .import-rows .import-row-actions {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+/*
+ * Situação (GuardianGate A-01, US-075): state, duplicate suspicion and
+ * problems share one cell, so the preview fits from 1024px with no column
+ * covered by the pinned actions.
+ */
+.import-row-state > span,
+.import-row-state > ul {
+  display: block;
+}
+.import-row-state > span + span,
+.import-row-state > span + ul {
+  margin-top: 0.25rem;
+}
+@media (min-width: 601px) {
+  .forecast-page .import-rows .import-row-state {
+    min-width: 10rem;
   }
 }
 .import-filter label {
@@ -1182,7 +1204,16 @@ li[tabindex='-1']:focus {
   gap: 0.15rem;
 }
 .forecast-page .import-duplicate .import-radios input {
-  margin-top: 0.3rem;
+  /* Natural size at 390px too (GuardianGate A-03): the label wraps instead. */
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  min-width: 1.25rem;
+  margin-top: 0.15rem;
+}
+.import-duplicate .import-radios label > span {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 .import-duplicate textarea {
   min-height: 4rem;

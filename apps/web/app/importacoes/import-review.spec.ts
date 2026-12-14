@@ -660,6 +660,7 @@ describe('duplicate review (US-075)', () => {
       2,
     );
     expect(exact[0]).toEqual({
+      compared: true,
       existing: 'FIT-9',
       field: 'externalId',
       incoming: 'FIT-9',
@@ -667,6 +668,23 @@ describe('duplicate review (US-075)', () => {
       matched: true,
     });
     expect(comparisonLines(row, 'BRL', 2)).toEqual([]);
+  });
+
+  it('does not invent the compared external id when the rule did not use it', () => {
+    const lines = comparisonLines(
+      { ...suspicious, externalId: 'FIT-9' },
+      'BRL',
+      2,
+    );
+    expect(lines[0]).toEqual({
+      compared: false,
+      existing: 'Não comparado',
+      field: 'externalId',
+      incoming: 'FIT-9',
+      label: 'Identificador externo',
+      matched: false,
+    });
+    expect(lines.slice(1).every((line) => line.compared)).toBe(true);
   });
 
   it('keeps the optional reason within 200 characters', () => {

@@ -170,6 +170,8 @@ export function DuplicateReview({
                 <td data-label="Comparação">
                   {line.matched ? (
                     <strong>Coincide (critério da regra)</strong>
+                  ) : !line.compared ? (
+                    'Não comparado'
                   ) : line.incoming === line.existing ? (
                     'Igual'
                   ) : (

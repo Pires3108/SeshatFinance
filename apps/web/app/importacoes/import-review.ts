@@ -527,7 +527,15 @@ export type ComparisonLine = Readonly<{
   existing: string;
   /** The rule matched on this field: written as text, never color only. */
   matched: boolean;
+  /**
+   * False when the compared record's value is unknown (its external id is
+   * not in the evidence unless the rule matched on it): never "Diferente".
+   */
+  compared: boolean;
 }>;
+
+/** Shown for a value of the compared record the evidence does not carry. */
+export const NOT_COMPARED = 'Não comparado';
 
 const comparisonLabels: Readonly<Record<ComparisonField, string>> = {
   amount: 'Valor',
@@ -541,7 +549,7 @@ const comparisonLabels: Readonly<Record<ComparisonField, string>> = {
 /**
  * Side by side values of a suspicious row and its candidate. The candidate
  * has no external id in the evidence: when the rule matched on it, it is the
- * same as the row's.
+ * same as the row's; otherwise it was not compared and is shown as such.
  */
 export function comparisonLines(
   row: ImportRow,
@@ -556,6 +564,7 @@ export function comparisonLines(
     value === null || value.trim().length === 0 ? '—' : value;
   const lines: ComparisonLine[] = [
     {
+      compared: true,
       existing: formatCivilDate(candidate.occurredOn),
       field: 'occurredOn',
       incoming: formatCivilDate(row.occurredOn),
@@ -563,6 +572,7 @@ export function comparisonLines(
       matched: matched.has('occurredOn'),
     },
     {
+      compared: true,
       existing: kindLabel(candidate.entryKind),
       field: 'kind',
       incoming: kindLabel(row.kind),
@@ -570,6 +580,7 @@ export function comparisonLines(
       matched: matched.has('kind'),
     },
     {
+      compared: true,
       existing: formatImportAmount(
         candidate.amount,
         candidate.currencyCode,
@@ -582,6 +593,7 @@ export function comparisonLines(
       matched: matched.has('amount') && matched.has('currency'),
     },
     {
+      compared: true,
       existing: text(candidate.description),
       field: 'description',
       incoming: text(row.description),
@@ -589,6 +601,7 @@ export function comparisonLines(
       matched: matched.has('description'),
     },
     {
+      compared: true,
       existing: text(candidate.counterpartyName),
       field: 'counterpartyName',
       incoming: text(row.counterpartyName),
@@ -598,7 +611,8 @@ export function comparisonLines(
   ];
   if (row.externalId !== null || matched.has('externalId'))
     lines.unshift({
-      existing: matched.has('externalId') ? text(row.externalId) : '—',
+      compared: matched.has('externalId'),
+      existing: matched.has('externalId') ? text(row.externalId) : NOT_COMPARED,
       field: 'externalId',
       incoming: text(row.externalId),
       label: comparisonLabels.externalId,

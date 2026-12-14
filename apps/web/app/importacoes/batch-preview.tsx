@@ -436,8 +436,6 @@ export function BatchPreview({
                   <th scope="col">Valor</th>
                   <th scope="col">Identificador externo</th>
                   <th scope="col">Contraparte</th>
-                  {hasDuplicates && <th scope="col">Duplicidade</th>}
-                  <th scope="col">Problemas</th>
                   {reviewable && (
                     <th className="import-row-actions-cell" scope="col">
                       Ações
@@ -454,7 +452,9 @@ export function BatchPreview({
                     <th data-label="Linha" scope="row">
                       {row.rowNumber}
                     </th>
-                    <td data-label="Situação">{rowState(row)}</td>
+                    <td className="import-row-state" data-label="Situação">
+                      <StateCell reviewable={reviewable} row={row} />
+                    </td>
                     <td data-label="Data">
                       <span className="import-amount">
                         {formatCivilDate(row.occurredOn)}
@@ -476,24 +476,6 @@ export function BatchPreview({
                     </td>
                     <td data-label="Contraparte">
                       {row.counterpartyName ?? '—'}
-                    </td>
-                    {hasDuplicates && (
-                      <td data-label="Duplicidade">
-                        <DuplicateCell row={row} />
-                      </td>
-                    )}
-                    <td data-label="Problemas">
-                      {row.errors.length === 0 ? (
-                        'Nenhum'
-                      ) : (
-                        <ul className="import-row-errors">
-                          {row.errors.map((error) => (
-                            <li key={`${error.field}-${error.code}`}>
-                              {rowErrorMessage(error, reviewable)}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
                     </td>
                     {reviewable && (
                       <td
@@ -626,16 +608,40 @@ export function BatchPreview({
   );
 }
 
-/** The row's suspicion in the table: state, compared record, saved reason. */
-function DuplicateCell({ row }: Readonly<{ row: ImportRow }>): ReactNode {
+/**
+ * The row's situation in one compact cell (GuardianGate A-01, US-075): the
+ * state, then the duplicate suspicion (compared record, saved reason) and
+ * the problems, so the table fits from 1024px without a hidden column.
+ */
+function StateCell({
+  row,
+  reviewable,
+}: Readonly<{ row: ImportRow; reviewable: boolean }>): ReactNode {
   const { duplicate } = row;
-  const state = duplicateStateLabel(row);
-  if (duplicate === null || state === null) return 'Nenhuma';
-  const reason = savedDecisionReason(duplicate);
+  const duplicateState = duplicateStateLabel(row);
+  const reason = duplicate === null ? null : savedDecisionReason(duplicate);
+  const state = rowState(row);
   return (
     <>
-      {state}. Comparada com: {candidateLabel(duplicate.evidence.candidate)}.
-      {duplicate.decision !== null && reason !== null && <> Motivo: {reason}</>}
+      <span className="import-row-state-label">{state}</span>
+      {duplicate !== null && duplicateState !== null && (
+        <span className="field-note">
+          {duplicateState === state ? '' : `${duplicateState}. `}
+          Comparada com: {candidateLabel(duplicate.evidence.candidate)}.
+          {duplicate.decision !== null && reason !== null && (
+            <> Motivo: {reason}</>
+          )}
+        </span>
+      )}
+      {row.errors.length > 0 && (
+        <ul aria-label="Problemas" className="import-row-errors">
+          {row.errors.map((error) => (
+            <li key={`${error.field}-${error.code}`}>
+              {rowErrorMessage(error, reviewable)}
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

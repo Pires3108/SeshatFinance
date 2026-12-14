@@ -880,6 +880,7 @@ test('suspected and exact duplicates are compared, block the confirmation until 
       await client.end();
     }
   };
+  // No API lets a manual entry carry an external id: set by SQL, it stands in for an earlier import.
   await database((client) =>
     client.query('UPDATE transactions SET external_id = $1 WHERE id = $2', [
       'A2',
