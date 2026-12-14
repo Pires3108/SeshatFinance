@@ -411,6 +411,12 @@ export class ConfirmImportBatchUseCase {
       command.actorId,
     );
     if (batch === null) throw new ImportBatchNotFoundError();
+    if (batch.status === 'confirmed') {
+      // A retry with the same key can read the batch just after the original
+      // request committed: answer with the stored result, not a refusal.
+      const committed = await this.batches.findIdempotentResponse(request);
+      if (committed !== null) return parseImportConfirmationResponse(committed);
+    }
     if (batch.status !== 'preview') throw new ImportBatchNotStagedError();
     if (batch.version !== command.version) throw new ImportBatchConflictError();
 
