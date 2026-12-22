@@ -16,7 +16,7 @@ import {
 } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 
-import { acquireSharedApiPort, stopApi } from './support/shared-api-port';
+import { acquireSharedApiPort, stopSharedApi } from './support/shared-api-port';
 
 /**
  * US-067 / SESHAT-83: monthly and yearly series with an accessible chart and
@@ -94,9 +94,7 @@ test.beforeAll(async (): Promise<void> => {
 });
 
 test.afterAll(async (): Promise<void> => {
-  await stopApi(api);
-  await container?.stop();
-  await releaseApiPort?.();
+  await stopSharedApi(api, container, releaseApiPort);
 });
 
 test.beforeEach(async ({ context }) => {

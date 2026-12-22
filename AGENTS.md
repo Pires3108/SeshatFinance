@@ -53,6 +53,8 @@ Keep new agent checkouts, worktrees, and development artifacts for this project 
 - Test affected financial invariants for changes to balances, statements, installments, forecasts, imports, or net worth.
 - Use unit tests for Domain, PostgreSQL integration tests for persistence, and Playwright for critical journeys.
 - Run formatting, lint, type checking, and affected tests before completion.
+- CI (`.github/workflows/ci.yml`) runs the gates in parallel jobs: `static`, `unit`, `e2e` (two Playwright shards), `integration` (two database shards) and `integration-rest`. The final `quality` job is the only check required by `main` and passes only when every other job succeeded. After an unrelated failure, use `gh run rerun <run-id> --failed`: it repeats only the failed jobs and `quality`.
+- To add, move, or remove a CI gate, change `requiredGates` in `tools/verify-ci-gates.mjs` in the same pull request. `pnpm test:ci` and `pnpm test` reject a workflow that lost a gate.
 - If Docker or Testcontainers reports that no container runtime is available, start Docker Desktop, wait for the engine to become ready, and rerun the affected integration tests before reporting an environment limitation or leaving the verification pending.
 
 ## Change discipline

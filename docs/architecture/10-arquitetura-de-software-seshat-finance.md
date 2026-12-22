@@ -149,7 +149,7 @@ Não haverá banco analítico separado no MVP.
 
 Fluxo:
 
-1. upload temporário;
+1. upload lido em memória; só o PDF que precisa de OCR é guardado, cifrado e por no máximo 1 hora (ADR-051, ADR-052);
 2. validação;
 3. criação do lote;
 4. parsing ou OCR;

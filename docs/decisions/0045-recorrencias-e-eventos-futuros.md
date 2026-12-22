@@ -190,3 +190,7 @@ As decisões do titular do produto de 30/11/2026 fecham essas lacunas. A Seshat 
 - **Arquivar o opcional só aos 14 dias:** descartada, porque mantém por duas semanas na lista ativa um evento que o usuário já não espera.
 - **Arquivar e purgar em 48 horas:** descartada, porque perde o prazo de consulta do RNF-057.
 - **Calcular cada data a partir da anterior:** descartada, porque um mês curto deslocaria todas as ocorrências seguintes.
+
+## Adendo de 22/12/2026 — notificações
+
+O RII-023 foi decidido na [ADR-054](0054-notificacoes-internas.md). A parte "notificável" do CA-011, do RF-086 e da US-063 deixa de estar bloqueada: a obrigação pendente gera notificação interna quando faltam até 3 dias para o vencimento e quando vence. As condições exatas são definição técnica da ADR-054, não decidida pelo product owner. A implementação fica nas US-086 e US-087. As menções anteriores ao bloqueio descrevem a Sprint 10.
