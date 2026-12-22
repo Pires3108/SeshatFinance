@@ -52,9 +52,6 @@ const credentialsSchema = z.object({
   password: z.string().min(1).max(1024),
 });
 
-// Lower case, as PostgreSQL returns it, so the current session is recognized.
-const sessionIdSchema = z.uuid().toLowerCase();
-
 type Credentials = z.infer<typeof credentialsSchema>;
 
 const COOKIE_NAME = '__Host-seshat_session';
@@ -188,15 +185,17 @@ export class SessionController {
   @Delete('others')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Close all other browser sessions' })
+  @ApiNoContentResponse({ description: 'Other sessions closed' })
+  @ApiUnauthorizedResponse({ description: 'Session missing or ended' })
+  @ApiServiceUnavailableResponse({ description: 'Session storage unavailable' })
   public async closeOtherSessions(
     @Req() request: FastifyRequest,
   ): Promise<void> {
-    const token = readSessionCookie(request.headers.cookie);
-    if (token === undefined) throw new UnauthorizedException();
+    const token = requireSessionToken(request);
     try {
       await this.sessions.revokeOtherSessions(token);
-    } catch {
-      throw new UnauthorizedException();
+    } catch (error) {
+      throw mapSessionError(error);
     }
   }
 
@@ -253,7 +252,8 @@ export class SessionController {
   @ApiNotFoundResponse({ description: 'Owned session was not found' })
   @ApiServiceUnavailableResponse({ description: 'Session storage unavailable' })
   public async closeSession(
-    @Param('id', new ZodValidationPipe(sessionIdSchema)) id: string,
+    // Lower case, as PostgreSQL returns it, to recognize the current session.
+    @Param('id', new ZodValidationPipe(z.uuid().toLowerCase())) id: string,
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<void> {

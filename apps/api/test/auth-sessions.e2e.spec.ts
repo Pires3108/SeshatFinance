@@ -149,13 +149,20 @@ describe('API browser sessions', () => {
     const listActive = vi.fn<OpaqueSessionService['listActive']>();
     const revokeAllSessions =
       vi.fn<OpaqueSessionService['revokeAllSessions']>();
+    const revokeOtherSessions =
+      vi.fn<OpaqueSessionService['revokeOtherSessions']>();
     const revokeOwnedSession =
       vi.fn<OpaqueSessionService['revokeOwnedSession']>();
 
     async function start(): Promise<NestFastifyApplication> {
       const module = await Test.createTestingModule({ imports: [AppModule] })
         .overrideProvider(OpaqueSessionService)
-        .useValue({ listActive, revokeAllSessions, revokeOwnedSession })
+        .useValue({
+          listActive,
+          revokeAllSessions,
+          revokeOtherSessions,
+          revokeOwnedSession,
+        })
         .compile();
       application = module.createNestApplication<NestFastifyApplication>(
         new FastifyAdapter(),
@@ -169,6 +176,7 @@ describe('API browser sessions', () => {
     const routes = [
       ['GET', '/api/v1/auth/sessions/active'],
       ['DELETE', '/api/v1/auth/sessions/all'],
+      ['DELETE', '/api/v1/auth/sessions/others'],
       ['DELETE', `/api/v1/auth/sessions/${sessionId}`],
     ] as const;
 
@@ -254,6 +262,7 @@ describe('API browser sessions', () => {
         for (const operation of [
           listActive,
           revokeAllSessions,
+          revokeOtherSessions,
           revokeOwnedSession,
         ])
           operation.mockRejectedValue(error);

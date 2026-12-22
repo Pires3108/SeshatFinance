@@ -30,9 +30,9 @@ Todas ficam em `/api/v1/auth/sessions` e autenticam pelo cookie de sessão.
 | `GET /active`    | Lista as sessões ativas do titular: id opaco, dispositivo, criação, última atividade e se é a atual. A atual vem primeiro; as demais, da mais recente à mais antiga. |
 | `DELETE /all`    | Encerra todas e expira o cookie.                                                                                                                                     |
 | `DELETE /:id`    | Encerra uma. Se for a atual, expira o cookie. Repetir a chamada responde 204, sem novo evento.                                                                       |
-| `DELETE /others` | Já existia, sem mudança de comportamento. Passa a gerar evento.                                                                                                      |
+| `DELETE /others` | Já existia. Passa a gerar evento e a responder 503 quando o banco falha.                                                                                             |
 
-Uma sessão inexistente e a de outro titular recebem a mesma resposta 404. Nas rotas novas, uma falha do banco responde 503, para não parecer que a sessão terminou.
+Uma sessão inexistente e a de outro titular recebem a mesma resposta 404. Nessas quatro rotas, uma falha do banco responde 503, para não parecer que a sessão terminou.
 
 ### Definição técnica
 
@@ -51,7 +51,7 @@ Uma sessão inexistente e a de outro titular recebem a mesma resposta 404. Nas r
 - Consultar a lista conta como atividade e renova os 30 minutos da sessão atual.
 - Relógios com mais de 5 segundos de diferença ainda causam recusas. As instâncias precisam de sincronização (NTP).
 - Diferente da cadeia financeira, `security_events` não detecta adulteração por quem tem acesso total ao banco.
-- **Fora deste escopo:** tentativas de login recusadas não geram evento, e ainda não há consulta dos eventos nem limpeza automática. As rotas antigas `GET /` e `DELETE /others` ainda respondem 401 quando o banco falha.
+- **Fora deste escopo:** tentativas de login recusadas não geram evento, e ainda não há consulta dos eventos nem limpeza automática. A rota `GET /`, que só verifica a sessão, ainda responde 401 quando o banco falha; a tela de entrada trata as duas respostas do mesmo modo.
 
 ## Alternativas consideradas
 

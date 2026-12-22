@@ -137,6 +137,7 @@ describe('SessionController', () => {
       return new SessionController(authentication({ authenticate: vi.fn() }), {
         listActive: reject,
         revokeAllSessions: reject,
+        revokeOtherSessions: reject,
         revokeOwnedSession: reject,
       } as unknown as OpaqueSessionService);
     };
@@ -153,6 +154,9 @@ describe('SessionController', () => {
       const controller = failing(error);
       await expect(
         controller.listActiveSessions(request),
+      ).rejects.toBeInstanceOf(expected);
+      await expect(
+        controller.closeOtherSessions(request),
       ).rejects.toBeInstanceOf(expected);
       await expect(
         controller.closeAllSessions(request, reply),
