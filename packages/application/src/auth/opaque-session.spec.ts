@@ -1,152 +1,259 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   InvalidOpaqueSessionError,
   OpaqueSessionService,
+  OwnedSessionNotFoundError,
+  SESSION_CLOCK_SKEW_TOLERANCE_MS,
   isSessionActive,
   type OpaqueSession,
   type OpaqueSessionRepository,
 } from './opaque-session.js';
+import type { SecurityEvent } from './security-event.js';
+import { unidentifiedSessionDevice } from './session-device.js';
 
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const createdAt = new Date('2026-09-29T12:00:00.000Z');
+const userId = '00000000-0000-4000-8000-000000000002';
+const correlationId = '00000000-0000-4000-8000-0000000000c1';
 const session: OpaqueSession = {
   id: '00000000-0000-4000-8000-000000000001',
-  userId: '00000000-0000-4000-8000-000000000002',
-  tokenHash: 'hash',
+  userId,
+  tokenHash: 'hash:raw-token',
   createdAt,
   lastSeenAt: createdAt,
   revokedAt: null,
+  device: { browser: 'firefox', operatingSystem: 'linux' },
 };
 
-describe('opaque session policy', () => {
-  it('expires at the inactivity and absolute boundaries', () => {
-    expect(
-      isSessionActive(session, new Date(createdAt.getTime() + 29 * 60_000)),
-    ).toBe(true);
-    expect(
-      isSessionActive(session, new Date(createdAt.getTime() + 30 * 60_000)),
-    ).toBe(false);
-    expect(
-      isSessionActive(
-        {
-          ...session,
-          lastSeenAt: new Date(
-            createdAt.getTime() + 11 * 60 * 60_000 + 45 * 60_000,
-          ),
-        },
-        new Date(createdAt.getTime() + 12 * 60 * 60_000),
-      ),
-    ).toBe(false);
+function after(milliseconds: number): Date {
+  return new Date(createdAt.getTime() + milliseconds);
+}
+
+describe('opaque session limits', () => {
+  it('expires at exactly 30 minutes without activity', () => {
+    expect(isSessionActive(session, after(30 * MINUTE - 1))).toBe(true);
+    expect(isSessionActive(session, after(30 * MINUTE))).toBe(false);
+  });
+
+  it('expires at exactly 12 hours despite recent activity', () => {
+    const used = { ...session, lastSeenAt: after(12 * HOUR - MINUTE) };
+    expect(isSessionActive(used, after(12 * HOUR - 1))).toBe(true);
+    expect(isSessionActive(used, after(12 * HOUR))).toBe(false);
+  });
+
+  it('refuses a revoked session', () => {
     expect(
       isSessionActive({ ...session, revokedAt: createdAt }, createdAt),
     ).toBe(false);
   });
 
-  it('stores only a token hash and rejects a concurrent revocation', async () => {
-    const create = vi
-      .fn<OpaqueSessionRepository['create']>()
-      .mockResolvedValue();
-    const findByTokenHash = vi
-      .fn<OpaqueSessionRepository['findByTokenHash']>()
-      .mockResolvedValue(session);
-    const touchIfActive = vi
-      .fn<OpaqueSessionRepository['touchIfActive']>()
-      .mockResolvedValue(false);
-    const service = new OpaqueSessionService(
+  it('accepts instants written by an instance whose clock is slightly ahead', () => {
+    const tolerance = SESSION_CLOCK_SKEW_TOLERANCE_MS;
+    expect(isSessionActive(session, after(-tolerance))).toBe(true);
+    expect(isSessionActive(session, after(-tolerance - 1))).toBe(false);
+    const touchedAhead = { ...session, lastSeenAt: after(MINUTE + tolerance) };
+    expect(isSessionActive(touchedAhead, after(MINUTE))).toBe(true);
+    expect(isSessionActive(touchedAhead, after(MINUTE - 1))).toBe(false);
+  });
+});
+
+describe('OpaqueSessionService', () => {
+  const create = vi.fn<OpaqueSessionRepository['create']>();
+  const findByTokenHash = vi.fn<OpaqueSessionRepository['findByTokenHash']>();
+  const touchIfActive = vi.fn<OpaqueSessionRepository['touchIfActive']>();
+  const listActiveForUser =
+    vi.fn<OpaqueSessionRepository['listActiveForUser']>();
+  const revokeOwned = vi.fn<OpaqueSessionRepository['revokeOwned']>();
+  const revokeOthers = vi.fn<OpaqueSessionRepository['revokeOthers']>();
+  const revokeAll = vi.fn<OpaqueSessionRepository['revokeAll']>();
+  let now: Date;
+  let generated: number;
+  let service: OpaqueSessionService;
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    findByTokenHash.mockResolvedValue(session);
+    touchIfActive.mockResolvedValue(true);
+    revokeOwned.mockResolvedValue(true);
+    now = createdAt;
+    generated = 0;
+    service = new OpaqueSessionService(
       {
+        ready: (): Promise<void> => Promise.resolve(),
         create,
         findByTokenHash,
         touchIfActive,
-        revoke: vi.fn(),
-        revokeOthers: vi.fn(),
-        revokeAll: vi.fn(),
-        ready: vi.fn().mockResolvedValue(undefined),
+        listActiveForUser,
+        revokeOwned,
+        revokeOthers,
+        revokeAll,
       },
-      { generate: () => 'raw-token', hash: () => 'hash' },
-      { now: () => createdAt },
-      { generate: () => session.id },
+      {
+        generate: (): string => 'raw-token',
+        hash: (token): string => `hash:${token}`,
+      },
+      { now: (): Date => now },
+      { generate: (): string => `id-${String((generated += 1))}` },
+      { currentCorrelationId: (): string => correlationId },
     );
+  });
 
-    expect(await service.issue(session.userId)).toEqual({
+  function event(
+    values: Pick<SecurityEvent, 'action' | 'sessionId'> &
+      Partial<SecurityEvent>,
+  ): SecurityEvent {
+    return {
+      id: 'id-1',
+      userId,
+      result: 'succeeded',
+      occurredAt: now,
+      correlationId,
+      ...values,
+    };
+  }
+
+  it('issues a session with its login event and without the raw token', async () => {
+    const device = { browser: 'edge', operatingSystem: 'windows' } as const;
+    expect(await service.issue(userId, device)).toEqual({
       token: 'raw-token',
-      expiresAt: new Date(createdAt.getTime() + 12 * 60 * 60_000),
+      expiresAt: after(12 * HOUR),
     });
     expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ tokenHash: 'hash' }),
+      {
+        ...session,
+        id: 'id-1',
+        tokenHash: 'hash:raw-token',
+        device,
+      },
+      event({ id: 'id-2', action: 'login', sessionId: 'id-1' }),
     );
-    expect(JSON.stringify(create.mock.calls[0])).not.toContain('raw-token');
+    expect(JSON.stringify(create.mock.calls)).not.toContain('"raw-token"');
+  });
+
+  it('issues a session for an unidentified device', async () => {
+    await service.issue(userId);
+    expect(create.mock.calls[0]?.[0].device).toEqual(unidentifiedSessionDevice);
+  });
+
+  it('refuses a session revoked between the read and the touch', async () => {
+    touchIfActive.mockResolvedValue(false);
     await expect(service.resolve('raw-token')).rejects.toBeInstanceOf(
       InvalidOpaqueSessionError,
     );
   });
 
-  it('closes other sessions only after validating the requesting session', async () => {
-    const revokeOthers = vi
-      .fn<OpaqueSessionRepository['revokeOthers']>()
-      .mockResolvedValue();
-    const service = new OpaqueSessionService(
-      {
-        create: vi.fn(),
-        findByTokenHash: vi.fn().mockResolvedValue(session),
-        touchIfActive: vi.fn().mockResolvedValue(true),
-        revoke: vi.fn(),
-        revokeOthers,
-        revokeAll: vi.fn(),
-        ready: vi.fn().mockResolvedValue(undefined),
-      },
-      { generate: () => 'raw-token', hash: () => 'hash' },
-      { now: () => createdAt },
-      { generate: () => session.id },
+  it('resolves until the inactivity limit read from the injected clock', async () => {
+    now = after(30 * MINUTE - 1);
+    await expect(service.resolve('raw-token')).resolves.toBe(userId);
+    now = after(30 * MINUTE);
+    await expect(service.resolve('raw-token')).rejects.toBeInstanceOf(
+      InvalidOpaqueSessionError,
     );
+    expect(touchIfActive).toHaveBeenCalledOnce();
+  });
+
+  it('lists the current session first and then the most recent activity', async () => {
+    const listed = (id: string, minutes: number): OpaqueSession => ({
+      ...session,
+      id,
+      lastSeenAt: after(minutes * MINUTE),
+    });
+    now = after(10 * MINUTE);
+    listActiveForUser.mockResolvedValue([
+      listed('older', 1),
+      listed('newer', 9),
+      listed(session.id, 0),
+    ]);
+    const sessions = await service.listActive('raw-token');
+    expect(sessions.map(({ id, current }) => [id, current])).toEqual([
+      [session.id, true],
+      ['newer', false],
+      ['older', false],
+    ]);
+    expect(Object.keys(sessions[0] ?? {}).sort()).toEqual([
+      'createdAt',
+      'current',
+      'device',
+      'id',
+      'lastSeenAt',
+    ]);
+    expect(listActiveForUser).toHaveBeenCalledWith(userId, now);
+  });
+
+  it('closes one session of the authenticated user only', async () => {
+    expect(await service.revokeOwnedSession('raw-token', 'other')).toEqual({
+      current: false,
+    });
+    expect(revokeOwned).toHaveBeenCalledWith(
+      'other',
+      event({ action: 'session_revoked', sessionId: 'other' }),
+    );
+    expect(await service.revokeOwnedSession('raw-token', session.id)).toEqual({
+      current: true,
+    });
+  });
+
+  it('reports an unknown or foreign session as not found', async () => {
+    revokeOwned.mockResolvedValue(false);
+    await expect(
+      service.revokeOwnedSession('raw-token', 'foreign'),
+    ).rejects.toBeInstanceOf(OwnedSessionNotFoundError);
+  });
+
+  it('closes the others, all, or every session after a recovery', async () => {
     await service.revokeOtherSessions('raw-token');
     expect(revokeOthers).toHaveBeenCalledWith(
-      session.userId,
       session.id,
-      createdAt,
+      event({ action: 'other_sessions_revoked', sessionId: null }),
+    );
+    await service.revokeAllSessions('raw-token');
+    expect(revokeAll).toHaveBeenLastCalledWith(
+      event({ id: 'id-2', action: 'all_sessions_revoked', sessionId: null }),
+    );
+    await service.revokeAllForUser(userId);
+    expect(revokeAll).toHaveBeenLastCalledWith(
+      event({
+        id: 'id-3',
+        action: 'recovery_sessions_revoked',
+        sessionId: null,
+      }),
     );
   });
 
-  it('does not close remote sessions when the requesting session expired', async () => {
-    const revokeOthers = vi.fn<OpaqueSessionRepository['revokeOthers']>();
-    const service = new OpaqueSessionService(
-      {
-        create: vi.fn(),
-        findByTokenHash: vi.fn().mockResolvedValue(session),
-        touchIfActive: vi.fn(),
-        revoke: vi.fn(),
-        revokeOthers,
-        revokeAll: vi.fn(),
-        ready: vi.fn().mockResolvedValue(undefined),
-      },
-      { generate: () => 'raw-token', hash: () => 'hash' },
-      { now: () => new Date(createdAt.getTime() + 30 * 60_000) },
-      { generate: () => session.id },
+  it('signs out a known session and ignores an unknown token', async () => {
+    await service.revoke('raw-token');
+    expect(revokeOwned).toHaveBeenCalledWith(
+      session.id,
+      event({ action: 'logout', sessionId: session.id }),
     );
-    await expect(
-      service.revokeOtherSessions('raw-token'),
-    ).rejects.toBeInstanceOf(InvalidOpaqueSessionError);
+    findByTokenHash.mockResolvedValue(null);
+    await service.revoke('unknown');
+    expect(revokeOwned).toHaveBeenCalledOnce();
+  });
+
+  it('changes nothing when the requesting session expired', async () => {
+    now = after(30 * MINUTE);
+    for (const operation of [
+      (): Promise<unknown> => service.listActive('raw-token'),
+      (): Promise<unknown> => service.revokeOwnedSession('raw-token', 'other'),
+      (): Promise<unknown> => service.revokeOtherSessions('raw-token'),
+      (): Promise<unknown> => service.revokeAllSessions('raw-token'),
+    ]) {
+      await expect(operation()).rejects.toBeInstanceOf(
+        InvalidOpaqueSessionError,
+      );
+    }
+    expect(listActiveForUser).not.toHaveBeenCalled();
+    expect(revokeOwned).not.toHaveBeenCalled();
     expect(revokeOthers).not.toHaveBeenCalled();
+    expect(revokeAll).not.toHaveBeenCalled();
   });
 
-  it('revokes every browser session for a recovered identity', async () => {
-    const revokeAll = vi
-      .fn<OpaqueSessionRepository['revokeAll']>()
-      .mockResolvedValue();
-    const service = new OpaqueSessionService(
-      {
-        create: vi.fn(),
-        findByTokenHash: vi.fn(),
-        touchIfActive: vi.fn(),
-        revoke: vi.fn(),
-        revokeOthers: vi.fn(),
-        revokeAll,
-        ready: vi.fn().mockResolvedValue(undefined),
-      },
-      { generate: () => 'raw-token', hash: () => 'hash' },
-      { now: () => createdAt },
-      { generate: () => session.id },
-    );
-    await service.revokeAllForUser(session.userId);
-    expect(revokeAll).toHaveBeenCalledWith(session.userId, createdAt);
+  it('does not turn a storage failure into an invalid session', async () => {
+    const failure = new Error('storage unavailable');
+    findByTokenHash.mockRejectedValue(failure);
+    await expect(service.listActive('raw-token')).rejects.toBe(failure);
   });
 });

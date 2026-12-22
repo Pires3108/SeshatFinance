@@ -2037,14 +2037,21 @@ function statementParsers(): StatementParserRegistry {
         ),
     },
     {
-      inject: [LazyOpaqueSessionRepository],
+      inject: [LazyOpaqueSessionRepository, CorrelationContext],
       provide: OpaqueSessionService,
-      useFactory: (sessions: OpaqueSessionRepository): OpaqueSessionService =>
+      useFactory: (
+        sessions: OpaqueSessionRepository,
+        correlation: CorrelationContext,
+      ): OpaqueSessionService =>
         new OpaqueSessionService(
           sessions,
           new CryptoOpaqueSessionTokens(),
           new SystemClock(),
           new SystemIdentifierGenerator(),
+          {
+            currentCorrelationId: (): string | null =>
+              correlation.getCorrelationId() ?? null,
+          },
         ),
     },
     {
