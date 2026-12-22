@@ -186,6 +186,10 @@ export function EventManager({
   // One Idempotency-Key per creation attempt: resending the same data after a
   // failure reuses it, so a retry never registers the event twice.
   const attempt = useRef<Attempt | null>(null);
+  // The list on screen belongs to the latest request and to the current view:
+  // a slower, older response must never replace it.
+  const requestRef = useRef<AbortController | null>(null);
+  const viewRef = useRef<EventView>(initialView);
   const today = localToday();
   const maxDate = dayBefore(horizonEnd(today));
 
@@ -275,15 +279,21 @@ export function EventManager({
   }
 
   const load = useCallback(async (): Promise<void> => {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
     try {
-      const response = await fetch(`/api/forecast-events?lifecycle=${view}`, {
-        cache: 'no-store',
-      });
+      const response = await fetch(
+        `/api/forecast-events?lifecycle=${viewRef.current}`,
+        { cache: 'no-store', signal: controller.signal },
+      );
+      if (controller.signal.aborted) return;
       if (response.status === 401) {
         setState('unauthorized');
         return;
       }
       const data: unknown = response.ok ? await response.json() : null;
+      if (requestRef.current !== controller) return;
       if (!isForecastEventList(data)) {
         setState('unavailable');
         return;
@@ -291,9 +301,10 @@ export function EventManager({
       setEvents(data);
       setState('ready');
     } catch {
+      if (controller.signal.aborted) return;
       setState('unavailable');
     }
-  }, [view]);
+  }, []);
 
   const loadOptions = useCallback(async (): Promise<void> => {
     const [accountData, categoryData, costCenterData, profile] =
@@ -318,8 +329,10 @@ export function EventManager({
   }, []);
 
   useEffect(() => {
+    viewRef.current = view;
     void load();
-  }, [load]);
+    return () => requestRef.current?.abort();
+  }, [load, view]);
 
   useEffect(() => {
     if (creating) void loadOptions();
