@@ -15,11 +15,13 @@ import { statusLabel } from './import-messages';
 import {
   canReverse,
   closedMessage,
+  DEPENDENT_RECORDS_TIME_LIMIT_MS,
   dependencyGroups,
   dependencyLink,
   dependencyText,
   impactMessage,
   PERMANENT_NOTE,
+  readRecords,
   readReversal,
   RECORDS_ONLY_NOTE,
   requestReversal,
@@ -46,6 +48,8 @@ export function BatchReversal({
 }: Readonly<{ batchId: string }>): ReactNode {
   const id = useId();
   const [view, setView] = useState<ReversalView>({ kind: 'loading' });
+  /** Names of the blocking entries; they arrive after the impact. */
+  const [records, setRecords] = useState<DependentRecords>(new Map());
   const [refreshing, setRefreshing] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reversing, setReversing] = useState(false);
@@ -74,6 +78,24 @@ export function BatchReversal({
       current = false;
     };
   }, [batchId]);
+
+  useEffect(() => {
+    if (view.kind !== 'impact') return undefined;
+    let current = true;
+    const controller = new AbortController();
+    const limit = setTimeout(() => {
+      controller.abort();
+    }, DEPENDENT_RECORDS_TIME_LIMIT_MS);
+    void readRecords(view.impact, controller.signal).then((next) => {
+      clearTimeout(limit);
+      if (current) setRecords(next);
+    });
+    return () => {
+      current = false;
+      clearTimeout(limit);
+      controller.abort();
+    };
+  }, [view]);
 
   useEffect(() => {
     if (!actedRef.current) return;
@@ -265,7 +287,7 @@ export function BatchReversal({
             ) : (
               <Dependencies
                 impact={view.impact}
-                records={view.records}
+                records={records}
                 onRefresh={() => void refresh(null)}
                 refreshing={refreshing}
               />

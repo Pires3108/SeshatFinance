@@ -9,6 +9,7 @@ import {
   test,
   type APIRequestContext,
   type BrowserContext,
+  type Locator,
   type Page,
   type Response as PageResponse,
 } from '@playwright/test';
@@ -1165,6 +1166,8 @@ async function balanceOf(
 async function stageBatch(
   request: APIRequestContext,
   accountId: string,
+  fileName = 'extrato-reversao.csv',
+  content = reversalCsv,
 ): Promise<{ id: string; version: number }> {
   const response = await request.post(`${apiUrl}/api/v1/imports`, {
     headers: { ...headers, 'Idempotency-Key': randomUUID() },
@@ -1178,9 +1181,9 @@ async function stageBatch(
         version: 1,
       }),
       file: {
-        name: 'extrato-reversao.csv',
+        name: fileName,
         mimeType: 'text/csv',
-        buffer: Buffer.from(reversalCsv, 'utf8'),
+        buffer: Buffer.from(content, 'utf8'),
       },
     },
   });
@@ -1270,6 +1273,23 @@ async function uploadThroughScreen(
   );
   await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
   return (await (await uploaded).json()) as { id: string; version: number };
+}
+
+/** The row of a file in the import history. */
+function historyRow(page: Page, fileName: string): Locator {
+  return page
+    .getByRole('table', { name: 'Histórico de importações' })
+    .getByRole('row')
+    .filter({ hasText: fileName });
+}
+
+/** Holds a response until the test lets it go. */
+function gate(): { open: () => void; opened: Promise<void> } {
+  let open = (): void => undefined;
+  const opened = new Promise<void>((resolveGate) => {
+    open = resolveGate;
+  });
+  return { open, opened };
 }
 
 /** No horizontal page scroll at the supported widths. */
@@ -1795,10 +1815,25 @@ test('a goal contribution and the refund of a trashed expense prevent the revers
   const before = await balanceOf(request, accountId);
 
   await signIn(context);
+  // The impact does not wait for the name of the blocking entry.
+  const names = gate();
+  await page.route(
+    `**/api/transactions/${refund.entryTransactionId}`,
+    async (route) => {
+      await names.opened;
+      await route.continue();
+    },
+  );
   await page.goto(`/importacoes/${batch.id}/reverter`);
   await expect(
     page.getByRole('heading', { name: 'O que impede a reversão' }),
   ).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page.getByRole('link', {
+      name: /^Abrir as movimentações da conta: Reembolso ou compensação/u,
+    }),
+  ).toBeVisible();
+  names.open();
   await expect(
     page.getByRole('heading', { name: 'Contribuição para meta' }),
   ).toBeVisible();
@@ -1947,6 +1982,31 @@ test('the import history is paged by keyboard and explains empty, failed and exp
   await expect(page.getByText(/^Mostrando 1–10 de/u)).toBeVisible();
   await expect(failure).toHaveCount(0);
 
+  // A page that arrives after a preview was resumed changes nothing.
+  const late = gate();
+  await page.route(/\/api\/imports\?offset=10/u, async (route) => {
+    await late.opened;
+    await route.continue();
+  });
+  await older.click();
+  await rows
+    .nth(1)
+    .getByRole('button', { name: /^Continuar revisão/u })
+    .click();
+  const preview = page.getByRole('heading', {
+    name: '3. Prévia da importação',
+  });
+  await expect(preview).toBeFocused();
+  const arrived = page.waitForResponse(/\/api\/imports\?offset=10/u);
+  late.open();
+  await (await arrived).finished();
+  await expect(
+    page.getByRole('button', { name: 'Revisar e confirmar' }),
+  ).toBeVisible();
+  await expect(preview).toBeFocused();
+  await page.getByRole('button', { name: 'Voltar às importações' }).click();
+  await expect(page.getByText(/^Mostrando 1–10 de/u)).toBeVisible();
+
   await page.route(pattern, (route) =>
     route.fulfill({ json: { items: [], limit: 10, offset: 0, totalCount: 0 } }),
   );
@@ -1959,4 +2019,211 @@ test('the import history is paged by keyboard and explains empty, failed and exp
   );
   await page.reload();
   await expect(page.getByText('Seu acesso expirou.')).toBeFocused();
+});
+
+test('a resumed preview offers the confirmation only after its rows and summary load', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta da retomada');
+  const batch = await stageBatch(request, accountId, 'extrato-retomada.csv');
+  const detailsResponse = await request.get(
+    `${apiUrl}/api/v1/imports/${batch.id}`,
+    { headers },
+  );
+  const staged = (await detailsResponse.json()) as {
+    rows: { items: { id: string; description: string }[] };
+  };
+  const market = staged.rows.items.find(
+    (row) => row.description === 'Mercado sintético',
+  );
+  const excluded = await request.post(
+    `${apiUrl}/api/v1/imports/${batch.id}/rows/${market?.id ?? ''}/exclude`,
+    { headers, data: { version: batch.version } },
+  );
+  expect(excluded.ok()).toBe(true);
+
+  await signIn(context);
+  await page.goto('/importacoes');
+  await expect(
+    page.getByText('Uma prévia sem alterações por 7 dias é descartada', {
+      exact: false,
+    }),
+  ).toBeVisible();
+  const pattern = new RegExp(`/api/imports/${batch.id}\\?`, 'u');
+  await page.route(pattern, (route) =>
+    route.fulfill({ json: { error: 'unavailable' }, status: 503 }),
+  );
+  await historyRow(page, 'extrato-retomada.csv')
+    .getByRole('button', { name: /^Continuar revisão/u })
+    .click({ timeout: 30_000 });
+  const failure = page.getByText(
+    'Não foi possível carregar as linhas da prévia.',
+  );
+  await expect(failure).toBeVisible();
+  await expect(page.getByText('extrato-retomada.csv')).toBeVisible();
+  const confirm = page.getByRole('button', { name: 'Revisar e confirmar' });
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByText('Pronto para confirmar')).toHaveCount(0);
+
+  await page.unroute(pattern);
+  await failure.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(
+    page.getByText('Pronto para confirmar: 2 lançamentos.'),
+  ).toBeVisible();
+  await expect(
+    page.getByText('O arquivo não fica guardado.', { exact: false }),
+  ).toBeVisible();
+  await confirm.click();
+  await page.getByRole('button', { name: 'Confirmar importação' }).click();
+  await expect(
+    page.getByRole('heading', { name: '4. Importação confirmada' }),
+  ).toBeFocused();
+  // Without the excluded 45.90 expense.
+  expect(await balanceOf(request, accountId)).toBe('3988.00');
+});
+
+test('late responses never replace the preview on screen nor change what is confirmed', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const lateAccountId = await createAccount(request, 'Conta A atrasada');
+  const accountId = await createAccount(request, 'Conta B retomada');
+  const lateBatch = await stageBatch(request, lateAccountId, 'lote-a.csv');
+  const batch = await stageBatch(request, accountId, 'lote-b.csv');
+  await signIn(context);
+
+  const rowsOfA = gate();
+  const patternOfA = new RegExp(`/api/imports/${lateBatch.id}\\?`, 'u');
+  await page.route(patternOfA, async (route) => {
+    await rowsOfA.opened;
+    await route.continue();
+  });
+  const analysis = gate();
+  await page.route('**/api/imports/inspect', async (route) => {
+    await analysis.opened;
+    await route.continue();
+  });
+
+  await page.goto('/importacoes');
+  await historyRow(page, 'lote-a.csv')
+    .getByRole('button', { name: /^Continuar revisão/u })
+    .click({ timeout: 30_000 });
+  await expect(page.getByText('Conta: Conta A atrasada')).toBeVisible();
+  await page.getByRole('button', { name: 'Voltar às importações' }).click();
+
+  // A file analysis is still running when the other preview is resumed.
+  await page.getByLabel('Conta', { exact: true }).selectOption(accountId);
+  await page.getByLabel('Arquivo do extrato').setInputFiles({
+    name: 'outro.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(reversalCsv, 'utf8'),
+  });
+  await page.getByRole('button', { name: 'Analisar arquivo' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Analisando arquivo…' }),
+  ).toBeDisabled();
+  await historyRow(page, 'lote-b.csv')
+    .getByRole('button', { name: /^Continuar revisão/u })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Revisar e confirmar' }),
+  ).toBeVisible();
+
+  const arrived = Promise.all([
+    page.waitForResponse(patternOfA),
+    page.waitForResponse('**/api/imports/inspect'),
+  ]);
+  rowsOfA.open();
+  analysis.open();
+  for (const response of await arrived) {
+    expect(response.ok()).toBe(true);
+    await response.finished();
+  }
+  // Give a wrong handler the time to change the screen.
+  await page.waitForTimeout(500);
+  await expect(page.getByText('Conta: Conta B retomada')).toBeVisible();
+  await expect(page.getByText('lote-b.csv')).toBeVisible();
+  await expect(page.getByText('lote-a.csv')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /^2\. /u })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Revisar e confirmar' }).click();
+  const sent = page.waitForRequest(/\/api\/imports\/[^/]+\/confirm$/u);
+  await page.getByRole('button', { name: 'Confirmar importação' }).click();
+  expect(new URL((await sent).url()).pathname).toBe(
+    `/api/imports/${batch.id}/confirm`,
+  );
+  await expect(
+    page.getByRole('heading', { name: '4. Importação confirmada' }),
+  ).toBeFocused();
+  expect(await balanceOf(request, accountId)).toBe('3942.10');
+  expect(await balanceOf(request, lateAccountId)).toBe('1000.00');
+});
+
+test('the history explains failed and discarded imports and an account that is no longer active', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const archivedId = await createAccount(request, 'Conta antiga');
+  const activeId = await createAccount(request, 'Conta do próximo envio');
+  await stageBatch(request, archivedId, 'conta-arquivada.csv');
+  await stageBatch(
+    request,
+    activeId,
+    'sem-linhas.csv',
+    'Quando;O que;Quanto;Codigo',
+  );
+  const abandoned = await stageBatch(request, activeId, 'descartado.csv');
+  const discarded = await request.post(
+    `${apiUrl}/api/v1/imports/${abandoned.id}/discard`,
+    { headers, data: {} },
+  );
+  expect(discarded.ok()).toBe(true);
+  const archived = await request.patch(
+    `${apiUrl}/api/v1/accounts/${archivedId}/lifecycle`,
+    { headers, data: { action: 'archive' } },
+  );
+  expect(archived.ok()).toBe(true);
+
+  await signIn(context);
+  const inactive = /\/api\/accounts\?lifecycle=archived/u;
+  await page.route(inactive, (route) =>
+    route.fulfill({ json: { error: 'unavailable' }, status: 503 }),
+  );
+  await page.goto('/importacoes');
+  const row = historyRow(page, 'conta-arquivada.csv');
+  await expect(row).toContainText('Nome da conta indisponível', {
+    timeout: 30_000,
+  });
+  await page.unroute(inactive);
+  await page.getByRole('button', { name: 'Carregar os nomes de novo' }).click();
+  await expect(row).toContainText('Conta antiga (arquivada)');
+
+  const failed = historyRow(page, 'sem-linhas.csv');
+  await expect(failed).toContainText(
+    'Falhou: O arquivo não tem linhas para importar.',
+  );
+  await expect(failed.getByRole('button')).toHaveCount(0);
+  const gone = historyRow(page, 'descartado.csv');
+  await expect(gone).toContainText('Descartada em');
+  await expect(gone.getByRole('button')).toHaveCount(0);
+  await expect(gone.getByRole('link')).toHaveCount(0);
+
+  // Resuming warns about the account and keeps the one chosen for uploads.
+  const choice = page.getByLabel('Conta', { exact: true });
+  await choice.selectOption(activeId);
+  await row.getByRole('button', { name: /^Continuar revisão/u }).click();
+  await expect(page.getByText('Conta: Conta antiga (arquivada)')).toBeVisible();
+  await expect(
+    page.getByText('Esta conta está arquivada.', { exact: false }),
+  ).toBeVisible();
+  await expectNoOverflow(page);
+  await page.getByRole('button', { name: 'Voltar às importações' }).click();
+  await expect(choice).toHaveValue(activeId);
 });

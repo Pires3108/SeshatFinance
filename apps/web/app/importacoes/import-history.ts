@@ -4,6 +4,11 @@ import type { ImportBatch } from './import-contract';
 
 export const HISTORY_PAGE_SIZE = 10;
 
+/** Days without changes after which the API discards a preview (ADR-051). */
+export const PREVIEW_RETENTION_DAYS = 7;
+
+export const PREVIEW_RETENTION_NOTE = `Uma prévia sem alterações por ${String(PREVIEW_RETENTION_DAYS)} dias é descartada automaticamente, sem lançar nada.`;
+
 /** What the holder can do next with a batch of the list; null for nothing. */
 export function historyAction(
   status: ImportBatch['status'],

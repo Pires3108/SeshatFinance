@@ -1,3 +1,4 @@
+import { displayDescription } from '../transactions/transaction-description';
 import type {
   ImportBatch,
   ImportBatchDetails,
@@ -429,6 +430,10 @@ export function canChangeMapping(status: ImportBatch['status']): boolean {
   return status !== 'confirmed' && status !== 'reversed';
 }
 
+/** A resumed preview has no file in the browser to map again. */
+export const REMAP_NOTE =
+  'O arquivo não fica guardado. Para mudar o mapeamento, descarte esta prévia e envie o arquivo de novo.';
+
 export type ReviewControlIds = Readonly<{
   filter: string;
   duplicateFilter: string;
@@ -610,7 +615,7 @@ export function comparisonLines(
     },
     {
       compared: true,
-      existing: text(candidate.description),
+      existing: text(displayDescription(candidate.description)),
       field: 'description',
       incoming: text(row.description),
       label: comparisonLabels.description,

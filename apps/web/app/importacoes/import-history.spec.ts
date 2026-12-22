@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import { isBatchPage } from './import-contract';
@@ -5,6 +8,8 @@ import {
   historyAction,
   historyRange,
   lastPageOffset,
+  PREVIEW_RETENTION_DAYS,
+  PREVIEW_RETENTION_NOTE,
   rowCountsText,
 } from './import-history';
 
@@ -42,6 +47,22 @@ describe('import history', () => {
     expect(lastPageOffset(0)).toBe(0);
     expect(lastPageOffset(10)).toBe(0);
     expect(lastPageOffset(11)).toBe(10);
+  });
+
+  it('states the retention the domain applies', () => {
+    const source = readFileSync(
+      fileURLToPath(
+        new URL(
+          '../../../../packages/domain/src/imports/import-limits.ts',
+          import.meta.url,
+        ),
+      ),
+      'utf8',
+    );
+    expect(source).toContain(
+      `IMPORT_STAGING_RETENTION_DAYS = ${String(PREVIEW_RETENTION_DAYS)};`,
+    );
+    expect(PREVIEW_RETENTION_NOTE).toContain('por 7 dias');
   });
 
   it('refuses a malformed page', () => {

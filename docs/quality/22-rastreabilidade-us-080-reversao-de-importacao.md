@@ -37,5 +37,8 @@ Jornadas Playwright com a API real: `apps/web/tests/e2e/imports.e2e.ts`. Unidade
 | ADR-055                  | Conflito de versão (resposta simulada), chave nova na versão seguinte e clique duplo com um só envio | "a stale version is explained"                                      |
 | RN-043                   | Lote revertido em outra sessão aparece como "Revertida"                                              | "a batch reversed elsewhere"; "a preview whose batch was reversed"  |
 | RF-080, RN-043           | O lote é achado no histórico, retomado, confirmado e revertido; a situação acompanha                 | "an import left in preview is found"; "the import history is paged" |
+| INV-030                  | Prévia retomada só pode ser confirmada depois de carregar linhas e resumo (503 simulado)             | "a resumed preview offers the confirmation"                         |
+| INV-030                  | Resposta atrasada de outro lote ou da análise do arquivo não troca a prévia nem o lote confirmado    | "late responses never replace"                                      |
+| RF-079                   | Lote com falha, lote descartado e conta arquivada no histórico                                       | "the history explains failed and discarded"                         |
 
 O Gherkin 3 (falha intermediária) é coberto só na integração. As jornadas não substituem a conferência visual.

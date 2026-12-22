@@ -36,13 +36,12 @@ export type DependentRecords = ReadonlyMap<string, Transaction>;
 /** Entries read to name them; the others are named by kind and date. */
 const DEPENDENT_RECORD_LIMIT = 20;
 
+/** The names may take this long; the impact is on screen meanwhile. */
+export const DEPENDENT_RECORDS_TIME_LIMIT_MS = 5_000;
+
 export type ReversalView =
   | Readonly<{ kind: 'loading' | 'unavailable' | ReversalRefusal }>
-  | Readonly<{
-      kind: 'impact';
-      impact: ImportReversalImpact;
-      records: DependentRecords;
-    }>
+  | Readonly<{ kind: 'impact'; impact: ImportReversalImpact }>
   /** Neither confirmed nor reversed: there is nothing to reverse. */
   | Readonly<{ kind: 'closed'; batch: ImportBatch }>
   | Readonly<{
@@ -76,11 +75,14 @@ async function readClosedBatch(batchId: string): Promise<ReversalView> {
     : { batch: data.batch, kind: 'closed' };
 }
 
-async function readRecord(id: string): Promise<Transaction | null> {
+async function readRecord(
+  id: string,
+  signal: AbortSignal,
+): Promise<Transaction | null> {
   try {
     const response = await fetch(
       `/api/transactions/${encodeURIComponent(id)}`,
-      { cache: 'no-store' },
+      { cache: 'no-store', signal },
     );
     const data: unknown = response.ok ? await response.json() : null;
     return isTransaction(data) ? data : null;
@@ -92,10 +94,11 @@ async function readRecord(id: string): Promise<Transaction | null> {
 /**
  * The impact has only the id and date of a blocking entry. Its title and its
  * account (a refund may be in another one) come from the entry itself; one
- * that cannot be read is left out and never hides the impact.
+ * that cannot be read, or not before the signal aborts, is left out.
  */
-async function readRecords(
+export async function readRecords(
   impact: ImportReversalImpact,
+  signal: AbortSignal,
 ): Promise<DependentRecords> {
   const ids = new Set(
     impact.dependencies.items.flatMap((item) =>
@@ -103,7 +106,9 @@ async function readRecords(
     ),
   );
   const records = await Promise.all(
-    [...ids].slice(0, DEPENDENT_RECORD_LIMIT).map(readRecord),
+    [...ids]
+      .slice(0, DEPENDENT_RECORD_LIMIT)
+      .map((id) => readRecord(id, signal)),
   );
   const byId = new Map<string, Transaction>();
   for (const record of records)
@@ -122,7 +127,7 @@ export async function readReversal(batchId: string): Promise<ReversalView> {
     if (response.status === 422) return await readClosedBatch(id);
     const data: unknown = response.ok ? await response.json() : null;
     return isReversalImpact(data)
-      ? { impact: data, kind: 'impact', records: await readRecords(data) }
+      ? { impact: data, kind: 'impact' }
       : { kind: 'unavailable' };
   } catch {
     return { kind: 'unavailable' };

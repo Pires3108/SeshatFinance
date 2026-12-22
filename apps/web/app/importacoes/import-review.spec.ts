@@ -13,6 +13,7 @@ import {
   type ImportRowDuplicate,
   type ImportSummary,
 } from './import-contract';
+import { STORED_ADJUSTMENT_DESCRIPTION } from '../transactions/transaction-description';
 import { rowErrorMessage } from './import-messages';
 import {
   candidateLabel,
@@ -647,6 +648,24 @@ describe('duplicate review (US-075)', () => {
       matched: true,
     });
     expect(lines[4]).toMatchObject({ matched: false });
+    const adjustment = comparisonLines(
+      {
+        ...suspicious,
+        duplicate: {
+          ...suspicion,
+          evidence: {
+            ...suspicion.evidence,
+            candidate: {
+              ...suspicion.evidence.candidate,
+              description: STORED_ADJUSTMENT_DESCRIPTION,
+            },
+          },
+        },
+      },
+      'BRL',
+      2,
+    );
+    expect(adjustment[3]).toMatchObject({ existing: 'Ajuste de saldo' });
     const exact = comparisonLines(
       {
         ...suspicious,

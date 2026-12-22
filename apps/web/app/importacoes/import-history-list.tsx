@@ -10,10 +10,12 @@ import {
   type ReactNode,
 } from 'react';
 
+import type { Account, AccountWithBalance } from '../accounts/account-contract';
 import {
-  isAccountWithBalance,
-  type AccountWithBalance,
-} from '../accounts/account-contract';
+  accountLabel,
+  findAccount,
+  type AccountsState,
+} from './import-accounts';
 import {
   isBatchPage,
   type ImportBatch,
@@ -24,6 +26,7 @@ import {
   historyAction,
   historyRange,
   lastPageOffset,
+  PREVIEW_RETENTION_NOTE,
   rowCountsText,
 } from './import-history';
 import { failureMessage, statusLabel } from './import-messages';
@@ -32,6 +35,11 @@ type Props = Readonly<{
   /** Active accounts the page already loaded. */
   accounts: readonly AccountWithBalance[];
   accountsReady: boolean;
+  /** Archived and trashed accounts read so far. */
+  inactive: ReadonlyMap<string, Account>;
+  namesState: AccountsState;
+  /** Asks for accounts that are not among the active ones. */
+  onAccountsNeeded: (accountIds: readonly string[]) => void;
   onResume: (batch: ImportBatch) => void;
   /** Handles 401 and 403 for the whole page; true when it did. */
   onExpire: (status: number) => boolean;
@@ -55,24 +63,6 @@ async function readPage(
   }
 }
 
-/** Names of accounts outside the active list; empty when unavailable. */
-async function readInactiveNames(): Promise<ReadonlyMap<string, string>> {
-  const names = new Map<string, string>();
-  for (const lifecycle of ['archived', 'trashed']) {
-    try {
-      const response = await fetch(`/api/accounts?lifecycle=${lifecycle}`, {
-        cache: 'no-store',
-      });
-      const data: unknown = response.ok ? await response.json() : null;
-      if (Array.isArray(data) && data.every(isAccountWithBalance))
-        for (const { account } of data) names.set(account.id, account.name);
-    } catch {
-      // The list stays useful without the name.
-    }
-  }
-  return names;
-}
-
 function formatInstant(value: string): string {
   return new Date(value).toLocaleString('pt-BR', {
     dateStyle: 'short',
@@ -87,6 +77,9 @@ function formatInstant(value: string): string {
 export function ImportHistoryList({
   accounts,
   accountsReady,
+  inactive,
+  namesState,
+  onAccountsNeeded,
   onResume,
   onExpire,
 }: Props): ReactNode {
@@ -96,14 +89,9 @@ export function ImportHistoryList({
   const [loading, setLoading] = useState(true);
   /** Offset of the page that failed to load; null when none did. */
   const [failedOffset, setFailedOffset] = useState<number | null>(null);
-  const [inactiveNames, setInactiveNames] = useState<ReadonlyMap<
-    string,
-    string
-  > | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   /** Only the latest request may change the list. */
   const requestRef = useRef(0);
-  const namesAskedRef = useRef(false);
 
   const load = useCallback(
     async (nextOffset: number, focus: boolean): Promise<void> => {
@@ -142,21 +130,22 @@ export function ImportHistoryList({
     };
   }, [load]);
 
+  // Every page that loads asks again for the accounts still unnamed.
   useEffect(() => {
-    if (page === null || !accountsReady || namesAskedRef.current) return;
+    if (page === null || !accountsReady) return;
     const known = new Set(accounts.map(({ account }) => account.id));
-    if (page.items.every((batch) => known.has(batch.accountId))) return;
-    namesAskedRef.current = true;
-    void readInactiveNames().then(setInactiveNames);
-  }, [accounts, accountsReady, page]);
+    const missing = page.items
+      .map((batch) => batch.accountId)
+      .filter((accountId) => !known.has(accountId));
+    if (missing.length > 0) onAccountsNeeded(missing);
+  }, [accounts, accountsReady, onAccountsNeeded, page]);
 
-  function accountName(accountId: string): string {
-    return (
-      accounts.find(({ account }) => account.id === accountId)?.account.name ??
-      inactiveNames?.get(accountId) ??
-      'Conta não identificada'
-    );
-  }
+  const namesMissing =
+    accountsReady &&
+    namesState === 'unavailable' &&
+    page?.items.some(
+      (batch) => findAccount(batch.accountId, accounts, inactive) === null,
+    ) === true;
 
   function goTo(nextOffset: number): void {
     if (!loading) void load(nextOffset, true);
@@ -168,6 +157,7 @@ export function ImportHistoryList({
       <h2 id={`${id}-title`} ref={headingRef} tabIndex={-1}>
         Histórico de importações
       </h2>
+      <p className="field-note">{PREVIEW_RETENTION_NOTE}</p>
       {/* Not a status role: the import above announces its own results. */}
       <p aria-live="polite" className="field-note" id={`${id}-range`}>
         {loading
@@ -181,6 +171,14 @@ export function ImportHistoryList({
           Não foi possível carregar o histórico de importações.{' '}
           <button onClick={() => void load(failedOffset, true)} type="button">
             Tentar novamente
+          </button>
+        </p>
+      )}
+      {namesMissing && !loading && (
+        <p className="field-note">
+          Não foi possível carregar o nome de algumas contas.{' '}
+          <button onClick={() => void load(offset, true)} type="button">
+            Carregar os nomes de novo
           </button>
         </p>
       )}
@@ -216,7 +214,12 @@ export function ImportHistoryList({
                     <th data-label="Arquivo" scope="row">
                       {batch.fileName}
                     </th>
-                    <td data-label="Conta">{accountName(batch.accountId)}</td>
+                    <td data-label="Conta">
+                      {accountLabel(
+                        findAccount(batch.accountId, accounts, inactive),
+                        namesState,
+                      )}
+                    </td>
                     <td data-label="Situação">
                       {statusLabel(batch.status)}
                       {batch.status === 'failed' &&

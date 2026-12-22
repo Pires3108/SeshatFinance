@@ -20,6 +20,7 @@ import {
   dependencyText,
   impactMessage,
   PERMANENT_NOTE,
+  readRecords,
   readReversal,
   RECORDS_ONLY_NOTE,
   requestReversal,
@@ -144,7 +145,6 @@ describe('reading the impact', () => {
     expect(await readReversal(batch.id)).toEqual({
       impact: impactOf(),
       kind: 'impact',
-      records: new Map(),
     });
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith(
@@ -161,25 +161,41 @@ describe('reading the impact', () => {
     ]);
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce(Response.json(impact))
       .mockResolvedValueOnce(Response.json(refundRecord))
-      .mockResolvedValueOnce(Response.json(impact))
       .mockResolvedValueOnce(Response.json({}, { status: 404 }));
     vi.stubGlobal('fetch', fetch);
-    expect(await readReversal(batch.id)).toEqual({
-      impact,
-      kind: 'impact',
-      records: new Map([[dependentId, refundRecord]]),
-    });
+    const { signal } = new AbortController();
+    expect(await readRecords(impact, signal)).toEqual(
+      new Map([[dependentId, refundRecord]]),
+    );
     expect(fetch).toHaveBeenLastCalledWith(`/api/transactions/${dependentId}`, {
       cache: 'no-store',
+      signal,
     });
-    expect(await readReversal(batch.id)).toEqual({
-      impact,
-      kind: 'impact',
-      records: new Map(),
-    });
-    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(await readRecords(impact, signal)).toEqual(new Map());
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the impact without waiting for the names, and gives up on them', async () => {
+    const impact = impactOf([dependency('refund')]);
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(impact))
+      .mockImplementationOnce(
+        (_url: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () => {
+              reject(new Error('aborted'));
+            });
+          }),
+      );
+    vi.stubGlobal('fetch', fetch);
+    expect(await readReversal(batch.id)).toEqual({ impact, kind: 'impact' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const controller = new AbortController();
+    const records = readRecords(impact, controller.signal);
+    controller.abort();
+    expect(await records).toEqual(new Map());
   });
 
   it.each([
