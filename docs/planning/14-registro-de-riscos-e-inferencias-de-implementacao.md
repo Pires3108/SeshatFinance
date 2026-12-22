@@ -199,11 +199,11 @@ Este registro preserva decisões que não podem ser inferidas com segurança dur
 
 ### RII-021 — Contrato de portabilidade e datas da exportação
 
-- **Estado:** aberto.
-- **Referências:** RF-081 a RF-084; RN-045; US-082 a US-085; INV-035.
-- **Risco:** os requisitos fixam CSV UTF-8 separado por vírgula e datas no padrão brasileiro, mas não definem quais entidades e campos compõem cada exportação, a versão e a estrutura do JSON, a ordenação, a forma de representar valores monetários e nulos, nem o fuso que converte um instante em data brasileira. Inferir esse contrato pode gerar arquivos não importáveis, expor campos não autorizados ou deslocar registros no tempo.
-- **Decisão necessária:** aprovar o catálogo e as versões dos conjuntos exportáveis, colunas/campos e ordenação canônicas, representação de moeda/valores/nulos, tratamento de registros arquivados e da lixeira, fuso e formato de data/hora, além do comportamento para filtros sem resultado e exportações grandes.
-- **Limite atual:** não publicar endpoints nem gerar CSV, JSON, XLSX ou PDF antes da decisão. Toda futura exportação deve derivar a autorização do ator autenticado e incluir apenas dados autorizados, sem expor modelos Prisma ou arquivos privados.
+- **Estado:** decidido em 06/10/2026 e registrado no [ADR-060](../decisions/0060-contrato-de-exportacao-portatil.md); contrato, serializadores e leitura autorizada aplicados na US-082.
+- **Referências:** RF-081 a RF-084; RN-045, RN-076 a RN-079; US-082 a US-085; INV-035.
+- **Risco:** os requisitos fixavam CSV UTF-8 separado por vírgula e datas no padrão brasileiro, mas não definiam as entidades e os campos de cada exportação, a versão e a estrutura do JSON, a ordenação, a forma de valores e nulos, nem o fuso das datas. Inferir esse contrato podia gerar arquivos não importáveis, expor campos não autorizados ou deslocar registros no tempo.
+- **Decisão:** o product owner autorizou definir a matriz versionada a partir dos requisitos. O JSON v1 é o formato canônico: UUIDs com relações fechadas, dinheiro como texto decimal com moeda ISO, datas civis ISO, instantes UTC, nulos explícitos, fuso IANA e filtros registrados. O CSV é derivado, em UTF-8 e RFC 4180, com colunas brasileiras ao lado das ISO e proteção contra fórmulas nos textos. Arquivados entram; a lixeira só quando pedida; eliminados nunca. Acima de 200 mil registros a exportação é recusada, sem truncar.
+- **Limite atual:** não há endpoint, arquivo gerado nem download até a US-085, que também deve medir tempo e memória com 100 mil registros. Os grupos familiares ficam fora até a RII-022.
 
 ### RII-022 — Convites e saída de grupos familiares
 

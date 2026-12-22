@@ -62,6 +62,10 @@
 - **RN-043:** reversão retira movimentações dos saldos e preserva auditoria.
 - **RN-044:** o arquivo original não é retido; metadados e resultados do lote são.
 - **RN-045:** exportações incluem somente dados autorizados ao solicitante.
+- **RN-076:** a exportação em JSON é versionada e preserva identificadores, relações, estados, valores decimais exatos com moeda, datas civis, instantes UTC e nulos. O CSV é derivado dela e traz as datas também no padrão brasileiro.
+- **RN-077:** os filtros usados ficam registrados na exportação. Todo registro referenciado por outro está no mesmo arquivo; o que foi incluído só como referência é identificado. Um filtro sem resultado gera um arquivo válido e vazio.
+- **RN-078:** registros arquivados entram na exportação por padrão e sempre que outro registro depende deles. A lixeira só entra a pedido. Registros eliminados nunca entram. O que fica de fora por depender da lixeira é contado na exportação.
+- **RN-079:** a exportação não contém segredos, documento completo de entidade, número completo de conta, anexos, endereços privados, logs nem auditoria. Textos que uma planilha poderia executar como fórmula são neutralizados no CSV. Uma exportação acima do limite é recusada, nunca truncada.
 
 ## 7. Exclusão, retenção e grupos
 

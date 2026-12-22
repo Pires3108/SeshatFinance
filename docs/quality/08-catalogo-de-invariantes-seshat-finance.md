@@ -258,7 +258,7 @@ Lote com vínculo financeiro posterior não pode ser revertido até resolução 
 
 Arquivo exportado contém somente dados visíveis ao solicitante no momento da geração.
 
-**Referências:** RF-081 a RF-084; RN-045; CA-017.
+**Referências:** RF-081 a RF-084; RN-045, RN-076 a RN-079; CA-017; ADR-060.
 
 ## 9. Autorização e privacidade
 
