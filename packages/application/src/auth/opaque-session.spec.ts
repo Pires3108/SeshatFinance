@@ -65,6 +65,7 @@ describe('OpaqueSessionService', () => {
   const touchIfActive = vi.fn<OpaqueSessionRepository['touchIfActive']>();
   const listActiveForUser =
     vi.fn<OpaqueSessionRepository['listActiveForUser']>();
+  const revokeCurrent = vi.fn<OpaqueSessionRepository['revokeCurrent']>();
   const revokeOwned = vi.fn<OpaqueSessionRepository['revokeOwned']>();
   const revokeOthers = vi.fn<OpaqueSessionRepository['revokeOthers']>();
   const revokeAll = vi.fn<OpaqueSessionRepository['revokeAll']>();
@@ -86,6 +87,7 @@ describe('OpaqueSessionService', () => {
         findByTokenHash,
         touchIfActive,
         listActiveForUser,
+        revokeCurrent,
         revokeOwned,
         revokeOthers,
         revokeAll,
@@ -187,6 +189,7 @@ describe('OpaqueSessionService', () => {
       current: false,
     });
     expect(revokeOwned).toHaveBeenCalledWith(
+      session.id,
       'other',
       event({ action: 'session_revoked', sessionId: 'other' }),
     );
@@ -210,10 +213,12 @@ describe('OpaqueSessionService', () => {
     );
     await service.revokeAllSessions('raw-token');
     expect(revokeAll).toHaveBeenLastCalledWith(
+      session.id,
       event({ id: 'id-2', action: 'all_sessions_revoked', sessionId: null }),
     );
     await service.revokeAllForUser(userId);
     expect(revokeAll).toHaveBeenLastCalledWith(
+      null,
       event({
         id: 'id-3',
         action: 'recovery_sessions_revoked',
@@ -224,13 +229,13 @@ describe('OpaqueSessionService', () => {
 
   it('signs out a known session and ignores an unknown token', async () => {
     await service.revoke('raw-token');
-    expect(revokeOwned).toHaveBeenCalledWith(
+    expect(revokeCurrent).toHaveBeenCalledWith(
       session.id,
       event({ action: 'logout', sessionId: session.id }),
     );
     findByTokenHash.mockResolvedValue(null);
     await service.revoke('unknown');
-    expect(revokeOwned).toHaveBeenCalledOnce();
+    expect(revokeCurrent).toHaveBeenCalledOnce();
   });
 
   it('changes nothing when the requesting session expired', async () => {

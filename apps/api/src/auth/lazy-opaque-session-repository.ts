@@ -39,6 +39,12 @@ export class LazyOpaqueSessionRepository implements OpaqueSessionRepository {
     return this.repository.listActiveForUser(userId, at);
   }
 
+  public revokeCurrent(
+    ...args: Parameters<OpaqueSessionRepository['revokeCurrent']>
+  ): Promise<void> {
+    return this.repository.revokeCurrent(...args);
+  }
+
   public revokeOwned(
     ...args: Parameters<OpaqueSessionRepository['revokeOwned']>
   ): Promise<boolean> {

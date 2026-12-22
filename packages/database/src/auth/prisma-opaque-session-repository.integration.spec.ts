@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
-import type {
-  OpaqueSession,
-  SecurityEvent,
-  SecurityEventAction,
+import {
+  InvalidOpaqueSessionError,
+  type OpaqueSession,
+  type SecurityEvent,
+  type SecurityEventAction,
 } from '@seshat/application';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client } from 'pg';
@@ -16,6 +17,7 @@ import { PrismaOpaqueSessionRepository } from './prisma-opaque-session-repositor
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+const uniqueViolation = /unique constraint/iu;
 const at = new Date('2026-09-29T12:00:00.000Z');
 
 function after(milliseconds: number): Date {
@@ -204,6 +206,7 @@ describe('PrismaOpaqueSessionRepository', () => {
     const session = await createSession();
     const revoked = await createSession();
     await repository.revokeOwned(
+      session.id,
       revoked.id,
       event('session_revoked', at, revoked.id),
     );
@@ -222,9 +225,12 @@ describe('PrismaOpaqueSessionRepository', () => {
     const closed = await createSession();
     const kept = await createSession();
     const request = event('session_revoked', after(1), closed.id);
-    expect(await repository.revokeOwned(closed.id, request)).toBe(true);
+    expect(await repository.revokeOwned(kept.id, closed.id, request)).toBe(
+      true,
+    );
     expect(
       await repository.revokeOwned(
+        kept.id,
         closed.id,
         event('session_revoked', after(2), closed.id),
       ),
@@ -238,14 +244,20 @@ describe('PrismaOpaqueSessionRepository', () => {
   it('does not reveal nor close a session of another user', async () => {
     const owner = randomUUID();
     const foreign = await createSession({ userId: owner });
+    const current = await createSession();
     expect(
       await repository.revokeOwned(
+        current.id,
         foreign.id,
         event('session_revoked', at, foreign.id),
       ),
     ).toBe(false);
     expect(
-      await repository.revokeOwned(randomUUID(), event('session_revoked', at)),
+      await repository.revokeOwned(
+        current.id,
+        randomUUID(),
+        event('session_revoked', at),
+      ),
     ).toBe(false);
     expect((await stored(foreign))?.revokedAt).toBeNull();
     expect(await actions()).toEqual([]);
@@ -255,8 +267,13 @@ describe('PrismaOpaqueSessionRepository', () => {
   it('closes an expired session for every instance without an event', async () => {
     const session = await createSession();
     const later = after(30 * MINUTE);
+    const current = await createSession({
+      createdAt: later,
+      lastSeenAt: later,
+    });
     expect(
       await repository.revokeOwned(
+        current.id,
         session.id,
         event('session_revoked', later, session.id),
       ),
@@ -279,8 +296,14 @@ describe('PrismaOpaqueSessionRepository', () => {
     );
     expect((await stored(current))?.revokedAt).toBeNull();
     expect((await stored(remote))?.revokedAt).toEqual(after(1));
-    await repository.revokeAll(event('all_sessions_revoked', after(3)));
-    await repository.revokeAll(event('recovery_sessions_revoked', after(4)));
+    await repository.revokeAll(
+      current.id,
+      event('all_sessions_revoked', after(3)),
+    );
+    await repository.revokeAll(
+      null,
+      event('recovery_sessions_revoked', after(4)),
+    );
     expect((await stored(current))?.revokedAt).toEqual(after(3));
     expect((await stored(foreign))?.revokedAt).toBeNull();
     expect(await actions()).toEqual([
@@ -289,8 +312,20 @@ describe('PrismaOpaqueSessionRepository', () => {
     ]);
   });
 
+  it('signs out once and ignores a repeated sign-out', async () => {
+    const session = await createSession();
+    for (const offset of [1, 2])
+      await repository.revokeCurrent(
+        session.id,
+        event('logout', after(offset), session.id),
+      );
+    expect((await stored(session))?.revokedAt).toEqual(after(1));
+    expect(await actions()).toEqual(['logout']);
+  });
+
   it('undoes the revocation when its event cannot be stored', async () => {
     const session = await createSession();
+    const acting = await createSession();
     const existing = await prisma.securityEvent.findFirstOrThrow({
       where: { userId },
     });
@@ -299,12 +334,17 @@ describe('PrismaOpaqueSessionRepository', () => {
       id: existing.id,
     };
     await expect(
-      repository.revokeOwned(session.id, duplicate),
-    ).rejects.toThrow();
+      repository.revokeOwned(acting.id, session.id, duplicate),
+    ).rejects.toThrow(uniqueViolation);
+    await expect(repository.revokeOthers(acting.id, duplicate)).rejects.toThrow(
+      uniqueViolation,
+    );
+    await expect(repository.revokeAll(acting.id, duplicate)).rejects.toThrow(
+      uniqueViolation,
+    );
     await expect(
-      repository.revokeOthers(randomUUID(), duplicate),
-    ).rejects.toThrow();
-    await expect(repository.revokeAll(duplicate)).rejects.toThrow();
+      repository.revokeCurrent(session.id, duplicate),
+    ).rejects.toThrow(uniqueViolation);
     expect((await stored(session))?.revokedAt).toBeNull();
     expect(await actions()).toEqual([]);
   });
@@ -339,11 +379,106 @@ describe('PrismaOpaqueSessionRepository', () => {
     });
   });
 
+  type Closure = readonly [
+    name: string,
+    close: (acting: OpaqueSession, target: OpaqueSession) => Promise<unknown>,
+  ];
+  const closures: readonly Closure[] = [
+    [
+      'one',
+      (acting, target) =>
+        repository.revokeOwned(
+          acting.id,
+          target.id,
+          event('session_revoked', after(2), target.id),
+        ),
+    ],
+    [
+      'the others',
+      (acting) =>
+        repository.revokeOthers(
+          acting.id,
+          event('other_sessions_revoked', after(2)),
+        ),
+    ],
+    [
+      'all',
+      (acting) =>
+        repository.revokeAll(
+          acting.id,
+          event('all_sessions_revoked', after(2)),
+        ),
+    ],
+  ];
+
+  it.each(closures)(
+    'does not let a session closed meanwhile close %s',
+    async (_name, close) => {
+      const acting = await createSession();
+      const target = await createSession();
+      const revoker = new Client({ connectionString });
+      await revoker.connect();
+      try {
+        await revoker.query('BEGIN');
+        await revoker.query(
+          'UPDATE user_sessions SET revoked_at = $1 WHERE id = $2',
+          [after(1), acting.id],
+        );
+        const refused = expect(close(acting, target)).rejects.toBeInstanceOf(
+          InvalidOpaqueSessionError,
+        );
+        await expect
+          .poll(async () => {
+            const waiting = await sql.query(
+              "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'",
+            );
+            return waiting.rowCount;
+          })
+          .toBe(1);
+        await revoker.query('COMMIT');
+        await refused;
+      } finally {
+        await revoker.end();
+      }
+      expect((await stored(target))?.revokedAt).toBeNull();
+      expect((await stored(acting))?.revokedAt).toEqual(after(1));
+      expect(await actions()).toEqual([]);
+    },
+  );
+
+  it.each(closures)(
+    'lets only one of two sessions close %s at the same time',
+    async (_name, close) => {
+      for (let round = 0; round < 10; round += 1) {
+        const first = await createSession();
+        const second = await createSession();
+        const before = (await actions()).length;
+        const results = await Promise.allSettled([
+          close(first, second),
+          close(second, first),
+        ]);
+        const refused = results.filter(
+          (result): result is PromiseRejectedResult =>
+            result.status === 'rejected',
+        );
+        expect(refused).toHaveLength(1);
+        expect(refused[0]?.reason).toBeInstanceOf(InvalidOpaqueSessionError);
+        expect(await actions()).toHaveLength(before + 1);
+        await repository.revokeAll(
+          null,
+          event('recovery_sessions_revoked', after(3)),
+        );
+      }
+    },
+  );
+
   it('records one event for simultaneous closings of the same session', async () => {
     const session = await createSession();
+    const acting = await createSession();
     const results = await Promise.all(
       [1, 2, 3, 4].map((offset) =>
         repository.revokeOwned(
+          acting.id,
           session.id,
           event('session_revoked', after(offset), session.id),
         ),

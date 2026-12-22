@@ -38,6 +38,10 @@ export type ListedOpaqueSession = Pick<
  * The event's user and instant define whose sessions change and when. The
  * session change and its event are one transaction. Every open row in scope is
  * closed, but the event is written only if one was still within its limits.
+ *
+ * A closure requested by a session names it as `actingId`. It throws
+ * InvalidOpaqueSessionError and changes nothing when that session was closed
+ * after it was authenticated.
  */
 export interface OpaqueSessionRepository {
   ready(): Promise<void>;
@@ -49,10 +53,18 @@ export interface OpaqueSessionRepository {
     userId: string,
     at: Date,
   ): Promise<readonly ListedOpaqueSession[]>;
+  /** Sign-out: does nothing when the session is already closed. */
+  revokeCurrent(id: string, event: SecurityEvent): Promise<void>;
   /** False when the event's user owns no session with this id. */
-  revokeOwned(id: string, event: SecurityEvent): Promise<boolean>;
-  revokeOthers(exceptId: string, event: SecurityEvent): Promise<void>;
-  revokeAll(event: SecurityEvent): Promise<void>;
+  revokeOwned(
+    actingId: string,
+    id: string,
+    event: SecurityEvent,
+  ): Promise<boolean>;
+  /** Keeps the acting session open. */
+  revokeOthers(actingId: string, event: SecurityEvent): Promise<void>;
+  /** No session acts in a password recovery: `actingId` is null. */
+  revokeAll(actingId: string | null, event: SecurityEvent): Promise<void>;
 }
 
 export interface OpaqueSessionTokenService {
@@ -149,7 +161,7 @@ export class OpaqueSessionService {
       this.tokens.hash(token),
     );
     if (session !== null) {
-      await this.sessions.revokeOwned(
+      await this.sessions.revokeCurrent(
         session.id,
         this.event('logout', session.userId, session.id, this.clock.now()),
       );
@@ -163,6 +175,7 @@ export class OpaqueSessionService {
   ): Promise<Readonly<{ current: boolean }>> {
     const { session, now } = await this.authenticate(token);
     const found = await this.sessions.revokeOwned(
+      session.id,
       sessionId,
       this.event('session_revoked', session.userId, sessionId, now),
     );
@@ -182,6 +195,7 @@ export class OpaqueSessionService {
   public async revokeAllSessions(token: string): Promise<void> {
     const { session, now } = await this.authenticate(token);
     await this.sessions.revokeAll(
+      session.id,
       this.event('all_sessions_revoked', session.userId, null, now),
     );
   }
@@ -189,6 +203,7 @@ export class OpaqueSessionService {
   /** For password recovery, where the user proves identity without a session. */
   public revokeAllForUser(userId: string): Promise<void> {
     return this.sessions.revokeAll(
+      null,
       this.event('recovery_sessions_revoked', userId, null, this.clock.now()),
     );
   }

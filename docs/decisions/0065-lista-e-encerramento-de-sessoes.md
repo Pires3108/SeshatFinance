@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceita em 22/12/2026 por decisão do product owner, para a US-091 (SESHAT-107). Complementa a ADR-013. O backend está implementado; a tela e a verificação de `Origin` no web ficam para a parte de frontend da mesma história.
+Aceita em 22/12/2026 por decisão do product owner, para a US-091 (SESHAT-107). Complementa a ADR-013. Implementada na API e no web.
 
 ## Contexto
 
@@ -19,18 +19,18 @@ A ADR-013 já guardava sessões revogáveis, mas faltavam a lista, a identifica�
 - **Auditoria de acesso.** A tabela `security_events` só recebe inclusões e é separada da cadeia financeira (ADR-036). Registra login, saída, encerramento de uma, das outras ou de todas as sessões e o encerramento feito pela recuperação de senha. Não tem token, IP nem dispositivo.
 - **Atomicidade.** O evento é gravado na mesma transação da mudança na sessão. Uma chamada que não muda nada não gera evento.
 - **Relógios diferentes entre instâncias.** Há uma pequena tolerância, e a última atividade nunca anda para trás.
-- **CSRF.** O cookie continua `SameSite=Lax`. O servidor web, que intermedeia as chamadas do navegador, passa a verificar o cabeçalho `Origin`.
+- **CSRF.** O cookie continua `SameSite=Lax`. O servidor web, que intermedeia as chamadas do navegador, passa a verificar o cabeçalho `Origin`. A verificação cobre só as rotas `POST` e `DELETE` de sessão: login, saída e encerramentos. As demais rotas do web continuam apenas com `SameSite=Lax`.
 
 ### Rotas
 
 Todas ficam em `/api/v1/auth/sessions` e autenticam pelo cookie de sessão.
 
-| Rota             | Efeito                                                                                                                                                               |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /active`    | Lista as sessões ativas do titular: id opaco, dispositivo, criação, última atividade e se é a atual. A atual vem primeiro; as demais, da mais recente à mais antiga. |
-| `DELETE /all`    | Encerra todas e expira o cookie.                                                                                                                                     |
-| `DELETE /:id`    | Encerra uma. Se for a atual, expira o cookie. Repetir a chamada responde 204, sem novo evento.                                                                       |
-| `DELETE /others` | Já existia. Passa a gerar evento e a responder 503 quando o banco falha.                                                                                             |
+| Rota             | Efeito                                                                                                                                                                                                           |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /active`    | Lista as sessões ativas do titular: id opaco, dispositivo, criação, última atividade e se é a atual. A atual vem primeiro; as demais, da mais recente à mais antiga.                                             |
+| `DELETE /all`    | Encerra todas e expira o cookie.                                                                                                                                                                                 |
+| `DELETE /:id`    | Encerra uma. Se for a atual, expira o cookie. Repetir a chamada para outra sessão já encerrada responde 204, sem novo evento. Se a encerrada foi a atual, a repetição responde 401, porque o cookie já não vale. |
+| `DELETE /others` | Já existia. Passa a gerar evento e a responder 503 quando o banco falha.                                                                                                                                         |
 
 Uma sessão inexistente e a de outro titular recebem a mesma resposta 404. Nessas quatro rotas, uma falha do banco responde 503, para não parecer que a sessão terminou.
 
@@ -39,6 +39,8 @@ Uma sessão inexistente e a de outro titular recebem a mesma resposta 404. Nessa
 - **Tolerância de 5 segundos.** Uma instância aceita criação ou última atividade até 5 segundos à frente do próprio relógio e recusa acima disso. A tolerância vale só para instantes no futuro: a sessão continua terminando exatamente aos 30 minutos e às 12 horas contados dos instantes gravados.
 - **Última atividade.** A atualização grava o maior valor entre o atual e o novo, em um único comando que exige a sessão aberta. Se uma revogação estiver em curso, o comando espera, confere de novo e não reabre a sessão.
 - **Sessão vencida.** Ao encerrar, também são fechadas as linhas já vencidas, porque uma instância com relógio atrasado ainda poderia aceitá-las. Só elas, porém, não geram evento.
+- **Sessão que pede o encerramento.** Ela precisa continuar aberta dentro da própria transação. Cada encerramento trava todas as sessões abertas do titular, em ordem de id, antes de mudar algo. Se a sessão que fez o pedido foi encerrada nesse intervalo, nada muda e a resposta é 401. A ordem fixa evita deadlock quando duas sessões se encerram ao mesmo tempo: só a primeira conclui.
+- **Login simultâneo.** Um login que termina no mesmo instante de "encerrar todas" pode continuar ativo. O efeito é igual ao de entrar logo depois do encerramento.
 - **Evento coletivo.** Encerrar as outras ou todas gera um único evento, sem id de sessão. As sessões atingidas têm `revoked_at` igual ao instante do evento.
 - **Imutabilidade.** Um trigger recusa `UPDATE` em `security_events`. `DELETE` continua possível para a limpeza de 12 meses (RNF-058, US-101). Não há chave estrangeira para a sessão, para que o evento sobreviva à limpeza dela.
 - **Listas fechadas no banco.** Restrições `CHECK` recusam família ou ação fora da lista. Incluir um item exige migração.
@@ -46,12 +48,13 @@ Uma sessão inexistente e a de outro titular recebem a mesma resposta 404. Nessa
 ## Consequências
 
 - A revogação vale na próxima requisição em qualquer instância, porque cada uso consulta o banco.
-- O servidor web precisa repassar o `User-Agent` do navegador no login. Sem isso, toda sessão nova fica sem dispositivo identificado.
+- **Implantação:** a migração `20261222150000_session_devices_and_security_events` precisa ser aplicada antes de a nova versão da API iniciar. Sem as colunas e a tabela, login e verificação de sessão falham. A versão anterior da API continua funcionando com a migração aplicada.
+- O servidor web repassa o `User-Agent` do navegador no login. Sem isso, a sessão ficaria sem dispositivo identificado.
 - A identificação é aproximada. Navegadores baseados no Chromium sem marca própria aparecem como Chrome, e o iPad em modo desktop aparece como macOS. O dado serve para o titular reconhecer a sessão, não para decidir acesso.
 - Consultar a lista conta como atividade e renova os 30 minutos da sessão atual.
 - Relógios com mais de 5 segundos de diferença ainda causam recusas. As instâncias precisam de sincronização (NTP).
 - Diferente da cadeia financeira, `security_events` não detecta adulteração por quem tem acesso total ao banco.
-- **Fora deste escopo:** tentativas de login recusadas não geram evento, e ainda não há consulta dos eventos nem limpeza automática. A rota `GET /`, que só verifica a sessão, ainda responde 401 quando o banco falha; a tela de entrada trata as duas respostas do mesmo modo.
+- **Fora deste escopo:** tentativas de login recusadas não geram evento, e ainda não há consulta dos eventos nem limpeza automática. Quando o banco falha, `GET /` e as demais rotas protegidas da API, que validam a sessão no `BearerAuthGuard`, ainda respondem 401.
 
 ## Alternativas consideradas
 

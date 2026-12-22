@@ -1,4 +1,5 @@
 import {
+  InvalidOpaqueSessionError,
   SESSION_ABSOLUTE_LIMIT_MS,
   SESSION_INACTIVITY_LIMIT_MS,
   isWithinSessionLimits,
@@ -86,10 +87,25 @@ export class PrismaOpaqueSessionRepository implements OpaqueSessionRepository {
     }));
   }
 
-  public async revokeOwned(id: string, event: SecurityEvent): Promise<boolean> {
+  public async revokeCurrent(id: string, event: SecurityEvent): Promise<void> {
+    await this.client.$transaction((client) =>
+      closeOpen(client, null, event, (open) => open === id),
+    );
+  }
+
+  public async revokeOwned(
+    actingId: string,
+    id: string,
+    event: SecurityEvent,
+  ): Promise<boolean> {
     return this.client.$transaction(async (client) => {
-      const revoked = await revokeOpen(client, { id }, event);
-      if (revoked > 0) return true;
+      const closed = await closeOpen(
+        client,
+        actingId,
+        event,
+        (open) => open === id,
+      );
+      if (closed > 0) return true;
       const owned = await client.userSession.count({
         where: { id, userId: event.userId },
       });
@@ -98,39 +114,59 @@ export class PrismaOpaqueSessionRepository implements OpaqueSessionRepository {
   }
 
   public async revokeOthers(
-    exceptId: string,
+    actingId: string,
     event: SecurityEvent,
   ): Promise<void> {
     await this.client.$transaction((client) =>
-      revokeOpen(client, { id: { not: exceptId } }, event),
+      closeOpen(client, actingId, event, (open) => open !== actingId),
     );
   }
 
-  public async revokeAll(event: SecurityEvent): Promise<void> {
-    await this.client.$transaction((client) => revokeOpen(client, {}, event));
+  public async revokeAll(
+    actingId: string | null,
+    event: SecurityEvent,
+  ): Promise<void> {
+    await this.client.$transaction((client) =>
+      closeOpen(client, actingId, event, () => true),
+    );
   }
 }
 
 /**
- * Also closes rows past their limits, because an instance with a slower clock
- * could still accept them; those alone are not a change worth an event.
+ * Every closure locks all open sessions of the user in id order, so two
+ * sessions closing each other wait instead of deadlocking, and the second one
+ * finds itself closed. Only locked rows are updated: a session created
+ * meanwhile stays open, as if its login had come just after.
+ *
+ * Rows past their limits are closed too, because an instance with a slower
+ * clock could still accept them; those alone are not a change worth an event.
  */
-async function revokeOpen(
+async function closeOpen(
   client: Prisma.TransactionClient,
-  scope: Pick<Prisma.UserSessionWhereInput, 'id'>,
+  actingId: string | null,
   event: SecurityEvent,
+  closes: (id: string) => boolean,
 ): Promise<number> {
-  const revoked = await client.userSession.updateManyAndReturn({
+  const open = await client.$queryRaw<{ id: string }[]>`
+    SELECT id FROM user_sessions
+    WHERE user_id = ${event.userId}::uuid AND revoked_at IS NULL
+    ORDER BY id
+    FOR UPDATE
+  `;
+  const openIds = open.map((session) => session.id);
+  if (actingId !== null && !openIds.includes(actingId))
+    throw new InvalidOpaqueSessionError();
+  const closed = await client.userSession.updateManyAndReturn({
     data: { revokedAt: event.occurredAt },
     select: { createdAt: true, lastSeenAt: true },
-    where: { ...scope, userId: event.userId, revokedAt: null },
+    where: { id: { in: openIds.filter(closes) } },
   });
   if (
-    revoked.some((session) => isWithinSessionLimits(session, event.occurredAt))
+    closed.some((session) => isWithinSessionLimits(session, event.occurredAt))
   ) {
     await client.securityEvent.create({ data: event });
   }
-  return revoked.length;
+  return closed.length;
 }
 
 function oldestCreatedAt(now: Date): Date {
