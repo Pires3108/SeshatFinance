@@ -44,7 +44,7 @@ export const defaultJobWorkerOptions: JobWorkerOptions = {
   abortGraceMs: 5_000,
 };
 
-type AbortCause = 'timeout' | 'lease_lost' | 'shutdown';
+type AbortCause = 'timeout' | 'deadline' | 'lease_lost' | 'shutdown';
 type HandlerResult =
   | Readonly<{ status: 'succeeded' }>
   | Readonly<{ status: 'failed'; error: unknown }>
@@ -121,7 +121,7 @@ export class JobWorker {
         action: job.dead ? 'job_dead' : 'job_lease_expired',
         kind: job.kind,
         attempt: job.attempt,
-        errorCode: 'lease_expired',
+        errorCode: job.errorCode,
       });
     }
     const now = this.clock.now();
@@ -179,9 +179,17 @@ export class JobWorker {
     const interruption = new JobInterruption();
     this.current = interruption;
     const stopHeartbeat = this.keepLease(job, interruption, leaseExpiresAt);
-    const timeout = setTimeout((): void => {
-      interruption.abort('timeout');
-    }, registered.definition.timeoutMs);
+    const { timeoutMs } = registered.definition;
+    const remainingMs =
+      job.expiresAt === null
+        ? Number.POSITIVE_INFINITY
+        : Math.max(0, job.expiresAt.getTime() - this.clock.now().getTime());
+    const timeout = setTimeout(
+      (): void => {
+        interruption.abort(remainingMs <= timeoutMs ? 'deadline' : 'timeout');
+      },
+      Math.min(timeoutMs, remainingMs),
+    );
     const result = await this.execute(job, registered, interruption);
     // Nothing may interrupt the attempt while its outcome is being stored.
     clearTimeout(timeout);
@@ -202,6 +210,7 @@ export class JobWorker {
           ownerId: job.ownerId,
           payload: job.payload,
           attempt: job.attempt,
+          expiresAt: job.expiresAt,
           signal: interruption.signal,
         }),
       )
@@ -253,12 +262,11 @@ export class JobWorker {
       await this.release(job);
       return;
     }
-    const error =
-      cause === 'timeout'
-        ? new JobFailedError('timed_out')
-        : result.status === 'failed'
-          ? result.error
-          : undefined;
+    let error = result.status === 'failed' ? result.error : undefined;
+    if (cause === 'timeout') error = new JobFailedError('timed_out');
+    if (cause === 'deadline') {
+      error = new JobFailedError('deadline_exceeded', { retryable: false });
+    }
     await this.fail(job, registered, error);
   }
 

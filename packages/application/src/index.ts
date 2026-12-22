@@ -982,6 +982,7 @@ export {
   type RecoveredJob,
 } from './jobs/job-queue.js';
 export {
+  JobDeadlineExceededError,
   JobNotDeadError,
   JobNotFoundError,
   ListOwnedDeadJobsUseCase,

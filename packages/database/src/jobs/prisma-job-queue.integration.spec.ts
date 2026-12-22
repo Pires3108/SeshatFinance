@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import {
   decideJobFailure,
   defineJob,
+  JobDeadlineExceededError,
   JobDedupeConflictError,
   JobFactory,
   jobIdentifier,
@@ -226,7 +227,12 @@ describe('PostgreSQL job queue (ADR-053)', () => {
     // Expired but not recovered yet: already too late for the old worker.
     await expect(crashed.complete(stale, now)).resolves.toBe(false);
     await expect(healthy.recoverExpired(now)).resolves.toEqual([
-      { kind: 'synthetic.run', attempt: 1, dead: false },
+      {
+        kind: 'synthetic.run',
+        attempt: 1,
+        dead: false,
+        errorCode: 'lease_expired',
+      },
     ]);
     const fresh = await claimed(healthy);
     expect(fresh).toMatchObject({ jobId: stale.jobId, attempt: 2 });
@@ -309,6 +315,40 @@ describe('PostgreSQL job queue (ADR-053)', () => {
       outcome: 'dead',
       errorCode: 'unexpected_error',
     });
+  });
+
+  it('never runs or requeues a job past its deadline', async () => {
+    const [queue] = queues();
+    const expiresAt = new Date(now.getTime() + 2 * leaseMs);
+    const waiting = { ...newJob(), expiresAt, availableAt: expiresAt };
+    const crashing = { ...newJob(), expiresAt };
+    await queue.enqueue(waiting);
+    await queue.enqueue(crashing);
+    advance(2 * leaseMs - 1);
+    await expect(claimed(queue)).resolves.toMatchObject({
+      jobId: crashing.id,
+      expiresAt,
+    });
+    advance(1);
+    await expect(claim(queue)).resolves.toBeNull();
+    await expect(queue.recoverExpired(now)).resolves.toEqual([
+      {
+        kind: 'synthetic.run',
+        attempt: 0,
+        dead: true,
+        errorCode: 'deadline_exceeded',
+      },
+    ]);
+    advance(leaseMs);
+    await expect(queue.recoverExpired(now)).resolves.toMatchObject([
+      { attempt: 1, dead: true, errorCode: 'deadline_exceeded' },
+    ]);
+    await expect(
+      new RequeueOwnedDeadJobUseCase(queue, clock).execute({
+        jobId: waiting.id,
+        ownerId,
+      }),
+    ).rejects.toThrow(JobDeadlineExceededError);
   });
 
   it('gives back an interrupted attempt without counting it', async () => {

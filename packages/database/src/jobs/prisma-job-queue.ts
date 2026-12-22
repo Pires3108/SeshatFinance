@@ -35,21 +35,31 @@ export class PrismaJobQueue
   public async recoverExpired(now: Date): Promise<readonly RecoveredJob[]> {
     return this.client.$queryRaw<readonly RecoveredJob[]>`
       UPDATE background_jobs SET
-        status = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'pending' END,
-        finished_at = CASE WHEN attempts >= max_attempts THEN ${now}::timestamptz END,
+        status = CASE
+          WHEN attempts >= max_attempts OR expires_at <= ${now}::timestamptz
+          THEN 'dead' ELSE 'pending'
+        END,
+        finished_at = CASE
+          WHEN attempts >= max_attempts OR expires_at <= ${now}::timestamptz
+          THEN ${now}::timestamptz
+        END,
         available_at = ${now}::timestamptz,
         lease_token = NULL,
         lease_expires_at = NULL,
-        last_error_code = 'lease_expired',
+        last_error_code = CASE
+          WHEN expires_at <= ${now}::timestamptz THEN 'deadline_exceeded'
+          ELSE 'lease_expired'
+        END,
         updated_at = ${now}::timestamptz
       WHERE id IN (
         SELECT id FROM background_jobs
-        WHERE status = 'running' AND lease_expires_at <= ${now}::timestamptz
-        ORDER BY lease_expires_at
+        WHERE (status = 'running' AND lease_expires_at <= ${now}::timestamptz)
+          OR (status = 'pending' AND expires_at <= ${now}::timestamptz)
         LIMIT ${recoveryBatchSize}
         FOR UPDATE SKIP LOCKED
       )
-      RETURNING kind, attempts AS attempt, status = 'dead' AS dead
+      RETURNING kind, attempts AS attempt, status = 'dead' AS dead,
+        last_error_code AS "errorCode"
     `;
   }
 
@@ -68,6 +78,7 @@ export class PrismaJobQueue
         SELECT id FROM background_jobs
         WHERE status = 'pending'
           AND available_at <= ${claim.now}::timestamptz
+          AND (expires_at IS NULL OR expires_at > ${claim.now}::timestamptz)
           AND kind = ANY(${[...claim.kinds]}::text[])
         ORDER BY available_at, created_at, id
         LIMIT 1
@@ -76,7 +87,8 @@ export class PrismaJobQueue
       RETURNING
         id AS "jobId", lease_token AS "leaseToken", kind,
         owner_id AS "ownerId", payload, correlation_id AS "correlationId",
-        attempts AS attempt, max_attempts AS "maxAttempts"
+        attempts AS attempt, max_attempts AS "maxAttempts",
+        expires_at AS "expiresAt"
     `;
     return rows[0] ?? null;
   }
@@ -200,12 +212,15 @@ export class PrismaJobQueue
       WHERE id = ${jobId}::uuid
         AND owner_id = ${ownerId}::uuid
         AND status = 'dead'
+        AND (expires_at IS NULL OR expires_at > ${now}::timestamptz)
     `;
     if (updated === 1) return 'requeued';
-    const owned = await this.client.backgroundJob.count({
+    const job = await this.client.backgroundJob.findFirst({
       where: { id: jobId, ownerId },
+      select: { status: true },
     });
-    return owned === 0 ? 'not_found' : 'not_dead';
+    if (job === null) return 'not_found';
+    return job.status === 'dead' ? 'expired' : 'not_dead';
   }
 
   public async summarize(now: Date): Promise<readonly JobQueueSummary[]> {

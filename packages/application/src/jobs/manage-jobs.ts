@@ -26,6 +26,14 @@ export class JobNotDeadError extends Error {
   }
 }
 
+/** The deadline of the job has passed, so a new attempt could never run. */
+export class JobDeadlineExceededError extends Error {
+  public constructor() {
+    super('The job deadline has passed.');
+    this.name = 'JobDeadlineExceededError';
+  }
+}
+
 export class ListOwnedDeadJobsUseCase {
   public constructor(private readonly jobs: JobAdministration) {}
 
@@ -56,6 +64,7 @@ export class RequeueOwnedDeadJobUseCase {
     );
     if (result === 'not_found') throw new JobNotFoundError();
     if (result === 'not_dead') throw new JobNotDeadError();
+    if (result === 'expired') throw new JobDeadlineExceededError();
   }
 }
 

@@ -70,6 +70,10 @@ export class JobFactory {
       correlationId,
       maxAttempts: definition.maxAttempts,
       availableAt,
+      expiresAt:
+        definition.deadlineMs === null
+          ? null
+          : new Date(createdAt.getTime() + definition.deadlineMs),
       createdAt,
     };
   }

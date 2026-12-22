@@ -13,6 +13,7 @@ import { InvalidJobRequestError, JobFactory } from './job-factory.js';
 import { decideJobFailure, JobFailedError } from './job-failure.js';
 import type { JobAdministration, JobRequeueResult } from './job-queue.js';
 import {
+  JobDeadlineExceededError,
   JobNotDeadError,
   JobNotFoundError,
   ListOwnedDeadJobsUseCase,
@@ -37,13 +38,15 @@ const synthetic = defineJob({
 });
 
 describe('job definition', () => {
-  it.each([
+  it.each<Parameters<typeof defineJob>[0]>([
     { kind: 'Synthetic', fields: {} },
     { kind: 'synthetic.run', fields: { 'bad name': jobIdentifier() } },
     { kind: 'synthetic.run', fields: { note: jobCode('Free text 12,34') } },
     { kind: 'synthetic.run', fields: {}, maxAttempts: 0 },
     { kind: 'synthetic.run', fields: {}, maxAttempts: 21 },
     { kind: 'synthetic.run', fields: {}, timeoutMs: 0 },
+    { kind: 'synthetic.run', fields: {}, timeoutMs: 86_400_001 },
+    { kind: 'synthetic.run', fields: {}, deadlineMs: 0 },
     {
       kind: 'synthetic.run',
       fields: {},
@@ -104,8 +107,25 @@ describe('JobFactory', () => {
       correlationId,
       maxAttempts: 3,
       availableAt: now,
+      expiresAt: null,
       createdAt: now,
     });
+  });
+
+  it('counts the deadline from creation, not from the scheduled date', () => {
+    const limited = defineJob({
+      kind: 'synthetic.limited',
+      fields: {},
+      deadlineMs: 50 * 60 * 1000,
+    });
+    expect(
+      factory.create(limited, {
+        payload: {},
+        ownerId,
+        dedupe: ['limited'],
+        availableAt: new Date('2026-12-22T10:30:00.000Z'),
+      }).expiresAt,
+    ).toEqual(new Date('2026-12-22T10:50:00.000Z'));
   });
 
   it('accepts a system job, a scheduled date and a civil date key', () => {
@@ -152,9 +172,24 @@ describe('JobFactory', () => {
 });
 
 describe('decideJobFailure', () => {
-  const at = (attempt: number): { attempt: number; maxAttempts: number } => ({
+  const at = (
+    attempt: number,
+    expiresAt: Date | null = null,
+  ): { attempt: number; maxAttempts: number; expiresAt: Date | null } => ({
     attempt,
     maxAttempts: 3,
+    expiresAt,
+  });
+
+  it('is dead when the next attempt would start at the deadline', () => {
+    const error = new JobFailedError('busy');
+    const deadline = (ms: number): Date => new Date(now.getTime() + ms);
+    expect(
+      decideJobFailure(synthetic, at(1, deadline(1_000)), error, now),
+    ).toEqual({ outcome: 'dead', errorCode: 'busy' });
+    expect(
+      decideJobFailure(synthetic, at(1, deadline(1_001)), error, now).outcome,
+    ).toBe('retry');
   });
 
   it('delays a retry and hides unexpected messages behind a code', () => {
@@ -214,6 +249,7 @@ describe('job administration', () => {
     ['requeued', undefined],
     ['not_found', JobNotFoundError],
     ['not_dead', JobNotDeadError],
+    ['expired', JobDeadlineExceededError],
   ])('maps the requeue result %s', async (result, error) => {
     const calls: unknown[] = [];
     const execution = new RequeueOwnedDeadJobUseCase(

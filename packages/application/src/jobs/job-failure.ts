@@ -32,7 +32,11 @@ export type JobFailureDecision =
 /** Decides between a bounded, delayed retry and the dead-letter state. */
 export function decideJobFailure(
   definition: Pick<JobDefinition, 'backoffBaseMs' | 'backoffMaxMs'>,
-  job: Readonly<{ attempt: number; maxAttempts: number }>,
+  job: Readonly<{
+    attempt: number;
+    maxAttempts: number;
+    expiresAt: Date | null;
+  }>,
   error: unknown,
   now: Date,
 ): JobFailureDecision {
@@ -45,11 +49,11 @@ export function decideJobFailure(
   if (!retryable || job.attempt >= job.maxAttempts) {
     return { outcome: 'dead', errorCode };
   }
-  return {
-    outcome: 'retry',
-    errorCode,
-    availableAt: new Date(
-      now.getTime() + jobBackoffMs(definition, job.attempt),
-    ),
-  };
+  const availableAt = new Date(
+    now.getTime() + jobBackoffMs(definition, job.attempt),
+  );
+  if (job.expiresAt !== null && availableAt >= job.expiresAt) {
+    return { outcome: 'dead', errorCode };
+  }
+  return { outcome: 'retry', errorCode, availableAt };
 }

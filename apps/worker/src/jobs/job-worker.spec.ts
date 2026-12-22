@@ -57,6 +57,7 @@ class FakeQueue implements JobConsumer {
       correlationId: randomUUID(),
       attempt: 1,
       maxAttempts: 3,
+      expiresAt: null,
       ...change,
     });
   }
@@ -208,8 +209,18 @@ describe('JobWorker', () => {
 
   it('reports recovered leases', async () => {
     queue.recovered = [
-      { kind: 'synthetic.run', attempt: 1, dead: false },
-      { kind: 'synthetic.run', attempt: 3, dead: true },
+      {
+        kind: 'synthetic.run',
+        attempt: 1,
+        dead: false,
+        errorCode: 'lease_expired',
+      },
+      {
+        kind: 'synthetic.run',
+        attempt: 3,
+        dead: true,
+        errorCode: 'lease_expired',
+      },
     ];
     await worker(() => Promise.resolve()).runOnce();
     expect(events.map(({ action }) => action)).toEqual([
@@ -271,6 +282,16 @@ describe('JobWorker', () => {
     await run;
     expect(queue.outcomes).toMatchObject([['retry', 'timed_out', {}]]);
     expect(events.map(({ action }) => action)).toEqual(actions);
+  });
+
+  it('aborts at the job deadline and never retries after it', async () => {
+    queue.add({ expiresAt: new Date(start.getTime() + 15_000) });
+    const run = worker(untilAborted).runOnce();
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(queue.outcomes).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await run;
+    expect(queue.outcomes).toEqual([['bury', 'deadline_exceeded']]);
   });
 
   it('polls, drains consecutive jobs and survives queue errors', async () => {

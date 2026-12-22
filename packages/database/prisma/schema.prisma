@@ -1261,6 +1261,8 @@ model BackgroundJob {
   attempts       Int
   maxAttempts    Int       @map("max_attempts")
   availableAt    DateTime  @map("available_at") @db.Timestamptz(6)
+  /// Absolute deadline; null when the job never expires.
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(6)
   leaseToken     String?   @map("lease_token") @db.Uuid
   leaseExpiresAt DateTime? @map("lease_expires_at") @db.Timestamptz(6)
   lastErrorCode  String?   @map("last_error_code") @db.VarChar(64)
@@ -1272,6 +1274,7 @@ model BackgroundJob {
 
   @@unique([kind, dedupeKey])
   @@index([status, availableAt])
+  @@index([status, expiresAt])
   @@index([status, leaseExpiresAt])
   @@index([status, finishedAt])
   @@index([ownerId, status])

@@ -12,6 +12,7 @@ CREATE TABLE "background_jobs" (
     "attempts" INTEGER NOT NULL,
     "max_attempts" INTEGER NOT NULL,
     "available_at" TIMESTAMPTZ(6) NOT NULL,
+    "expires_at" TIMESTAMPTZ(6),
     "lease_token" UUID,
     "lease_expires_at" TIMESTAMPTZ(6),
     "last_error_code" VARCHAR(64),
@@ -35,6 +36,7 @@ CREATE TABLE "background_jobs" (
 
 CREATE UNIQUE INDEX "background_jobs_kind_dedupe_key_key" ON "background_jobs"("kind", "dedupe_key");
 CREATE INDEX "background_jobs_status_available_at_idx" ON "background_jobs"("status", "available_at");
+CREATE INDEX "background_jobs_status_expires_at_idx" ON "background_jobs"("status", "expires_at");
 CREATE INDEX "background_jobs_status_lease_expires_at_idx" ON "background_jobs"("status", "lease_expires_at");
 CREATE INDEX "background_jobs_status_finished_at_idx" ON "background_jobs"("status", "finished_at");
 CREATE INDEX "background_jobs_owner_id_status_idx" ON "background_jobs"("owner_id", "status");

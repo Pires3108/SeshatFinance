@@ -22,6 +22,8 @@ Restrições do projeto: migrações do Prisma como único dono do schema, reló
 
 **Estados.** `pending → running → succeeded`; a falha volta para `pending` com atraso ou vai para `dead`. A tentativa é contada na reserva do job. Padrões, ajustáveis por tipo: 5 tentativas, atraso de 30 s que dobra até 1 h, sem jitter, e 10 min por execução.
 
+**Agendamento e prazo.** `availableAt` adia a primeira execução. Um tipo pode ter prazo absoluto (`deadlineMs`), contado da criação do job e que inclui esperas e novas tentativas. No prazo, o worker aborta o handler, e o job vai para `dead` com `deadline_exceeded`; ele não executa nem volta à fila depois disso. O prazo não substitui a conferência feita pelo próprio efeito: o OCR ainda verifica a validade dos bytes na transação final (ADR-052). Como um job pode morrer sem que o handler rode, por prazo ou queda do worker, a limpeza periódica da ADR-052 precisa também encerrar o lote.
+
 **Lease.** Cada reserva grava um token novo e um prazo de 60 s, renovado a cada 20 s. Concluir, falhar, renovar ou devolver exige o token atual e o prazo ainda válido; quem perdeu o lease não altera nada. Um lease vencido devolve o job à fila sem atraso, ou o leva a `dead` se as tentativas acabaram.
 
 **Entrega.** É "pelo menos uma vez": dois workers nunca têm o lease do mesmo job ao mesmo tempo, mas um handler que perdeu o lease ou estourou o tempo pode ainda estar executando. Handlers devem ser idempotentes e obedecer ao `AbortSignal`. Concluir o job na mesma transação do efeito não é possível nesta entrega, porque o handler não recebe o lease.
@@ -51,7 +53,7 @@ Restrições do projeto: migrações do Prisma como único dono do schema, reló
 
 ## Referências e rastreabilidade
 
-- ADR-007, ADR-012 (doc 11), ADR-030, ADR-031, ADR-035 e ADR-051; docs 09 (§9) e 10 (§9, §10 e §13).
+- ADR-007, ADR-012 (doc 11), ADR-030, ADR-031, ADR-035, ADR-051, ADR-052 e ADR-054; docs 09 (§9) e 10 (§9, §10 e §13).
 - Histórias que dependem da fila: US-078, US-081, US-085, US-086, US-087 e US-090.
 - Código: `packages/application/src/jobs`, `packages/database/src/jobs`, `apps/worker/src/jobs` e migração `20261222100000_create_background_jobs`.
 - Verificação: `jobs.spec.ts` (regras), `prisma-job-queue.integration.spec.ts` (concorrência, lease, backoff, deduplicação, outbox e retenção em PostgreSQL) e `job-worker.spec.ts` (execução e encerramento).

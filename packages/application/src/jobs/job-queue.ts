@@ -9,6 +9,8 @@ export type NewJob = Readonly<{
   correlationId: string;
   maxAttempts: number;
   availableAt: Date;
+  /** After this instant the job never runs again; null for no deadline. */
+  expiresAt: Date | null;
   createdAt: Date;
 }>;
 
@@ -48,12 +50,14 @@ export type ClaimedJob = JobLease &
     /** 1-based number of the current attempt. */
     attempt: number;
     maxAttempts: number;
+    expiresAt: Date | null;
   }>;
 
 export type RecoveredJob = Readonly<{
   kind: string;
   attempt: number;
   dead: boolean;
+  errorCode: 'lease_expired' | 'deadline_exceeded';
 }>;
 
 /**
@@ -63,7 +67,8 @@ export type RecoveredJob = Readonly<{
 export interface JobConsumer {
   /**
    * Returns jobs whose lease expired to the queue, or to dead when their
-   * attempts are exhausted.
+   * attempts or deadline are exhausted. Also buries waiting jobs past their
+   * deadline.
    */
   recoverExpired(now: Date): Promise<readonly RecoveredJob[]>;
   claimNext(
@@ -105,7 +110,8 @@ export type JobQueueSummary = Readonly<{
   oldestDueAt: Date | null;
 }>;
 
-export type JobRequeueResult = 'requeued' | 'not_found' | 'not_dead';
+export type JobRequeueResult =
+  'requeued' | 'not_found' | 'not_dead' | 'expired';
 
 export interface JobAdministration {
   listDeadForOwner(ownerId: string, limit: number): Promise<readonly DeadJob[]>;

@@ -24,12 +24,13 @@ export async function enqueueBackgroundJob(
     const inserted = await client.$executeRaw`
       INSERT INTO background_jobs (
         id, kind, owner_id, payload, dedupe_key, correlation_id, status,
-        attempts, max_attempts, available_at, created_at, updated_at
+        attempts, max_attempts, available_at, expires_at, created_at, updated_at
       ) VALUES (
         ${job.id}::uuid, ${job.kind}, ${job.ownerId}::uuid, ${payload}::jsonb,
         ${job.dedupeKey}, ${job.correlationId}::uuid, 'pending', 0,
         ${job.maxAttempts}, ${job.availableAt}::timestamptz,
-        ${job.createdAt}::timestamptz, ${job.createdAt}::timestamptz
+        ${job.expiresAt}::timestamptz, ${job.createdAt}::timestamptz,
+        ${job.createdAt}::timestamptz
       )
       ON CONFLICT (kind, dedupe_key) DO NOTHING
     `;

@@ -8,7 +8,7 @@ export type JobPayloadFields = Readonly<Record<string, JobPayloadField>>;
 export type JobPayload<Fields extends JobPayloadFields> = {
   readonly [Name in keyof Fields]: Fields[Name] extends Readonly<{
     type: 'code';
-    values: readonly (infer Value)[];
+    values: readonly (infer Value extends string)[];
   }>
     ? Value
     : string;
@@ -23,6 +23,11 @@ export type JobDefinition<Fields extends JobPayloadFields = JobPayloadFields> =
     backoffMaxMs: number;
     /** Longest run before the worker aborts the handler and fails the attempt. */
     timeoutMs: number;
+    /**
+     * Absolute life of a job, counted from its creation across every wait and
+     * retry; null when it never expires.
+     */
+    deadlineMs: number | null;
   }>;
 
 export const DEFAULT_JOB_MAX_ATTEMPTS = 5;
@@ -30,6 +35,7 @@ export const DEFAULT_JOB_BACKOFF_BASE_MS = 30_000;
 export const DEFAULT_JOB_BACKOFF_MAX_MS = 60 * 60 * 1000;
 export const DEFAULT_JOB_TIMEOUT_MS = 10 * 60 * 1000;
 export const MAX_JOB_ATTEMPTS = 20;
+export const MAX_JOB_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 
 const kindPattern = /^[a-z]+(?:\.[a-z]+(?:-[a-z]+)*)+$/u;
 const codePattern = /^[a-z][a-z0-9_-]{0,63}$/u;
@@ -76,7 +82,11 @@ export function defineJob<const Fields extends JobPayloadFields>(
     Partial<
       Pick<
         JobDefinition,
-        'maxAttempts' | 'backoffBaseMs' | 'backoffMaxMs' | 'timeoutMs'
+        | 'maxAttempts'
+        | 'backoffBaseMs'
+        | 'backoffMaxMs'
+        | 'timeoutMs'
+        | 'deadlineMs'
       >
     >,
 ): JobDefinition<Fields> {
@@ -87,11 +97,13 @@ export function defineJob<const Fields extends JobPayloadFields>(
     backoffBaseMs: input.backoffBaseMs ?? DEFAULT_JOB_BACKOFF_BASE_MS,
     backoffMaxMs: input.backoffMaxMs ?? DEFAULT_JOB_BACKOFF_MAX_MS,
     timeoutMs: input.timeoutMs ?? DEFAULT_JOB_TIMEOUT_MS,
+    deadlineMs: input.deadlineMs ?? null,
   };
   const durations = [
     definition.backoffBaseMs,
     definition.backoffMaxMs,
     definition.timeoutMs,
+    definition.deadlineMs ?? 1,
   ];
   const valid =
     definition.kind.length <= 64 &&
@@ -101,6 +113,7 @@ export function defineJob<const Fields extends JobPayloadFields>(
     definition.maxAttempts <= MAX_JOB_ATTEMPTS &&
     durations.every((value) => Number.isInteger(value) && value > 0) &&
     definition.backoffMaxMs >= definition.backoffBaseMs &&
+    definition.timeoutMs <= MAX_JOB_TIMEOUT_MS &&
     Object.keys(definition.fields).length <= 10 &&
     Object.entries<JobPayloadField>(definition.fields).every(
       ([name, field]) =>
