@@ -12,6 +12,7 @@ Aceita para a US-082 (SESHAT-98). O product owner autorizou em 06/10/2026 que a 
 4. O documento da entidade sai mascarado.
 5. Textos que uma planilha leria como fórmula são neutralizados no CSV.
 6. E-mail e telefone da entidade saem completos. É uma **exceção explícita à RN-056**: sem eles, o cadastro exportado não serve para portabilidade.
+7. A data que o filtro de período usa em cada conjunto, conforme a tabela em Filtros.
 
 ## Contexto
 
@@ -42,7 +43,7 @@ A US-085 vai gerar o arquivo em segundo plano, com meta de 100 mil registros. Po
 
 **Filtros.** Todos se combinam com E; vários ids do mesmo filtro, com OU, até 100 ids.
 
-- O período é semiaberto, `[from, to_exclusive)`, em datas civis, como no diário (ADR-049). Cada registro é filtrado pela própria data, na tabela abaixo. O pai que ficar fora do período entra como referência: um pagamento de novembro traz o empréstimo contratado em janeiro.
+- O período é semiaberto, `[from, to_exclusive)`, em datas civis, como no diário (ADR-049). Cada conjunto tem sua data, na tabela abaixo. O pai que ficar fora do período entra como referência: um pagamento de novembro traz o empréstimo contratado em janeiro.
 - Categoria inclui as subcategorias. Entidade é o `counterparty_id`; texto livre não é filtrável.
 - Um conjunto de **movimento** só traz registros que têm o atributo filtrado. Um empréstimo não tem conta, então um filtro de conta o deixa vazio, e o manifesto informa isso em `skipped_by_filters`.
 - Um conjunto de **cadastro** ignora o filtro que não possui, e o manifesto informa isso em `filters_not_applied`.
@@ -52,7 +53,7 @@ A US-085 vai gerar o arquivo em segundo plano, com meta de 100 mil registros. Po
 | --------------------------------- | ----------------------------------------------------------------------------- |
 | `balance_adjustments`             | `transaction_id.civil_date`                                                   |
 | `card_installment_plan_changes`   | `recorded_at`                                                                 |
-| `card_installment_plans`          | `created_at`                                                                  |
+| `card_installment_plans`          | `purchase_id.occurred_at`                                                     |
 | `card_installments`               | `cycle_closes_on`                                                             |
 | `card_invoices`                   | `closes_on`                                                                   |
 | `card_purchases`                  | `occurred_at`                                                                 |
@@ -80,7 +81,7 @@ O manifesto repete essa informação em `period_date`: com `match` igual a `any`
 - Os ids dentro de campos `document` (termos projetados e hipóteses de cenário) são cópias históricas (ADR-045, ADR-046), e não relações.
 - Compras e parcelas indicam a fatura pela chave natural: `card_id` com `cycle_closes_on`, igual ao `closes_on` da fatura. Um ciclo ainda sem fatura gravada não tem registro correspondente.
 
-**Snapshot e memória.** Uma exportação inteira lê uma única transação `REPEATABLE READ, READ ONLY`. A primeira passada lê páginas de até 1.000 registros e guarda só chave, ordem e relações. A segunda relê cada página por chave e a entrega aos poucos. Cenários usam páginas de 5, porque cada um copia até 5.000 ocorrências. O limite é de 200 mil registros por exportação, contando os incluídos por referência: cobre as 100 mil movimentações do RNF-012 e os demais conjuntos. Acima dele a exportação é recusada inteira, nunca truncada. A transação expira em 10 minutos.
+**Snapshot e memória.** Uma exportação inteira lê uma única transação `REPEATABLE READ, READ ONLY`. A primeira passada lê páginas de até 1.000 registros e guarda só chave, ordem e relações. A segunda relê cada página por chave e a entrega aos poucos. Cenários usam páginas de 5, porque cada um copia até 5.000 ocorrências. O limite é de 200 mil registros por exportação, contando os incluídos por referência e também os lidos que acabam fora do arquivo (`omitted`): cobre as 100 mil movimentações do RNF-012 e os demais conjuntos. Acima dele a exportação é recusada inteira, nunca truncada. A transação expira em 10 minutos.
 
 **Autorização.** Os leitores são funções de cada módulo, sempre restritas ao titular, e devolvem apenas os campos do contrato. A aplicação confere o titular e a forma de cada registro antes de escrevê-lo e nunca põe valores em mensagens de erro.
 
@@ -134,6 +135,7 @@ Cada campo aparece como `nome:tipo`, na ordem do arquivo. O `?` indica que aceit
 
 | Dado                                                                             | Motivo                                                                  |
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `background_jobs`                                                                | Fila técnica do worker (ADR-053)                                        |
 | `security_events`                                                                | Auditoria de acesso (ADR-065)                                           |
 | `registration_intents`, `user_sessions` e estado de confirmação do cadastro      | Autenticação e segredos                                                 |
 | `family_groups`, `family_group_memberships`                                      | Dados de outras pessoas; a RII-022 está aberta                          |
@@ -174,4 +176,4 @@ Um destino lento mantém a transação e a conexão abertas até o fim. Por isso
 
 ## Referências e rastreabilidade
 
-RF-081 a RF-084; RN-045, RN-076 a RN-079; CA-017; INV-010, INV-030, INV-032, INV-035, INV-036; RNF-012; RII-021; ADR-034, ADR-045, ADR-046, ADR-048, ADR-049, ADR-051, ADR-065; US-082 a US-085 e US-088. Verificação: `export-contract.spec.ts`, `build-export.spec.ts`, `export-coverage.spec.ts` e `prisma-export-snapshot-reader.integration.spec.ts`.
+RF-081 a RF-084; RN-045, RN-076 a RN-079; CA-017; INV-010, INV-030, INV-032, INV-035, INV-036; RNF-012; RII-021; ADR-034, ADR-045, ADR-046, ADR-048, ADR-049, ADR-051, ADR-053, ADR-065; US-082 a US-085 e US-088. Verificação: `export-contract.spec.ts`, `build-export.spec.ts`, `export-coverage.spec.ts` e `prisma-export-snapshot-reader.integration.spec.ts`.

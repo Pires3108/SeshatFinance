@@ -79,9 +79,12 @@ const n = {
   trashedTransferOut: 111,
   trashedTransferIn: 112,
   eliminatedAdjustmentEntry: 113,
+  trashedRefundEntry: 114,
+  trashedSettlementEntry: 115,
   transfer: 200,
   trashedTransfer: 203,
   eliminatedAdjustment: 204,
+  trashedRefund: 205,
   adjustment: 201,
   refund: 202,
   purchase: 210,
@@ -90,6 +93,7 @@ const n = {
   planChange: 213,
   invoice: 214,
   settlement: 215,
+  trashedSettlement: 216,
   loan: 220,
   loanEvent: 221,
   loanReversal: 222,
@@ -208,6 +212,8 @@ describe('authorized export in PostgreSQL (US-082, INV-035)', () => {
         uid(own, n.trashedAccountEntry),
         uid(own, n.trashedTransfer),
         uid(own, n.eliminatedAdjustment),
+        uid(own, n.trashedRefund),
+        uid(own, n.trashedSettlement),
         uid(own, n.trashedForecastEvent),
         document,
         fingerprint,
@@ -355,6 +361,8 @@ describe('authorized export in PostgreSQL (US-082, INV-035)', () => {
       n.trashedAccountEntry,
       n.trashedTransferOut,
       n.trashedTransferIn,
+      n.trashedRefundEntry,
+      n.trashedSettlementEntry,
     ]);
     expect(numbers(trash, 'forecast_events')).toEqual([n.trashedForecastEvent]);
     expect(numbers(trash, 'accounts')).toContain(n.trashedAccount);
@@ -374,6 +382,9 @@ describe('authorized export in PostgreSQL (US-082, INV-035)', () => {
       'transactions',
       'transfers',
       'balance_adjustments',
+      'refund_links',
+      'invoice_settlements',
+      'goal_contributions',
       'forecast_events',
     ];
     const count = (field: string, records = 1): object => ({
@@ -401,6 +412,18 @@ describe('authorized export in PostgreSQL (US-082, INV-035)', () => {
       omitted: [count('transaction_id')],
       selected: 1,
     });
+    expect(usual.refund_links).toMatchObject({
+      omitted: [count('expense_transaction_id')],
+      selected: 1,
+    });
+    expect(usual.invoice_settlements).toMatchObject({
+      omitted: [count('transaction_id')],
+      selected: 1,
+    });
+    expect(usual.goal_contributions).toMatchObject({
+      omitted: [count('source_transaction_id')],
+      selected: 1,
+    });
     // The relation to the account is optional: only the id goes away.
     expect(usual.forecast_events).toMatchObject({
       cleared: [count('account_id')],
@@ -420,6 +443,12 @@ describe('authorized export in PostgreSQL (US-082, INV-035)', () => {
     });
     expect(withTrash.transactions?.omitted).toEqual([]);
     expect(withTrash.transfers).toMatchObject({ omitted: [], selected: 2 });
+    for (const set of [
+      'refund_links',
+      'invoice_settlements',
+      'goal_contributions',
+    ])
+      expect(withTrash[set], set).toMatchObject({ omitted: [], selected: 2 });
     expect(withTrash.forecast_events?.cleared).toEqual([]);
     // Eliminated records do not return even with the trash.
     expect(withTrash.balance_adjustments?.omitted).toEqual([
@@ -477,16 +506,21 @@ describe('authorized export in PostgreSQL (US-082, INV-035)', () => {
       loan_events: ['reference', 'selected'],
       loans: ['reference'],
     });
+    // A plan has the date of its purchase, not of its registration.
+    expect(await inclusions('2026-10-05', '2026-10-06')).toMatchObject({
+      card_installment_plans: ['selected'],
+      card_purchases: ['selected'],
+    });
     // Bought on 5 October, in the invoice that closes on 10 October.
     expect(await inclusions('2026-10-10', '2026-10-11')).toMatchObject({
       card_installment_plans: ['reference'],
       card_installments: ['selected'],
       card_purchases: ['reference'],
     });
-    // The plan and its change were recorded on 2 January.
+    // The change was recorded on 2 January.
     expect(await inclusions('2026-01-02', '2026-01-03')).toMatchObject({
       card_installment_plan_changes: ['selected'],
-      card_installment_plans: ['selected'],
+      card_installment_plans: ['reference'],
       card_purchases: ['reference'],
     });
   });
@@ -930,6 +964,16 @@ async function seed(prisma: PrismaClient, prefix: string): Promise<void> {
       trashedAt: created,
     },
     {
+      ...entryData(prefix, n.trashedRefundEntry, 'income', '1'),
+      lifecycle: 'trashed' as const,
+      trashedAt: created,
+    },
+    {
+      ...entryData(prefix, n.trashedSettlementEntry, 'expense', '1'),
+      lifecycle: 'trashed' as const,
+      trashedAt: created,
+    },
+    {
       ...entryData(prefix, n.eliminatedAdjustmentEntry, 'income', '1'),
       eliminatedAt: created,
       lifecycle: 'trashed' as const,
@@ -977,6 +1021,17 @@ async function seed(prisma: PrismaClient, prefix: string): Promise<void> {
       previousBalanceMinorUnits: '-100',
       reportedBalanceMinorUnits: '200',
       transactionId: id(n.adjustmentEntry),
+    },
+  });
+  await prisma.refundLink.create({
+    data: {
+      ...owned(n.trashedRefund),
+      createdAt: created,
+      entryTransactionId: id(n.trashedRefundEntry),
+      expenseTransactionId: id(n.trashedEntry),
+      idempotencyKey: id(n.trashedRefund),
+      kind: 'refund',
+      requestFingerprint: fingerprint,
     },
   });
   await prisma.refundLink.create({
@@ -1061,6 +1116,19 @@ async function seed(prisma: PrismaClient, prefix: string): Promise<void> {
       scheduledDueOn: day('2026-10-20'),
       status: 'closed',
       timeZone,
+    },
+  });
+  await prisma.invoiceSettlement.create({
+    data: {
+      ...brl,
+      ...owned(n.trashedSettlement),
+      accountId: id(n.account),
+      amountMinorUnits: '1',
+      cardId: id(n.card),
+      createdAt: created,
+      invoiceClosesOn: day('2026-10-10'),
+      paidAt: noon,
+      transactionId: id(n.trashedSettlementEntry),
     },
   });
   await prisma.invoiceSettlement.create({
@@ -1172,6 +1240,25 @@ async function seed(prisma: PrismaClient, prefix: string): Promise<void> {
       ownerId,
       position: 0,
       sourceTransactionId: id(n.transferIn),
+    },
+  });
+  await prisma.goalContributionSource.create({
+    data: {
+      ...stamps,
+      authorId: id(n.author),
+      ownerId,
+      sourceTransactionId: id(n.trashedTransferIn),
+      version: 1,
+    },
+  });
+  await prisma.goalContribution.create({
+    data: {
+      ...brl,
+      amountMinorUnits: '1',
+      goalId: id(n.goal),
+      ownerId,
+      position: 0,
+      sourceTransactionId: id(n.trashedTransferIn),
     },
   });
   await prisma.budget.create({

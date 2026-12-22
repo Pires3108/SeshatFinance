@@ -821,7 +821,7 @@ export const EXPORT_CONTRACT: Readonly<
 
 /**
  * Date the period filter compares, for every set that has the filter. Each
- * record is filtered by a date of its own; its parents come by reference. A
+ * record has its own rule; parents outside the period come by reference. A
  * path such as `transaction_id.civil_date` reads the related record. With
  * `any` one matching date is enough; with `first` only the first one that is
  * not null counts. Instants use the zone of the record or of the export.
@@ -841,7 +841,7 @@ export const EXPORT_PERIOD_DATES: Readonly<
 > = {
   balance_adjustments: by('transaction_id.civil_date'),
   card_installment_plan_changes: by('recorded_at'),
-  card_installment_plans: by('created_at'),
+  card_installment_plans: by('purchase_id.occurred_at'),
   card_installments: by('cycle_closes_on'),
   card_invoices: by('closes_on'),
   card_purchases: by('occurred_at'),

@@ -67,13 +67,14 @@ const importMappingTemplates: ExportSetReader = async (client, query) => {
   }));
 };
 
-const DIGIT_RUN = /\d(?:[-._ ]?\d){4,}/gu;
+const DIGIT_RUN = /\p{Nd}(?:[^\p{L}\p{N}]*\p{Nd}){4,}/gu;
 const CALENDAR_DATE =
   /^(?:\d{4}[-._](?:0[1-9]|1[0-2])[-._](?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])[-._](?:0[1-9]|1[0-2])[-._]\d{4})$/u;
 
 /**
  * Banks put account and card numbers in the name of a statement, so a run of
- * five digits or more becomes `***`. Only a date with separators is kept.
+ * five digits or more becomes `***`, whatever separates them except letters.
+ * Only a date with separators is kept.
  */
 export function maskFileName(name: string): string {
   return name.replaceAll(DIGIT_RUN, (digits) =>

@@ -114,21 +114,25 @@ const cardPurchases: ExportSetReader = async (client, query) => {
   }));
 };
 
+/** The period of a plan is the date of its purchase. */
 const cardInstallmentPlans: ExportSetReader = async (client, query) => {
-  const createdAt = instantWindow(query.criteria);
+  const occurredAt = instantWindow(query.criteria);
   const rows = await client.cardInstallmentPlan.findMany({
+    include: { purchase: { select: { occurredAt: true } } },
     orderBy: { id: 'asc' },
     take: query.limit,
     where: {
       id: idWindow(query),
       ownerId: query.ownerId,
-      purchase: purchaseWhere(query.criteria),
-      ...(createdAt === null ? {} : { createdAt }),
+      purchase: {
+        ...purchaseWhere(query.criteria),
+        ...(occurredAt === null ? {} : { occurredAt }),
+      },
     },
   });
   return rows.map((row) => ({
     key: row.id,
-    matches: instantMatches(row.createdAt, query.criteria),
+    matches: instantMatches(row.purchase.occurredAt, query.criteria),
     ownerId: row.ownerId,
     values: {
       calculation_version: row.calculationVersion,

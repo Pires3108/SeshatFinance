@@ -52,6 +52,7 @@ const treatments: Readonly<Record<string, Treatment>> = {
     set: 'user_profile',
   },
   UserTimeZoneChange: { set: 'time_zone_changes' },
+  BackgroundJob: { excluded: 'technical queue of the worker (ADR-053)' },
   UserSession: { excluded: 'session secret' },
   SecurityEvent: { excluded: 'security audit (ADR-065)' },
   FamilyGroup: { excluded: 'shared with other people; RII-022 is open' },
@@ -324,8 +325,8 @@ async function checkedValues(
       )?.[1];
       const found =
         list === undefined
-          ? [...statement.matchAll(new RegExp(`"${column}" = '(\\w+)'`, 'gu'))]
-          : [...list.matchAll(/'(\w+)'/gu)];
+          ? [...statement.matchAll(new RegExp(`"${column}" = '([^']+)'`, 'gu'))]
+          : [...list.matchAll(/'([^']+)'/gu)];
       if (found.length > 0)
         values = [...new Set(found.map(([, value = '']) => value))];
     }
