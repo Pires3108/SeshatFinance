@@ -12,12 +12,12 @@ import {
 
 import type { ImportBatch, ImportReversalImpact } from './import-contract';
 import { statusLabel } from './import-messages';
-import { formatCivilDate } from './import-presentation';
 import {
   canReverse,
   closedMessage,
   dependencyGroups,
   dependencyLink,
+  dependencyText,
   impactMessage,
   PERMANENT_NOTE,
   readReversal,
@@ -27,6 +27,7 @@ import {
   trashLink,
   trashMessage,
   truncatedMessage,
+  type DependentRecords,
   type ReversalFailure,
   type ReversalView,
 } from './import-reversal';
@@ -264,6 +265,7 @@ export function BatchReversal({
             ) : (
               <Dependencies
                 impact={view.impact}
+                records={view.records}
                 onRefresh={() => void refresh(null)}
                 refreshing={refreshing}
               />
@@ -361,10 +363,12 @@ function EntryCounts({
 /** Why the batch cannot be reversed now; offers no reversal action. */
 function Dependencies({
   impact,
+  records,
   refreshing,
   onRefresh,
 }: Readonly<{
   impact: ImportReversalImpact;
+  records: DependentRecords;
   refreshing: boolean;
   onRefresh: () => void;
 }>): ReactNode {
@@ -393,16 +397,13 @@ function Dependencies({
             )}
             <ul>
               {group.items.map((item) => {
-                const link = dependencyLink(item, accountId);
-                const entry =
-                  item.entry === null
-                    ? 'Afeta a conta toda'
-                    : `${item.entry.description ?? 'Sem descrição'} (${formatCivilDate(item.entry.occurredOn)})`;
+                const link = dependencyLink(item, accountId, records);
+                const text = dependencyText(item, records);
                 return (
                   <li key={`${item.resourceId}-${item.entry?.id ?? 'account'}`}>
-                    {entry}.{' '}
+                    {text}.{' '}
                     <Link
-                      aria-label={`${link.label}: ${entry}`}
+                      aria-label={`${link.label}: ${text}`}
                       href={link.href}
                     >
                       {link.label}

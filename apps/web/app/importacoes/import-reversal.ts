@@ -1,5 +1,13 @@
 import { FORECAST_UNDO_GUIDANCE } from '../previsoes/realization-presentation';
 import {
+  isTransaction,
+  type Transaction,
+} from '../transactions/transaction-contract';
+import {
+  ADJUSTMENT_LABEL,
+  displayDescription,
+} from '../transactions/transaction-description';
+import {
   isBatchDetails,
   isReversal,
   isReversalImpact,
@@ -10,6 +18,11 @@ import {
   type ImportReversalImpact,
 } from './import-contract';
 import { statusLabel } from './import-messages';
+import {
+  formatCivilDate,
+  formatImportAmount,
+  kindLabel,
+} from './import-presentation';
 import { entriesLabel } from './import-review';
 import { publicErrorCode } from './public-error-code';
 
@@ -17,9 +30,19 @@ import { publicErrorCode } from './public-error-code';
 
 export type ReversalRefusal = 'unauthorized' | 'forbidden' | 'missing';
 
+/** Entries that block the reversal, by id, when they could be read. */
+export type DependentRecords = ReadonlyMap<string, Transaction>;
+
+/** Entries read to name them; the others are named by kind and date. */
+const DEPENDENT_RECORD_LIMIT = 20;
+
 export type ReversalView =
   | Readonly<{ kind: 'loading' | 'unavailable' | ReversalRefusal }>
-  | Readonly<{ kind: 'impact'; impact: ImportReversalImpact }>
+  | Readonly<{
+      kind: 'impact';
+      impact: ImportReversalImpact;
+      records: DependentRecords;
+    }>
   /** Neither confirmed nor reversed: there is nothing to reverse. */
   | Readonly<{ kind: 'closed'; batch: ImportBatch }>
   | Readonly<{
@@ -53,6 +76,41 @@ async function readClosedBatch(batchId: string): Promise<ReversalView> {
     : { batch: data.batch, kind: 'closed' };
 }
 
+async function readRecord(id: string): Promise<Transaction | null> {
+  try {
+    const response = await fetch(
+      `/api/transactions/${encodeURIComponent(id)}`,
+      { cache: 'no-store' },
+    );
+    const data: unknown = response.ok ? await response.json() : null;
+    return isTransaction(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The impact has only the id and date of a blocking entry. Its title and its
+ * account (a refund may be in another one) come from the entry itself; one
+ * that cannot be read is left out and never hides the impact.
+ */
+async function readRecords(
+  impact: ImportReversalImpact,
+): Promise<DependentRecords> {
+  const ids = new Set(
+    impact.dependencies.items.flatMap((item) =>
+      item.dependentEntry === null ? [] : [item.dependentEntry.id],
+    ),
+  );
+  const records = await Promise.all(
+    [...ids].slice(0, DEPENDENT_RECORD_LIMIT).map(readRecord),
+  );
+  const byId = new Map<string, Transaction>();
+  for (const record of records)
+    if (record !== null) byId.set(record.id, record);
+  return byId;
+}
+
 export async function readReversal(batchId: string): Promise<ReversalView> {
   const id = encodeURIComponent(batchId);
   try {
@@ -64,7 +122,7 @@ export async function readReversal(batchId: string): Promise<ReversalView> {
     if (response.status === 422) return await readClosedBatch(id);
     const data: unknown = response.ok ? await response.json() : null;
     return isReversalImpact(data)
-      ? { impact: data, kind: 'impact' }
+      ? { impact: data, kind: 'impact', records: await readRecords(data) }
       : { kind: 'unavailable' };
   } catch {
     return { kind: 'unavailable' };
@@ -250,8 +308,7 @@ const dependencyCopy: Readonly<
     resolution:
       'Em Metas, escolha a entrada em “Distribuir entrada entre metas”, apague os valores e confirme.',
     title: 'Contribuição para meta',
-    whenTrashed:
-      'Se a entrada estiver na lixeira, restaure-a primeiro: a distribuição de uma entrada na lixeira não pode ser alterada. Depois de apagar os valores, volte aqui.',
+    whenTrashed: null,
   },
   'investment-event': {
     reason: 'Um lançamento faz parte de um evento de investimento.',
@@ -264,8 +321,8 @@ const dependencyCopy: Readonly<
     reason:
       'O saldo da conta foi ajustado depois da importação, já contando com estes lançamentos.',
     resolution:
-      'Se o ajuste não valer mais, mova o lançamento do ajuste para a lixeira nas movimentações da conta.',
-    title: 'Ajuste de saldo',
+      'Se o ajuste não valer mais, mova o lançamento dele para a lixeira. Isso muda o saldo da conta: o valor do ajuste deixa de contar.',
+    title: ADJUSTMENT_LABEL,
     whenTrashed: null,
   },
   refund: {
@@ -329,12 +386,58 @@ export function truncatedMessage(
 
 export type RecordLink = Readonly<{ href: string; label: string }>;
 
-/** The closest screen to the related record; it may not have its own. */
+function journalPath(accountId: string): string {
+  return `/contas/${encodeURIComponent(accountId)}/movimentacoes`;
+}
+
+/**
+ * The item in words: the blocking entry as the journal shows it when there
+ * is one, then the imported entry it rests on.
+ */
+export function dependencyText(
+  item: ImportReversalDependency,
+  records: DependentRecords,
+): string {
+  const { dependentEntry, entry } = item;
+  const imported =
+    entry === null
+      ? null
+      : `${displayDescription(entry.description) ?? 'Sem descrição'} (${formatCivilDate(entry.occurredOn)})`;
+  if (dependentEntry === null) return imported ?? 'Afeta a conta toda';
+  const record = records.get(dependentEntry.id);
+  const title =
+    record === undefined
+      ? item.kind === 'reconciliation'
+        ? ADJUSTMENT_LABEL
+        : 'Reembolso ou compensação'
+      : `${kindLabel(record.kind)} · ${formatImportAmount(record.amount, record.currencyCode, record.currencyMinorUnitScale)} · ${displayDescription(record.description) ?? 'Sem descrição'}`;
+  const blocking = `${title} (${formatCivilDate(dependentEntry.occurredOn)})`;
+  return imported === null ? blocking : `${blocking}, ligado a ${imported}`;
+}
+
+/**
+ * The entry to handle, or the closest screen to the related record. An
+ * adjustment is always in the batch's account; a refund may not be, so
+ * without its entry the link only opens the journal.
+ */
 export function dependencyLink(
   item: ImportReversalDependency,
   accountId: string,
+  records: DependentRecords,
 ): RecordLink {
-  const journal = `/contas/${encodeURIComponent(accountId)}/movimentacoes`;
+  const journal = journalPath(accountId);
+  if (item.dependentEntry !== null) {
+    const { id } = item.dependentEntry;
+    const account =
+      records.get(id)?.accountId ??
+      (item.kind === 'reconciliation' ? accountId : null);
+    return account === null
+      ? { href: journal, label: 'Abrir as movimentações da conta' }
+      : {
+          href: `${journalPath(account)}#${encodeURIComponent(id)}`,
+          label: 'Abrir o lançamento',
+        };
+  }
   switch (item.kind) {
     case 'goal-contribution':
       return {
@@ -361,7 +464,7 @@ export function dependencyLink(
 
 export function trashLink(accountId: string): RecordLink {
   return {
-    href: `/contas/${encodeURIComponent(accountId)}/movimentacoes?lifecycle=trashed`,
+    href: `${journalPath(accountId)}?lifecycle=trashed`,
     label: 'Abrir a lixeira da conta',
   };
 }

@@ -1328,6 +1328,8 @@ test('a confirmed import shows its impact, is blocked by a refund and is reverse
   expect(await balanceOf(request, accountId)).toBe('3974.10');
 
   // 1. The refund prevents the reversal: explained, linked, no action.
+  const refundLink =
+    /^Abrir o lançamento: Receita · 20,00 BRL · Reembolso sintético \(08\/10\/2026\), ligado a Mercado sintético/u;
   await page
     .getByRole('link', { name: 'Ver impacto e reverter a importação' })
     .click();
@@ -1339,9 +1341,10 @@ test('a confirmed import shows its impact, is blocked by a refund and is reverse
     page.getByRole('heading', { name: 'O que impede a reversão' }),
   ).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('heading', { name: 'Reembolso' })).toBeVisible();
-  await expect(
-    page.getByRole('link', { name: /^Abrir o lançamento: Mercado sintético/u }),
-  ).toHaveAttribute('href', `/contas/${accountId}/movimentacoes#${market}`);
+  await expect(page.getByRole('link', { name: refundLink })).toHaveAttribute(
+    'href',
+    `/contas/${accountId}/movimentacoes#${refund.entryTransactionId}`,
+  );
   await expect(
     page.getByText('Se a despesa estiver na lixeira', { exact: false }),
   ).toBeVisible();
@@ -1353,6 +1356,16 @@ test('a confirmed import shows its impact, is blocked by a refund and is reverse
   ).toHaveCount(0);
   await expectNoOverflow(page);
   expect(await balanceOf(request, accountId)).toBe('3974.10');
+
+  // The link reaches the refund in the journal.
+  await page.getByRole('link', { name: refundLink }).click();
+  const refundCard = page.locator(`[id="${refund.entryTransactionId}"]`);
+  await expect(refundCard).toBeFocused({ timeout: 30_000 });
+  await expect(refundCard).toContainText('Reembolso sintético');
+  await page.goBack();
+  await expect(
+    page.getByRole('heading', { name: 'O que impede a reversão' }),
+  ).toBeVisible();
 
   // 2. Once the refund is in the trash, the impact offers the reversal.
   await changeLifecycle(request, refund.entryTransactionId, 'move-to-trash');
@@ -1489,6 +1502,7 @@ test('a balance adjustment recorded while the reversal is being confirmed preven
     },
   );
   expect(adjusted.status()).toBe(201);
+  const adjustment = (await adjusted.json()) as { transactionId: string };
 
   await page.getByRole('button', { name: 'Reverter importação' }).click();
   const refusal = page.getByText('Nada foi revertido: um registro feito', {
@@ -1499,8 +1513,8 @@ test('a balance adjustment recorded while the reversal is being confirmed preven
     page.getByRole('heading', { name: 'Ajuste de saldo' }),
   ).toBeVisible();
   await expect(
-    page.getByRole('link', { name: /^Abrir as movimentações da conta/u }),
-  ).toHaveAttribute('href', `/contas/${accountId}/movimentacoes`);
+    page.getByText('Isso muda o saldo da conta', { exact: false }),
+  ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Reverter importação' }),
   ).toHaveCount(0);
@@ -1517,6 +1531,29 @@ test('a balance adjustment recorded while the reversal is being confirmed preven
   await expect(
     page.getByRole('link', { name: 'Entre novamente' }),
   ).toHaveAttribute('href', '/entrar');
+
+  // The link reaches the adjustment, named in pt-BR; trashing it there
+  // changes the balance and clears the way.
+  await page.unroute(impactPattern);
+  await page.reload();
+  await page
+    .getByRole('link', {
+      name: 'Abrir o lançamento: Despesa · 42,10 BRL · Ajuste de saldo (09/10/2026)',
+    })
+    .click();
+  const card = page.locator(`[id="${adjustment.transactionId}"]`);
+  await expect(card).toBeFocused({ timeout: 30_000 });
+  await expect(card).toContainText('Ajuste de saldo');
+  await expect(card).not.toContainText('Balance reconciliation');
+  await card.getByRole('button', { name: 'Mover para a lixeira' }).click();
+  await expect(
+    page.getByText('Movimentação movida para a lixeira.', { exact: false }),
+  ).toBeVisible({ timeout: 30_000 });
+  expect(await balanceOf(request, accountId)).toBe('3942.10');
+  await page.goBack();
+  await expect(
+    page.getByRole('button', { name: 'Continuar para a confirmação' }),
+  ).toBeVisible();
 });
 
 test('a preview whose batch was reversed elsewhere no longer says that nothing was posted', async ({
@@ -1717,6 +1754,7 @@ test('a goal contribution and the refund of a trashed expense prevent the revers
 }) => {
   test.setTimeout(120_000);
   const accountId = await createAccount(request, 'Conta com vínculos');
+  const refundAccountId = await createAccount(request, 'Conta do reembolso');
   const batch = await postBatch(
     request,
     await stageBatch(request, accountId),
@@ -1751,7 +1789,7 @@ test('a goal contribution and the refund of a trashed expense prevent the revers
     {
       headers: { ...headers, 'Idempotency-Key': randomUUID() },
       data: {
-        accountId,
+        accountId: refundAccountId,
         amount: '20.00',
         currencyCode: 'BRL',
         currencyMinorUnitScale: 2,
@@ -1761,6 +1799,7 @@ test('a goal contribution and the refund of a trashed expense prevent the revers
     },
   );
   expect(refunded.status()).toBe(201);
+  const refund = (await refunded.json()) as { entryTransactionId: string };
   await changeLifecycle(request, market, 'move-to-trash');
   const before = await balanceOf(request, accountId);
 
@@ -1779,6 +1818,15 @@ test('a goal contribution and the refund of a trashed expense prevent the revers
   await expect(
     page.getByText('Se a despesa estiver na lixeira', { exact: false }),
   ).toContainText('lançamento do reembolso');
+  // The refund was recorded in another account: the link goes there.
+  await expect(
+    page.getByRole('link', {
+      name: /^Abrir o lançamento: Receita · 20,00 BRL · Reembolso sintético/u,
+    }),
+  ).toHaveAttribute(
+    'href',
+    `/contas/${refundAccountId}/movimentacoes#${refund.entryTransactionId}`,
+  );
   await expect(
     page.getByRole('button', { name: 'Continuar para a confirmação' }),
   ).toHaveCount(0);

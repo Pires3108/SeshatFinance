@@ -4,6 +4,8 @@ import {
   FORECAST_CONFLICT_HINT,
   FORECAST_UNDO_GUIDANCE,
 } from '../previsoes/realization-presentation';
+import type { Transaction } from '../transactions/transaction-contract';
+import { STORED_ADJUSTMENT_DESCRIPTION } from '../transactions/transaction-description';
 import type {
   ImportBatch,
   ImportReversalDependency,
@@ -15,6 +17,7 @@ import {
   closedMessage,
   dependencyGroups,
   dependencyLink,
+  dependencyText,
   impactMessage,
   PERMANENT_NOTE,
   readReversal,
@@ -61,11 +64,37 @@ const entryId = '7d1f8e0a-2c4b-4e6f-9a8b-1c2d3e4f5a6b';
 const goalId = '0b6f4b1c-8a52-4c43-9d8e-2f3a1c5e7b90';
 const key = '5b1a3f77-1f0f-4f0e-8a55-0d4a0f3c9a11';
 
+const dependentId = '9a1d5c7e-3b2f-4a6d-8c0e-7f5b4a3c2d1e';
+const otherAccountId = '3e9b7a51-6c2d-4f80-9b1a-2d4c6e8f0a13';
+const refundRecord: Transaction = {
+  accountId: otherAccountId,
+  amount: '20.00',
+  categoryId: null,
+  costCenterId: null,
+  counterpartyId: null,
+  counterpartyName: null,
+  currencyCode: 'BRL',
+  currencyMinorUnitScale: 2,
+  description: 'Reembolso da loja',
+  id: dependentId,
+  kind: 'income',
+  lifecycle: 'active',
+  observations: null,
+  occurredAt: '2026-10-09T12:00:00.000Z',
+  subcategoryId: null,
+  tagIds: [],
+  version: 1,
+};
+
 function dependency(
   kind: ImportReversalDependencyKind,
   wholeAccount = false,
 ): ImportReversalDependency {
   return {
+    dependentEntry:
+      kind === 'refund' || kind === 'reconciliation'
+        ? { id: dependentId, occurredOn: '2026-10-09' }
+        : null,
     entry: wholeAccount
       ? null
       : { description: 'Mercado', id: entryId, occurredOn: '2026-10-05' },
@@ -115,11 +144,42 @@ describe('reading the impact', () => {
     expect(await readReversal(batch.id)).toEqual({
       impact: impactOf(),
       kind: 'impact',
+      records: new Map(),
     });
+    expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith(
       `/api/imports/${batch.id}/reversal-impact`,
       { cache: 'no-store' },
     );
+  });
+
+  it('reads each blocking entry once and tolerates one it cannot read', async () => {
+    const impact = impactOf([
+      dependency('refund'),
+      dependency('refund'),
+      dependency('goal-contribution'),
+    ]);
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(impact))
+      .mockResolvedValueOnce(Response.json(refundRecord))
+      .mockResolvedValueOnce(Response.json(impact))
+      .mockResolvedValueOnce(Response.json({}, { status: 404 }));
+    vi.stubGlobal('fetch', fetch);
+    expect(await readReversal(batch.id)).toEqual({
+      impact,
+      kind: 'impact',
+      records: new Map([[dependentId, refundRecord]]),
+    });
+    expect(fetch).toHaveBeenLastCalledWith(`/api/transactions/${dependentId}`, {
+      cache: 'no-store',
+    });
+    expect(await readReversal(batch.id)).toEqual({
+      impact,
+      kind: 'impact',
+      records: new Map(),
+    });
+    expect(fetch).toHaveBeenCalledTimes(4);
   });
 
   it.each([
@@ -145,7 +205,14 @@ describe('reading the impact', () => {
           Response.json({
             ...impactOf(),
             dependencies: {
-              items: [{ entry: null, kind: 'unknown', resourceId: goalId }],
+              items: [
+                {
+                  dependentEntry: null,
+                  entry: null,
+                  kind: 'unknown',
+                  resourceId: goalId,
+                },
+              ],
               totalCount: 1,
             },
           }),
@@ -355,7 +422,7 @@ describe('dependencies', () => {
     expect(transfer?.resolution).not.toContain('não pode ser revertida');
   });
 
-  it('says how to clear a link of an entry in the trash', () => {
+  it('says how to clear a refund whose expense is in the trash', () => {
     const [goal, refund, transfer] = dependencyGroups(
       impactOf(
         [
@@ -366,7 +433,8 @@ describe('dependencies', () => {
         1,
       ),
     );
-    expect(goal?.whenTrashed).toContain('restaure-a primeiro');
+    // The contribution of a trashed entry does not block (ADR-055).
+    expect(goal?.whenTrashed).toBeNull();
     expect(refund?.whenTrashed).toContain('lançamento do reembolso');
     expect(transfer?.whenTrashed).toBeNull();
   });
@@ -374,14 +442,57 @@ describe('dependencies', () => {
   it('links to the closest screen', () => {
     const journal = `/contas/${batch.accountId}/movimentacoes`;
     const href = (item: ImportReversalDependency): string =>
-      dependencyLink(item, batch.accountId).href;
-    expect(href(dependency('reconciliation', true))).toBe(journal);
-    expect(href(dependency('refund'))).toBe(`${journal}#${entryId}`);
+      dependencyLink(item, batch.accountId, new Map()).href;
     expect(href(dependency('transfer'))).toBe(`${journal}#${entryId}`);
     expect(href(dependency('goal-contribution'))).toBe(`/metas#${goalId}`);
     expect(href(dependency('card-settlement'))).toBe('/cartoes');
     expect(href(dependency('investment-event'))).toBe('/investimentos');
     expect(href(dependency('forecast-realization'))).toBe('/previsoes/eventos');
+  });
+
+  it('names a blocking entry as the journal does and links to its account', () => {
+    const journal = `/contas/${batch.accountId}/movimentacoes`;
+    const refund = dependency('refund');
+    const records = new Map([[dependentId, refundRecord]]);
+    expect(dependencyText(refund, records)).toBe(
+      'Receita · 20,00 BRL · Reembolso da loja (09/10/2026), ligado a Mercado (05/10/2026)',
+    );
+    expect(dependencyLink(refund, batch.accountId, records).href).toBe(
+      `/contas/${otherAccountId}/movimentacoes#${dependentId}`,
+    );
+    // Its account is unknown: never a link to an entry that is not there.
+    expect(dependencyText(refund, new Map())).toBe(
+      'Reembolso ou compensação (09/10/2026), ligado a Mercado (05/10/2026)',
+    );
+    expect(dependencyLink(refund, batch.accountId, new Map()).href).toBe(
+      journal,
+    );
+
+    const adjustment = dependency('reconciliation', true);
+    expect(dependencyText(adjustment, new Map())).toBe(
+      'Ajuste de saldo (09/10/2026)',
+    );
+    expect(dependencyLink(adjustment, batch.accountId, new Map()).href).toBe(
+      `${journal}#${dependentId}`,
+    );
+    expect(
+      dependencyText(
+        adjustment,
+        new Map([
+          [
+            dependentId,
+            {
+              ...refundRecord,
+              description: STORED_ADJUSTMENT_DESCRIPTION,
+              kind: 'expense' as const,
+            },
+          ],
+        ]),
+      ),
+    ).toBe('Despesa · 20,00 BRL · Ajuste de saldo (09/10/2026)');
+    expect(dependencyGroups(impactOf([adjustment]))[0]?.resolution).toContain(
+      'Isso muda o saldo da conta',
+    );
   });
 
   it('says when the list is cut', () => {

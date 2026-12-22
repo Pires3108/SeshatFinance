@@ -2,7 +2,7 @@
 
 **Data:** 22/12/2026. **Jira:** SESHAT-96. **Decisão:** [ADR-055](../decisions/0055-reversao-de-lote-de-importacao.md).
 
-**Escopo:** API, aplicação, domínio e banco. A tela (total de registros e bloqueios) é entregue à parte e ainda não tem evidência aqui.
+**Escopo:** API, aplicação, domínio, banco e tela (`/importacoes/{batchId}/reverter`).
 
 Integração: `packages/database/src/imports/import-reversal.integration.spec.ts` (PostgreSQL 17). HTTP: `apps/api/test/us-080-import-reversal.e2e.spec.ts`. Unidade: `reverse-import-batch.spec.ts` e `import-batch.spec.ts`.
 
@@ -23,3 +23,18 @@ Integração: `packages/database/src/imports/import-reversal.integration.spec.ts
 | ADR-055                 | Travas por id na confirmação e na mudança de fuso                         | "ADR-055: a confirmation locks its duplicate candidates by id"; `user-time-zone-change`: "locks the reinterpreted entries by id" |
 | ADR-055                 | Deadlock vira 409 e tempo esgotado vira 503                               | `database-contention.integration.spec.ts`; `error-envelope.e2e.spec.ts`: "answers a database failure"                            |
 | INV-033                 | Lote de 10 000 lançamentos e tempo de espera imposto aos demais           | "INV-033: reverses the 10 000 row limit"                                                                                         |
+
+## Tela
+
+Jornadas Playwright com a API real: `apps/web/tests/e2e/imports.e2e.ts`. Unidade: `apps/web/app/importacoes/import-reversal.spec.ts` (textos, links e recusas) e `apps/web/app/api/imports/route.spec.ts` (rotas do BFF).
+
+| Referência               | Cenário                                                                                              | Jornada (prefixo do nome)                                          |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| RF-080, INV-033, ADR-035 | Gherkin 1: impacto, confirmação, resposta perdida e repetição com a mesma chave; o saldo volta       | "a confirmed import shows its impact"                              |
+| RN-042, INV-034          | Gherkin 2: ajuste de saldo gravado durante a confirmação impede; o link chega ao lançamento          | "a balance adjustment recorded while"                              |
+| RN-042, INV-034          | Reembolso impede; o link chega ao lançamento                                                         | "a confirmed import shows its impact"                              |
+| RN-042, INV-034          | Contribuição a meta e reembolso, em outra conta, de despesa na lixeira impedem                       | "a goal contribution and the refund of a trashed expense"          |
+| ADR-055                  | Conflito de versão (resposta simulada), chave nova na versão seguinte e clique duplo com um só envio | "a stale version is explained"                                     |
+| RN-043                   | Lote revertido em outra sessão aparece como "Revertida"                                              | "a batch reversed elsewhere"; "a preview whose batch was reversed" |
+
+O Gherkin 3 (falha intermediária) é coberto só na integração. As jornadas não substituem a conferência visual.

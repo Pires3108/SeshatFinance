@@ -292,6 +292,11 @@ function isReversalDependency(
     typeof value.kind === 'string' &&
     dependencyKinds.has(value.kind) &&
     typeof value.resourceId === 'string' &&
+    (value.dependentEntry === null ||
+      (isRecord(value.dependentEntry) &&
+        typeof value.dependentEntry.id === 'string' &&
+        typeof value.dependentEntry.occurredOn === 'string' &&
+        CIVIL_DATE.test(value.dependentEntry.occurredOn))) &&
     (value.entry === null ||
       (isRecord(value.entry) &&
         typeof value.entry.id === 'string' &&

@@ -11,6 +11,7 @@ import {
 
 import type { paths } from '@seshat/contracts';
 
+import { displayDescription } from '../transactions/transaction-description';
 import {
   formatMoney,
   parseDecimalInput,
@@ -71,7 +72,7 @@ function describeSource(source: SourceSummary): string {
   const date = new Date(source.occurredAt).toLocaleDateString('pt-BR');
   const label =
     source.kind === 'transfer-in' ? 'Transferência recebida' : 'Receita';
-  return `${label} de ${formatMoney(source.amount)} em ${date}${source.description === null ? '' : ` — ${source.description}`}`;
+  return `${label} de ${formatMoney(source.amount)} em ${date}${source.description === null ? '' : ` — ${displayDescription(source.description) ?? ''}`}`;
 }
 
 /**
