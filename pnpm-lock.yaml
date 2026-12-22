@@ -161,6 +161,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/observability
     devDependencies:
+      '@seshat/test-support':
+        specifier: workspace:*
+        version: link:../../packages/test-support
       '@types/node':
         specifier: latest
         version: 26.6.2

@@ -40,7 +40,7 @@ NestJS/Fastify expõe REST e OpenAPI e executa autenticação, autorização, ca
 
 ### Worker
 
-Node.js consome pg-boss e executa importação, OCR, exportações, e-mails, retenção e tarefas demoradas.
+Node.js consome a fila em PostgreSQL (ADR-053) e executa importação, OCR, exportações, e-mails, retenção e tarefas demoradas.
 
 ### PostgreSQL
 
