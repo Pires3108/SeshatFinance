@@ -1,0 +1,74 @@
+# ADR-067 — Central de notificações: marca, entrega e preferências
+
+## Status
+
+Aceita em 22/12/2026, para a US-086 (SESHAT-102). Implementa a ADR-054. Domínio, persistência e API implementados. Faltam a entrega e a limpeza pelo worker (parte 2, depois da ADR-053) e a decisão de quando cada gatilho ocorre (US-087). Até lá, nenhum aviso real é criado.
+
+## Contexto
+
+A ADR-054 definiu tipos, gatilhos, retenção e preferências. Faltava decidir como gravar um aviso uma única vez, como lembrar dele depois dos 90 dias e como abrir o registro sem expor dados.
+
+## Decisão
+
+### Aprovado pelo product owner (ADR-054, 22/12/2026)
+
+Quatro tipos, antecedência de 3 dias, estados não lida e lida, retenção de 90 dias, texto sem valores e avisos de segurança sempre ligados. Nada disso muda aqui.
+
+### Escolhas técnicas
+
+- **Marca separada do aviso.** `notification_marks` tem uma linha por evento, com chave única de titular, tipo, gatilho, origem e data de referência. `notifications` tem o aviso ligado à marca. O aviso vence em 90 dias; a marca fica enquanto a condição durar.
+- **Estados da marca.** `pending` (gravada, aviso ainda não criado), `delivered` (aviso criado) e `suppressed` (tipo desligado; nunca vira aviso). Gravar também a suprimida é o que impede o aviso retroativo ao religar o tipo.
+- **Preferência no instante do gatilho.** O que já estava pendente é entregue mesmo que o tipo seja desligado em seguida. Gatilhos e mudanças de preferência do mesmo titular são serializados por uma trava consultiva, porque a preferência padrão não tem linha para travar.
+- **Origem.** Só identificadores: conta, meta e evento futuro pelo UUID; fatura por cartão e data de fechamento; ocorrência de recorrência por regra e data original. O id público da ocorrência não serve, porque muda quando a regra é revisada e geraria um segundo aviso. O banco recusa qualquer outro formato.
+- **Entrega.** Um único comando muda a marca de `pending` para `delivered` e cria o aviso na mesma transação. Repetições e execuções simultâneas geram um só aviso. A garantia está nessas tabelas, não na fila, que apaga a própria chave de deduplicação (ADR-053).
+- **Isolamento.** As escritas usam Read Committed, chaves únicas e atualizações condicionais. Nenhuma precisa ser repetida por falha de serialização.
+- **Limites de tempo.** A transação de entrega espera até 2 s por conexão e dura até 5 s. O job da parte 2 precisa de um limite maior que a soma, 7 s.
+- **Texto.** Não é gravado. A API devolve tipo, gatilho e data; o web monta o texto em pt-BR.
+
+### Quando a condição termina
+
+| Situação da marca                        | Efeito                                                                               |
+| ---------------------------------------- | ------------------------------------------------------------------------------------ |
+| O aviso ainda existe                     | A marca recebe a data do fim e é apagada junto com o aviso, no fim dos 90 dias.      |
+| O aviso já venceu, ou o tipo desligado   | A marca é apagada na hora.                                                           |
+| Ainda pendente                           | O aviso é entregue mesmo assim, pois o evento ocorreu; depois vale a primeira linha. |
+| A mesma chave volta a ocorrer no período | A marca é reaberta, sem novo aviso.                                                  |
+
+**Saldo negativo.** A data de referência é o dia em que o episódio começou. O banco permite só uma marca aberta por conta, então verificar o mesmo episódio nos dias seguintes não gera outro aviso. Um novo episódio, depois de o saldo voltar a zero ou mais, gera novo aviso. **Exceção:** se os dois começam no mesmo dia, a chave da ADR-054 é a mesma e só o primeiro notifica.
+
+### Abertura
+
+`GET /notifications/:id/target` consulta de novo a origem pelo buscador do titular que cada módulo já oferece. Devolve os ids para montar o link ou apenas `unavailable`, sem dizer o que era nem o motivo. Registro na lixeira conta como indisponível; restaurado, volta a abrir. Abrir não marca como lida. A lista não informa a origem.
+
+### Preferências e auditoria
+
+- Sem linha gravada, os quatro tipos estão ligados, na versão 1. `PUT` exige `If-Match`: 428 sem o cabeçalho e 409 com versão antiga, como nas recorrências (ADR-045). Um pedido que cite `security` é recusado.
+- Cada tipo alterado gera uma linha em `notification_preference_changes`: titular, tipo, novo valor e instante. A tabela recusa alteração. `security_events` (ADR-065) não serve: registra ações de acesso, não tem campo para o tipo e tem outra finalidade. A cadeia financeira (ADR-036) também não, porque preferência não é fato financeiro. O modelo segue `user_time_zone_changes`.
+
+### Retenção e recuperação
+
+- A limpeza apaga avisos criados há 90 dias ou mais, em lotes de 200 e até 25 lotes por execução.
+- A fila não tem agendamento recorrente. O worker precisa de um temporizador próprio para a limpeza, para os gatilhos por data (US-087) e para recuperar marcas pendentes.
+- Marcas pendentes há mais de uma hora podem ser listadas, até 100 por vez. A recuperação deve chamar a entrega diretamente: reenfileirar com a mesma chave devolveria o job morto.
+
+## Consequências
+
+- Um aviso por evento, mesmo com repetição, concorrência ou depois da retenção.
+- Criar um tipo ou gatilho exige migração, por causa das listas fechadas no banco. O primeiro aviso de segurança depende da lista ainda não aprovada.
+- Entre os 90 dias e a próxima limpeza, o aviso continua visível.
+- **Implantação:** aplicar a migração `20261222170000_notifications` antes da nova versão da API. Ela só cria tabelas.
+- **Para a US-101:** a eliminação da conta deve apagar, nesta ordem, avisos, marcas, preferências e alterações de preferência.
+
+## Alternativas consideradas
+
+- **Só a tabela de avisos, com exclusão lógica:** manteria o aviso além dos 90 dias.
+- **Deduplicar pela fila:** a chave é apagada 7 ou 30 dias depois.
+- **Apagar a marca assim que a condição termina:** a mesma obrigação reaberta notificaria duas vezes no período.
+- **Isolamento serializável:** exigiria repetir transações sem ganho sobre as chaves únicas.
+- **Gravar o texto pronto:** duplicaria conteúdo e dificultaria corrigi-lo.
+
+## Referências e rastreabilidade
+
+RF-085 a RF-087; RN-001, RN-054 a RN-056; CA-026; INV-036, INV-042, INV-044; ADR-036, ADR-045, ADR-053, ADR-054, ADR-065; US-063, US-086, US-087, US-101.
+
+Testes: `notification.spec.ts`, `deliver-notification.spec.ts`, `notification-center.spec.ts`, `notification-preferences.spec.ts`, `prisma-notification-repository.integration.spec.ts` (concorrência, tipo desligado, 90 dias exatos, marca após a limpeza, isolamento e corrida de preferência em PostgreSQL) e `notification-http.e2e.spec.ts`.
