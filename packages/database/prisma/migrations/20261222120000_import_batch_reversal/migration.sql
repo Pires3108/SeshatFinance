@@ -3,6 +3,11 @@
 -- (INV-032). The entries reach the terminal elimination of RII-026 in the
 -- same transaction (INV-033), so no reader needs a new rule.
 
+-- The script runs as one transaction. Rather than queue every financial write
+-- behind a long one, it gives up and rolls back whole; ADR-055 has the
+-- recovery step.
+SET LOCAL lock_timeout = '5s';
+
 ALTER TABLE "import_batches"
   ADD COLUMN "reversed_at" TIMESTAMPTZ(6);
 

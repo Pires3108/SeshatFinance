@@ -41,6 +41,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { PrismaAccountRepository } from '../accounts/prisma-account-repository.js';
 import { PrismaBalanceAdjustmentRepository } from '../adjustments/prisma-balance-adjustment-repository.js';
+import { insertFinancialAuditEvent } from '../audit/index.js';
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import { PrismaGoalContributionRepository } from '../goals/prisma-goal-contribution-repository.js';
 import { createPrismaClient } from '../prisma/create-prisma-client.js';
@@ -1132,6 +1133,29 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
       name: 'ImportReversalBlockedError',
     });
     expect(await balance(second.accountId)).toBe('3000.00');
+  });
+
+  it('ADR-055: an adjustment survives an unrelated write of the owner', async () => {
+    const accountId = await account();
+    const release = await held((tx) =>
+      insertFinancialAuditEvent(
+        tx,
+        FinancialAuditEvent.create({
+          action: 'updated',
+          actorId: ownerId,
+          id: randomUUID(),
+          occurredAt: now,
+          ownerId,
+          resourceId: accountId,
+          resourceType: 'account',
+        }),
+      ),
+    );
+    const adjustment = adjust(accountId, '900.00');
+    await waitForBlocked(1);
+    await release();
+    expect(await adjustment).toMatchObject({ accountId });
+    expect(await balance(accountId)).toBe('900.00');
   });
 
   it('ADR-035 INV-033: concurrent reversals withdraw the batch once', async () => {

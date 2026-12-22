@@ -74,12 +74,20 @@ export class ApiExceptionFilter implements ExceptionFilter {
       correlationId,
     });
 
-    // Rolled back while competing with another write: safe to repeat.
-    if (contention === 'timeout') {
+    // Only the transaction that failed is known to be rolled back, so the
+    // header invites a retry only where repeating the whole request is safe.
+    if (contention === 'timeout' && isRepeatable(request)) {
       void response.header('retry-after', RETRY_AFTER_SECONDS);
     }
     void response.status(status).send(envelope);
   }
+}
+
+function isRepeatable(request: FastifyRequest): boolean {
+  return (
+    ['GET', 'HEAD', 'OPTIONS'].includes(request.method) ||
+    request.headers['idempotency-key'] !== undefined
+  );
 }
 
 function publicErrorCode(status: number): string {

@@ -215,3 +215,68 @@ it('deploys every migration, preserves representative upgrade data and repeats s
     await removeOwnedFixture(fixture);
   }
 }, 360_000);
+
+it('gives up on a busy audit trail, rolls back whole and deploys after the documented recovery (ADR-055)', async () => {
+  const name = '20261222120000_import_batch_reversal';
+  const container = await new PostgreSqlContainer('postgres:17-alpine')
+    .withStartupTimeout(180_000)
+    .withDatabase('migration_busy')
+    .withUsername('synthetic')
+    .withPassword('synthetic-test-password')
+    .start();
+  const url = container.getConnectionUri();
+  const current = join(databaseRoot, 'prisma7.config.ts');
+  const fixture = await mkdtemp(join(databaseRoot, '.migration-fixture-'));
+  const writer = new Client({ connectionString: url });
+  try {
+    await cp(current, join(fixture, 'prisma7.config.ts'));
+    await cp(join(databaseRoot, 'prisma'), join(fixture, 'prisma'), {
+      recursive: true,
+    });
+    const migrations = join(fixture, 'prisma/migrations');
+    for (const migration of await readdir(migrations)) {
+      if (/^\d/u.test(migration) && migration >= name) {
+        await rm(join(migrations, migration), { recursive: true });
+      }
+    }
+    await migrate(url, join(fixture, 'prisma7.config.ts'));
+
+    await writer.connect();
+    await writer.query('BEGIN');
+    await writer.query(
+      'LOCK TABLE financial_audit_events IN ROW EXCLUSIVE MODE',
+    );
+    await expect(migrate(url, current)).rejects.toThrow(/lock timeout/u);
+    await writer.query('COMMIT');
+    const { rows } = await writer.query(
+      `SELECT 1 FROM information_schema.columns
+       WHERE table_name = 'import_batches' AND column_name = 'reversed_at'`,
+    );
+    expect(rows).toEqual([]);
+
+    // Prisma refuses to go on until the failed migration is resolved.
+    await expect(migrate(url, current)).rejects.toThrow(/P3009/u);
+    await command(
+      [
+        join(databaseRoot, 'node_modules/prisma/build/index.js'),
+        'migrate',
+        'resolve',
+        '--rolled-back',
+        name,
+        '--config',
+        current,
+      ],
+      url,
+    );
+    await migrate(url, current);
+    const triggers = await writer.query(
+      `SELECT 1 FROM pg_trigger
+       WHERE tgname = 'financial_audit_events_advance_chain_head'`,
+    );
+    expect(triggers.rows).toHaveLength(1);
+  } finally {
+    await writer.end();
+    await container.stop();
+    await removeOwnedFixture(fixture);
+  }
+}, 360_000);
