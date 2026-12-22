@@ -95,6 +95,9 @@ export function LoginForm(): ReactNode {
           <p>
             <Link href="/contas">Ver minhas contas</Link>
           </p>
+          <p>
+            <Link href="/seguranca">Ver sessões ativas</Link>
+          </p>
           <button
             className="primary-action"
             type="button"

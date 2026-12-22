@@ -35,3 +35,4 @@ O status de uma decisão não comprova a conclusão da implementação. As evid�
 - [ADR-052 — PDF e OCR na importação](0052-pdf-e-ocr-na-importacao.md)
 - [ADR-054 — Notificações internas](0054-notificacoes-internas.md)
 - [ADR-055 — Reversão de lote de importação](0055-reversao-de-lote-de-importacao.md)
+- [ADR-065 — Lista e encerramento de sessões](0065-lista-e-encerramento-de-sessoes.md)

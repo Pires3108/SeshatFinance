@@ -43,4 +43,17 @@ describe('remote browser session closure proxy', () => {
       }),
     );
   });
+
+  it('refuses a request from another origin', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await DELETE(
+      new Request('http://localhost/api/auth/sessions/others', {
+        method: 'DELETE',
+        headers: { Cookie: cookie, Origin: 'https://attacker.example.test' },
+      }),
+    );
+    expect(response.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

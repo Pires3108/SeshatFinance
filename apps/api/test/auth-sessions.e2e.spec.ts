@@ -1,5 +1,6 @@
 import {
   AuthenticateUserUseCase,
+  InvalidOpaqueSessionError,
   ListOwnedAccountsUseCase,
   OpaqueSessionService,
 } from '@seshat/application';
@@ -19,6 +20,7 @@ describe('API browser sessions', () => {
   afterEach(async (): Promise<void> => {
     await application?.close();
     application = undefined;
+    vi.clearAllMocks();
   });
 
   it('creates, checks, and revokes an opaque cookie without returning provider credentials', async () => {
@@ -139,6 +141,147 @@ describe('API browser sessions', () => {
       });
       expect(denied.statusCode).toBe(401);
     }
+  });
+
+  describe('session management routes', () => {
+    const cookie = `__Host-seshat_session=${'a'.repeat(43)}`;
+    const sessionId = '11111111-1111-4111-8111-11111111111a';
+    const listActive = vi.fn<OpaqueSessionService['listActive']>();
+    const revokeAllSessions =
+      vi.fn<OpaqueSessionService['revokeAllSessions']>();
+    const revokeOtherSessions =
+      vi.fn<OpaqueSessionService['revokeOtherSessions']>();
+    const revokeOwnedSession =
+      vi.fn<OpaqueSessionService['revokeOwnedSession']>();
+
+    async function start(): Promise<NestFastifyApplication> {
+      const module = await Test.createTestingModule({ imports: [AppModule] })
+        .overrideProvider(OpaqueSessionService)
+        .useValue({
+          listActive,
+          revokeAllSessions,
+          revokeOtherSessions,
+          revokeOwnedSession,
+        })
+        .compile();
+      application = module.createNestApplication<NestFastifyApplication>(
+        new FastifyAdapter(),
+      );
+      configureApplication(application);
+      await application.init();
+      await application.getHttpAdapter().getInstance().ready();
+      return application;
+    }
+
+    const routes = [
+      ['GET', '/api/v1/auth/sessions/active'],
+      ['DELETE', '/api/v1/auth/sessions/all'],
+      ['DELETE', '/api/v1/auth/sessions/others'],
+      ['DELETE', `/api/v1/auth/sessions/${sessionId}`],
+    ] as const;
+
+    it('lists active sessions with the documented fields only', async () => {
+      const instant = new Date('2026-12-22T12:00:00.000Z');
+      listActive.mockResolvedValue([
+        {
+          id: sessionId,
+          device: { browser: 'edge', operatingSystem: null },
+          createdAt: instant,
+          lastSeenAt: instant,
+          current: true,
+        },
+      ]);
+      const response = await (
+        await start()
+      ).inject({
+        method: 'GET',
+        url: '/api/v1/auth/sessions/active',
+        headers: { cookie },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      expect(response.json()).toEqual({
+        items: [
+          {
+            id: sessionId,
+            device: { browser: 'edge', operatingSystem: null },
+            createdAt: instant.toISOString(),
+            lastSeenAt: instant.toISOString(),
+            current: true,
+          },
+        ],
+      });
+    });
+
+    it('closes all sessions and expires the cookie', async () => {
+      revokeAllSessions.mockResolvedValue(undefined);
+      const response = await (
+        await start()
+      ).inject({
+        method: 'DELETE',
+        url: '/api/v1/auth/sessions/all',
+        headers: { cookie },
+      });
+      expect(response.statusCode).toBe(204);
+      expect(response.headers['set-cookie']).toContain('Max-Age=0');
+      expect(revokeOwnedSession).not.toHaveBeenCalled();
+    });
+
+    it('expires the cookie only when the closed session is the current one', async () => {
+      const app = await start();
+      for (const current of [true, false]) {
+        revokeOwnedSession.mockResolvedValue({ current });
+        const response = await app.inject({
+          method: 'DELETE',
+          url: `/api/v1/auth/sessions/${sessionId.toUpperCase()}`,
+          headers: { cookie },
+        });
+        expect(response.statusCode).toBe(204);
+        expect(response.headers['set-cookie'] !== undefined).toBe(current);
+      }
+      expect(revokeOwnedSession).toHaveBeenCalledWith(
+        'a'.repeat(43),
+        sessionId,
+      );
+    });
+
+    it('rejects an id that is not a UUID', async () => {
+      const response = await (
+        await start()
+      ).inject({
+        method: 'DELETE',
+        url: '/api/v1/auth/sessions/not-a-uuid',
+        headers: { cookie },
+      });
+      expect(response.statusCode).toBe(400);
+    });
+
+    it('separates a missing session, an ended session and a storage failure', async () => {
+      const app = await start();
+      const fail = (error: Error): void => {
+        for (const operation of [
+          listActive,
+          revokeAllSessions,
+          revokeOtherSessions,
+          revokeOwnedSession,
+        ])
+          operation.mockRejectedValue(error);
+      };
+      for (const [method, url] of routes) {
+        expect((await app.inject({ method, url })).statusCode).toBe(401);
+        fail(new InvalidOpaqueSessionError());
+        const ended = await app.inject({ method, url, headers: { cookie } });
+        expect(ended.statusCode).toBe(401);
+        fail(new Error('private database detail'));
+        const failed = await app.inject({ method, url, headers: { cookie } });
+        expect(failed.statusCode).toBe(503);
+        expect(failed.json()).toMatchObject({
+          error: { code: 'SERVICE_UNAVAILABLE' },
+        });
+        expect(failed.body).not.toContain('private');
+        expect(failed.headers['set-cookie']).toBeUndefined();
+      }
+    });
   });
 
   it.each(['30 minute inactivity', '12 hour absolute lifetime'])(

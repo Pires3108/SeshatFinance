@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 import { HolidaySettingsForm } from './holiday-settings-form';
@@ -14,6 +15,11 @@ export default function PreferencesPage(): ReactNode {
     <TimeZoneForm>
       <RefundPresentationForm />
       <HolidaySettingsForm />
+      <section aria-labelledby="security-title" className="form-panel">
+        <h2 id="security-title">Segurança</h2>
+        <p>Veja onde sua conta está aberta e encerre sessões.</p>
+        <Link href="/seguranca">Ver sessões ativas</Link>
+      </section>
     </TimeZoneForm>
   );
 }
