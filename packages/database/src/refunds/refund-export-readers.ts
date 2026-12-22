@@ -4,15 +4,15 @@ import {
   type ExportSetReader,
 } from '../exports/export-query.js';
 import {
-  matchesTransaction,
+  linkedTransactionWhere,
+  matchesLinkedTransaction,
   transactionExportSelect,
-  transactionExportWhere,
 } from '../transactions/transaction-export-readers.js';
 
 /** Selected when the expense or the refund entry is. */
 const refundLinks: ExportSetReader = async (client, query) => {
   const { criteria } = query;
-  const linked = transactionExportWhere(query);
+  const linked = linkedTransactionWhere(criteria);
   const rows = await client.refundLink.findMany({
     include: {
       entryTransaction: { select: transactionExportSelect },
@@ -23,7 +23,7 @@ const refundLinks: ExportSetReader = async (client, query) => {
     where: {
       id: idWindow(query),
       ownerId: query.ownerId,
-      ...(criteria === null
+      ...(linked === null
         ? {}
         : {
             OR: [{ expenseTransaction: linked }, { entryTransaction: linked }],
@@ -34,8 +34,8 @@ const refundLinks: ExportSetReader = async (client, query) => {
     key: row.id,
     matches:
       criteria === null ||
-      matchesTransaction(row.expenseTransaction, criteria) ||
-      matchesTransaction(row.entryTransaction, criteria),
+      matchesLinkedTransaction(row.expenseTransaction, criteria) ||
+      matchesLinkedTransaction(row.entryTransaction, criteria),
     ownerId: row.ownerId,
     values: {
       compensates_refund_id: row.compensatesRefundId,

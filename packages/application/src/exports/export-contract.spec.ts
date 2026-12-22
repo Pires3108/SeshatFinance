@@ -6,6 +6,7 @@ import {
   EXPORT_CONTRACT,
   EXPORT_FILTERS,
   EXPORT_INCLUSION_FIELD,
+  EXPORT_PERIOD_DATES,
   EXPORT_SETS,
 } from './export-contract.js';
 
@@ -43,6 +44,49 @@ describe('export contract v1 (US-082, ADR-060)', () => {
       }
       if (field.zoneField !== null) expect(names).toContain(field.zoneField);
     }
+  });
+
+  it('names a real date for every set with the period filter', () => {
+    for (const set of EXPORT_SETS) {
+      const period = EXPORT_PERIOD_DATES[set];
+      expect(period !== undefined, set).toBe(
+        EXPORT_CONTRACT[set].filters.includes('period'),
+      );
+      for (const path of period?.fields ?? []) {
+        const [name = '', nested] = path.split('.');
+        const field = EXPORT_CONTRACT[set].fields.find(
+          (item) => item.name === name,
+        );
+        // The projected terms are a document, checked in the module.
+        if (field?.kind === 'document') continue;
+        const target = field?.references ?? null;
+        const date =
+          nested === undefined || target === null
+            ? field
+            : EXPORT_CONTRACT[target].fields.find(
+                (item) => item.name === nested,
+              );
+        expect(['date', 'instant'], `${set}.${path}`).toContain(date?.kind);
+      }
+    }
+  });
+
+  it('documents the date of the period of every set in ADR-060', async () => {
+    const text = await readFile(adr, 'utf8');
+    const documented = [
+      ...text.matchAll(/^\| `([a-z_]+)`\s+\| (`[^|]+?)\s*\|$/gmu),
+    ].map(([, set, dates = '']) => [
+      set,
+      [...dates.matchAll(/`([^`]+)`/gu)].map((match) => match[1]),
+      dates.includes(' ou ') ? 'any' : 'first',
+    ]);
+    expect(documented).toEqual(
+      Object.entries(EXPORT_PERIOD_DATES).map(([set, { fields, match }]) => [
+        set,
+        fields,
+        match,
+      ]),
+    );
   });
 
   it('matches the matrix published in ADR-060', async () => {

@@ -55,6 +55,9 @@ describe('navigation catalog', () => {
     expect(searchNavigationCatalog('fatura').map((m) => m.route)).toContain(
       '/cartoes',
     );
+    expect(searchNavigationCatalog('sessoes').map((m) => m.route)).toEqual([
+      '/seguranca',
+    ]);
   });
 
   it('orders exact, prefix and substring matches, then by catalog order', () => {

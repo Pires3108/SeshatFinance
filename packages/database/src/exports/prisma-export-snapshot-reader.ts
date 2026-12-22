@@ -30,7 +30,9 @@ import { userExportReaders } from '../users/user-export-readers.js';
 import type { ExportCandidate, ExportSetReader } from './export-query.js';
 
 /** Every set of the contract, read by the module that owns its tables. */
-const readers: Readonly<Record<ExportSetName, ExportSetReader>> = {
+export const exportSetReaders: Readonly<
+  Record<ExportSetName, ExportSetReader>
+> = {
   ...accountExportReaders,
   ...adjustmentExportReaders,
   ...budgetExportReaders,
@@ -102,7 +104,7 @@ class PrismaExportSource implements ExportSource {
     after: string | null,
     limit: number,
   ): Promise<ExportPage> {
-    const rows = await readers[set](this.client, {
+    const rows = await exportSetReaders[set](this.client, {
       after,
       criteria,
       keys: null,
@@ -122,7 +124,7 @@ class PrismaExportSource implements ExportSource {
     states: readonly ExportRecordState[],
   ): Promise<readonly ExportRecord[]> {
     if (keys.length === 0) return [];
-    const rows = await readers[set](this.client, {
+    const rows = await exportSetReaders[set](this.client, {
       after: null,
       criteria: null,
       keys,

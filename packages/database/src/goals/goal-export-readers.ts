@@ -11,9 +11,9 @@ import {
 } from '../exports/export-query.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import {
-  matchesTransaction,
+  linkedTransactionWhere,
+  matchesLinkedTransaction,
   transactionExportSelect,
-  transactionExportWhere,
 } from '../transactions/transaction-export-readers.js';
 
 const goals: ExportSetReader = async (client, query) => {
@@ -88,6 +88,7 @@ const goalAccountLinks: ExportSetReader = async (client, query) => {
 /** Selected by the entry that is split between the goals. */
 const goalContributions: ExportSetReader = async (client, query) => {
   const { criteria } = query;
+  const linked = linkedTransactionWhere(criteria);
   const rows = await client.goalContribution.findMany({
     include: {
       source: {
@@ -102,9 +103,7 @@ const goalContributions: ExportSetReader = async (client, query) => {
     take: query.limit,
     where: {
       ownerId: query.ownerId,
-      ...(criteria === null
-        ? {}
-        : { source: { transaction: transactionExportWhere(query) } }),
+      ...(linked === null ? {} : { source: { transaction: linked } }),
       ...compositeWindow<Prisma.GoalContributionWhereInput>(
         query,
         (sourceTransactionId, goalId) => ({ goalId, sourceTransactionId }),
@@ -118,7 +117,8 @@ const goalContributions: ExportSetReader = async (client, query) => {
   return rows.map((row) => ({
     key: compositeKey(row.sourceTransactionId, row.goalId),
     matches:
-      criteria === null || matchesTransaction(row.source.transaction, criteria),
+      criteria === null ||
+      matchesLinkedTransaction(row.source.transaction, criteria),
     ownerId: row.ownerId,
     values: {
       amount: money(row.amountMinorUnits, row),

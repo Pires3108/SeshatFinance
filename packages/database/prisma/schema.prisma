@@ -92,15 +92,32 @@ model UserTimeZoneChange {
 }
 
 model UserSession {
-  id         String    @id @db.Uuid
-  userId     String    @map("user_id") @db.Uuid
-  tokenHash  String    @unique @map("token_hash") @db.Char(64)
-  createdAt  DateTime  @map("created_at") @db.Timestamptz(6)
-  lastSeenAt DateTime  @map("last_seen_at") @db.Timestamptz(6)
-  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(6)
+  id              String    @id @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  tokenHash       String    @unique @map("token_hash") @db.Char(64)
+  createdAt       DateTime  @map("created_at") @db.Timestamptz(6)
+  lastSeenAt      DateTime  @map("last_seen_at") @db.Timestamptz(6)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  /// Closed lists checked by the database; the raw User-Agent is never stored (ADR-065).
+  browser         String?   @db.VarChar(32)
+  operatingSystem String?   @map("operating_system") @db.VarChar(32)
 
   @@index([userId, revokedAt])
   @@map("user_sessions")
+}
+
+/// Append-only access trail, separate from the financial chain (ADR-065).
+model SecurityEvent {
+  id            String   @id @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  action        String   @db.VarChar(40)
+  sessionId     String?  @map("session_id") @db.Uuid
+  result        String   @db.VarChar(16)
+  occurredAt    DateTime @map("occurred_at") @db.Timestamptz(6)
+  correlationId String?  @map("correlation_id") @db.Uuid
+
+  @@index([userId, occurredAt, id])
+  @@map("security_events")
 }
 
 enum FamilyGroupRole {
@@ -1246,4 +1263,37 @@ model ImportMappingTemplate {
 
   @@unique([ownerId, name])
   @@map("import_mapping_templates")
+}
+
+/// ADR-053: background job queue and transactional outbox. Identifiers and
+/// codes only; state checks live in the migration SQL.
+model BackgroundJob {
+  id             String    @id @db.Uuid
+  kind           String    @db.VarChar(64)
+  ownerId        String?   @map("owner_id") @db.Uuid
+  payload        Json
+  dedupeKey      String    @map("dedupe_key") @db.VarChar(200)
+  correlationId  String    @map("correlation_id") @db.Uuid
+  status         String    @db.VarChar(16)
+  attempts       Int
+  maxAttempts    Int       @map("max_attempts")
+  availableAt    DateTime  @map("available_at") @db.Timestamptz(6)
+  /// Absolute deadline; null when the job never expires.
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(6)
+  leaseToken     String?   @map("lease_token") @db.Uuid
+  leaseExpiresAt DateTime? @map("lease_expires_at") @db.Timestamptz(6)
+  lastErrorCode  String?   @map("last_error_code") @db.VarChar(64)
+  requeueCount   Int       @default(0) @map("requeue_count")
+  requeuedAt     DateTime? @map("requeued_at") @db.Timestamptz(6)
+  createdAt      DateTime  @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @map("updated_at") @db.Timestamptz(6)
+  finishedAt     DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  @@unique([kind, dedupeKey])
+  @@index([status, availableAt])
+  @@index([status, expiresAt])
+  @@index([status, leaseExpiresAt])
+  @@index([status, finishedAt])
+  @@index([ownerId, status])
+  @@map("background_jobs")
 }

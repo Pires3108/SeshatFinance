@@ -4,15 +4,15 @@ import {
   type ExportSetReader,
 } from '../exports/export-query.js';
 import {
-  matchesTransaction,
+  linkedTransactionWhere,
+  matchesLinkedTransaction,
   transactionExportSelect,
-  transactionExportWhere,
 } from '../transactions/transaction-export-readers.js';
 
 /** Selected when either leg is. */
 const transfers: ExportSetReader = async (client, query) => {
   const { criteria } = query;
-  const leg = transactionExportWhere(query);
+  const leg = linkedTransactionWhere(criteria);
   const rows = await client.transfer.findMany({
     include: {
       destinationTransaction: { select: transactionExportSelect },
@@ -23,7 +23,7 @@ const transfers: ExportSetReader = async (client, query) => {
     where: {
       id: idWindow(query),
       ownerId: query.ownerId,
-      ...(criteria === null
+      ...(leg === null
         ? {}
         : {
             OR: [{ sourceTransaction: leg }, { destinationTransaction: leg }],
@@ -34,8 +34,8 @@ const transfers: ExportSetReader = async (client, query) => {
     key: row.id,
     matches:
       criteria === null ||
-      matchesTransaction(row.sourceTransaction, criteria) ||
-      matchesTransaction(row.destinationTransaction, criteria),
+      matchesLinkedTransaction(row.sourceTransaction, criteria) ||
+      matchesLinkedTransaction(row.destinationTransaction, criteria),
     ownerId: row.ownerId,
     values: {
       created_at: instant(row.createdAt),

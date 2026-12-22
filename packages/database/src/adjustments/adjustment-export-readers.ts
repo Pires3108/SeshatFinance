@@ -5,13 +5,14 @@ import {
   type ExportSetReader,
 } from '../exports/export-query.js';
 import {
-  matchesTransaction,
+  linkedTransactionWhere,
+  matchesLinkedTransaction,
   transactionExportSelect,
-  transactionExportWhere,
 } from '../transactions/transaction-export-readers.js';
 
 const balanceAdjustments: ExportSetReader = async (client, query) => {
   const { criteria } = query;
+  const linked = linkedTransactionWhere(criteria);
   const rows = await client.balanceAdjustment.findMany({
     include: { transaction: { select: transactionExportSelect } },
     orderBy: { id: 'asc' },
@@ -19,14 +20,13 @@ const balanceAdjustments: ExportSetReader = async (client, query) => {
     where: {
       id: idWindow(query),
       ownerId: query.ownerId,
-      ...(criteria === null
-        ? {}
-        : { transaction: transactionExportWhere(query) }),
+      ...(linked === null ? {} : { transaction: linked }),
     },
   });
   return rows.map((row) => ({
     key: row.id,
-    matches: criteria === null || matchesTransaction(row.transaction, criteria),
+    matches:
+      criteria === null || matchesLinkedTransaction(row.transaction, criteria),
     ownerId: row.ownerId,
     values: {
       account_id: row.accountId,

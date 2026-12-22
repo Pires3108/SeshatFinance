@@ -33,4 +33,8 @@ O status de uma decisão não comprova a conclusão da implementação. As evid�
 - [ADR-050 — Séries mensais e anuais](0050-series-mensais-e-anuais.md)
 - [ADR-051 — Importação estruturada](0051-importacao-estruturada.md)
 - [ADR-052 — PDF e OCR na importação](0052-pdf-e-ocr-na-importacao.md)
+- [ADR-053 — Fila de jobs em PostgreSQL](0053-fila-de-jobs-em-postgresql.md)
 - [ADR-054 — Notificações internas](0054-notificacoes-internas.md)
+- [ADR-060 — Contrato de exportação portátil](0060-contrato-de-exportacao-portatil.md)
+- [ADR-061 — Visão XLSX da exportação](0061-visao-xlsx-da-exportacao.md)
+- [ADR-065 — Lista e encerramento de sessões](0065-lista-e-encerramento-de-sessoes.md)

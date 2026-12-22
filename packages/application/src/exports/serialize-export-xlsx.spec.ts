@@ -516,6 +516,7 @@ describe('serializeExportXlsx', () => {
       '',
       '',
       '',
+      '',
     ]);
     expect(line('Movimentações')).toEqual([
       'transactions',
@@ -523,10 +524,42 @@ describe('serializeExportXlsx', () => {
       '1',
       '1',
       '0',
+      'Data',
+      '',
       '',
       '',
       '',
     ]);
+  });
+
+  it('says which filter empties a set and which date the period compares', async () => {
+    const book = await open(
+      { accounts: [account(1)] },
+      ['loans', 'card_installment_plans', 'transfers'],
+      undefined,
+      owner,
+      { accountIds: [id(1)] },
+    );
+    const rows = book.rows('Resumo');
+    const header = rows.findLast((row) => row.get('A')?.value === 'Conjunto');
+    const cell = (sheet: string, title: string): string | undefined => {
+      const letter = [...(header ?? [])].find(
+        ([, { value }]) => value === title,
+      )?.[0];
+      return rows
+        .find((row) => row.get('A')?.value === sheet)
+        ?.get(letter ?? '')?.value;
+    };
+    const skipped = 'Vazio por causa dos filtros';
+    const period = 'Data usada pelo período';
+    expect(cell('Empréstimos', skipped)).toBe('contas');
+    expect(cell('Transferências', skipped)).toBe('');
+    expect(cell('Parcelamentos do cartão', period)).toBe(
+      'ID da compra → Ocorrido em',
+    );
+    expect(cell('Transferências', period)).toBe(
+      'ID da movimentação de origem → Data ou ID da movimentação de destino → Data',
+    );
   });
 
   it('counts the records left out for depending on the trash', async () => {
@@ -535,7 +568,9 @@ describe('serializeExportXlsx', () => {
       book
         .rows('Resumo')
         .flatMap((row) => [...row.values()].map(({ value }) => value)),
-    ).toContain('ID da conta: 1');
+    ).toContain(
+      'ID da conta: 1 (registro relacionado na lixeira ou eliminado)',
+    );
     expect(book.table('Movimentações')).toEqual([]);
   });
 

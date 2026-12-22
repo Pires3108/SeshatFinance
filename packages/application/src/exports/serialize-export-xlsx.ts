@@ -3,6 +3,7 @@ import {
   EXPORT_INCLUSION_FIELD,
   type ExportField,
   type ExportFilterName,
+  type ExportPeriodDate,
 } from './export-contract.js';
 import { XlsxLimitError } from './export-errors.js';
 import type { ExportRelationCount } from './export-plan.js';
@@ -283,7 +284,9 @@ function summaryRows(
       'Registros',
       'Selecionados',
       'Por referência',
+      'Data usada pelo período',
       'Filtros não aplicados',
+      'Vazio por causa dos filtros',
       'Registros omitidos',
       'Relações retiradas',
     ].map(headerCell),
@@ -294,18 +297,36 @@ function summaryRows(
       integerCell(set.records, styles),
       integerCell(set.selected, styles),
       integerCell(set.referenced, styles),
-      textCell(
-        set.filters_not_applied.map((name) => filterLabels[name]).join(', '),
-      ),
+      set.period_date === null ? null : textCell(periodDate(set.period_date)),
+      textCell(filterNames(set.filters_not_applied)),
+      textCell(filterNames(set.skipped_by_filters)),
       textCell(relationCounts(set.omitted)),
       textCell(relationCounts(set.cleared)),
     ]),
   ];
 }
 
+function filterNames(filters: readonly ExportFilterName[]): string {
+  return filters.map((name) => filterLabels[name]).join(', ');
+}
+
+/** `purchase_id.occurred_at` as `ID da compra → Ocorrido em`. */
+function periodDate({ fields, match }: ExportPeriodDate): string {
+  return fields
+    .map((path) => path.split('.').map(xlsxFieldLabel).join(' → '))
+    .join(match === 'any' ? ' ou ' : '; sem ela, ');
+}
+
+const reasonLabels: Readonly<Record<ExportRelationCount['reason'], string>> = {
+  relation_unavailable: 'registro relacionado na lixeira ou eliminado',
+};
+
 function relationCounts(counts: readonly ExportRelationCount[]): string {
   return counts
-    .map(({ field, records }) => `${xlsxFieldLabel(field)}: ${String(records)}`)
+    .map(
+      ({ field, reason, records }) =>
+        `${xlsxFieldLabel(field)}: ${String(records)} (${reasonLabels[reason]})`,
+    )
     .join('; ');
 }
 

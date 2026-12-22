@@ -820,6 +820,57 @@ export const EXPORT_CONTRACT: Readonly<
 };
 
 /**
+ * Date the period filter compares, for every set that has the filter. Each
+ * record has its own rule; parents outside the period come by reference. A
+ * path such as `transaction_id.civil_date` reads the related record. With
+ * `any` one matching date is enough; with `first` only the first one that is
+ * not null counts. Instants use the zone of the record or of the export.
+ */
+export type ExportPeriodDate = Readonly<{
+  match: 'any' | 'first';
+  fields: readonly string[];
+}>;
+
+const by = (...fields: readonly string[]): ExportPeriodDate => ({
+  fields,
+  match: 'first',
+});
+
+export const EXPORT_PERIOD_DATES: Readonly<
+  Partial<Record<ExportSetName, ExportPeriodDate>>
+> = {
+  balance_adjustments: by('transaction_id.civil_date'),
+  card_installment_plan_changes: by('recorded_at'),
+  card_installment_plans: by('purchase_id.occurred_at'),
+  card_installments: by('cycle_closes_on'),
+  card_invoices: by('closes_on'),
+  card_purchases: by('occurred_at'),
+  forecast_events: by('due_on'),
+  forecast_occurrence_resolutions: by('scheduled_on', 'projected.scheduled_on'),
+  goal_contributions: by('source_transaction_id.civil_date'),
+  investment_events: by('occurred_on'),
+  invoice_settlements: by('transaction_id.civil_date'),
+  loan_events: by('occurred_on', 'recorded_at'),
+  loan_installments: by('due_on'),
+  loans: by('contracted_on'),
+  refund_links: {
+    fields: [
+      'expense_transaction_id.civil_date',
+      'entry_transaction_id.civil_date',
+    ],
+    match: 'any',
+  },
+  transactions: by('civil_date'),
+  transfers: {
+    fields: [
+      'source_transaction_id.civil_date',
+      'destination_transaction_id.civil_date',
+    ],
+    match: 'any',
+  },
+};
+
+/**
  * Last column of every set: why the record is in the file. A `reference`
  * record is outside the filters and is present only so relations resolve; a
  * sum of the filtered data must use the `selected` ones.

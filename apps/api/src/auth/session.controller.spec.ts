@@ -1,9 +1,12 @@
 import {
   AuthenticateUserUseCase,
+  InvalidOpaqueSessionError,
+  OwnedSessionNotFoundError,
   type OpaqueSessionService,
   type IdentityAuthenticationGateway,
 } from '@seshat/application';
 import {
+  NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -85,12 +88,19 @@ describe('SessionController', () => {
       { email: 'synthetic@example.test', password: 'synthetic-password' },
       {
         ip: '192.0.2.1',
-        headers: { 'x-forwarded-for': '198.51.100.8' },
+        headers: {
+          'user-agent':
+            'Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0',
+          'x-forwarded-for': '198.51.100.8',
+        },
       } as unknown as FastifyRequest,
       { header } as unknown as FastifyReply,
     );
 
-    expect(issue).toHaveBeenCalledWith('user-id');
+    expect(issue).toHaveBeenCalledWith('user-id', {
+      browser: 'firefox',
+      operatingSystem: 'linux',
+    });
     expect(header).toHaveBeenCalledWith(
       'Set-Cookie',
       expect.stringContaining(
@@ -112,13 +122,50 @@ describe('SessionController', () => {
     await expect(
       controller.login(
         { email: 'synthetic@example.test', password: 'wrong' },
-        { ip: '192.0.2.1' } as FastifyRequest,
+        { ip: '192.0.2.1', headers: {} } as FastifyRequest,
         {
           header: vi.fn(),
         } as unknown as FastifyReply,
       ),
     ).rejects.toBeInstanceOf(UnauthorizedException);
     expect(issue).not.toHaveBeenCalled();
+  });
+
+  it('maps failures of the session management routes', async () => {
+    const failing = (error: Error): SessionController => {
+      const reject = vi.fn().mockRejectedValue(error);
+      return new SessionController(authentication({ authenticate: vi.fn() }), {
+        listActive: reject,
+        revokeAllSessions: reject,
+        revokeOtherSessions: reject,
+        revokeOwnedSession: reject,
+      } as unknown as OpaqueSessionService);
+    };
+    const request = {
+      headers: { cookie: `__Host-seshat_session=${'a'.repeat(43)}` },
+    } as FastifyRequest;
+    const header = vi.fn();
+    const reply = { header } as unknown as FastifyReply;
+    for (const [error, expected] of [
+      [new InvalidOpaqueSessionError(), UnauthorizedException],
+      [new OwnedSessionNotFoundError(), NotFoundException],
+      [new Error('private database detail'), ServiceUnavailableException],
+    ] as const) {
+      const controller = failing(error);
+      await expect(
+        controller.listActiveSessions(request),
+      ).rejects.toBeInstanceOf(expected);
+      await expect(
+        controller.closeOtherSessions(request),
+      ).rejects.toBeInstanceOf(expected);
+      await expect(
+        controller.closeAllSessions(request, reply),
+      ).rejects.toBeInstanceOf(expected);
+      await expect(
+        controller.closeSession('session-id', request, reply),
+      ).rejects.toBeInstanceOf(expected);
+    }
+    expect(header).not.toHaveBeenCalled();
   });
 
   it('reports session storage failure without calling it invalid credentials', async () => {
@@ -132,7 +179,7 @@ describe('SessionController', () => {
     await expect(
       controller.login(
         { email: 'synthetic@example.test', password: 'synthetic-password' },
-        { ip: '192.0.2.1' } as FastifyRequest,
+        { ip: '192.0.2.1', headers: {} } as FastifyRequest,
         { header: vi.fn() } as unknown as FastifyReply,
       ),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);

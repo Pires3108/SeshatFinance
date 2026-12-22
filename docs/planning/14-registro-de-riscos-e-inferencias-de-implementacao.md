@@ -200,11 +200,14 @@ Este registro preserva decisões que não podem ser inferidas com segurança dur
 
 ### RII-021 — Contrato de portabilidade e datas da exportação
 
-- **Estado:** decidido em 06/10/2026 e registrado no [ADR-060](../decisions/0060-contrato-de-exportacao-portatil.md); contrato, serializadores e leitura autorizada aplicados na US-082. A visão XLSX segue o [ADR-061](../decisions/0061-visao-xlsx-da-exportacao.md), aplicada na US-083.
-- **Referências:** RF-081 a RF-084; RN-045, RN-076 a RN-079; US-082 a US-085; INV-035.
+- **Estado:** parcialmente decidido. A matriz foi autorizada em 06/10/2026 e está no [ADR-060](../decisions/0060-contrato-de-exportacao-portatil.md); as regras de conteúdo são proposta, aguardando confirmação do product owner.
+- **Referências:** RF-081 a RF-084; RN-045, RN-076 a RN-080; US-082 a US-085; INV-035.
 - **Risco:** os requisitos fixavam CSV UTF-8 separado por vírgula e datas no padrão brasileiro, mas não definiam as entidades e os campos de cada exportação, a versão e a estrutura do JSON, a ordenação, a forma de valores e nulos, nem o fuso das datas. Inferir esse contrato podia gerar arquivos não importáveis, expor campos não autorizados ou deslocar registros no tempo.
-- **Decisão:** o product owner autorizou definir a matriz versionada a partir dos requisitos. O JSON v1 é o formato canônico: UUIDs com relações fechadas, dinheiro como texto decimal com moeda ISO, datas civis ISO, instantes UTC, nulos explícitos, fuso IANA e filtros registrados. O CSV é derivado, em UTF-8 e RFC 4180, com colunas brasileiras ao lado das ISO e proteção contra fórmulas nos textos. Arquivados entram; a lixeira só quando pedida; eliminados nunca. Acima de 200 mil registros a exportação é recusada, sem truncar.
-- **Limite atual:** não há endpoint, arquivo gerado nem download até a US-085, que também deve medir tempo e memória com 100 mil registros. Os grupos familiares ficam fora até a RII-022.
+- **Decidido (matriz):** o product owner autorizou definir a matriz versionada a partir dos requisitos. O JSON v1 é o formato canônico: UUIDs com relações fechadas, dinheiro como texto decimal com moeda ISO, datas civis ISO, instantes UTC, nulos explícitos, fuso IANA e filtros registrados. O CSV é derivado, em UTF-8 e RFC 4180, com colunas brasileiras ao lado das ISO.
+- **Decidido (disposição do XLSX):** o product owner registrou em 29/09/2026, em comentário da SESHAT-99 (id 10156), que o XLSX é uma visão tabular derivada, com abas por entidade como padrão e um resumo de versão, geração, zona IANA e filtros. A descrição da mesma história traz a tabela única como opção explícita. O RF-084 foi atualizado, e a [ADR-061](../decisions/0061-visao-xlsx-da-exportacao.md) detalha a visão.
+- **Pendente de confirmação (RN-076 a RN-079):** arquivados entram por padrão; a lixeira só a pedido, com a contagem do que ficou de fora; recusa acima de 200 mil registros, sem truncar; documento da entidade mascarado; textos com cara de fórmula neutralizados no CSV; e-mail e telefone da entidade completos, como exceção explícita à RN-056; data que o filtro de período usa em cada conjunto. O código da US-082 já aplica essas propostas.
+- **Pendente de confirmação (RN-080, XLSX):** recusar o arquivo inteiro quando uma célula, uma aba ou o arquivo passa dos limites do Excel; colunas numéricas separadas por moeda nas abas; valores só como texto na tabela única. O código da US-083 já aplica essas propostas.
+- **Limite atual:** a US-085 não deve publicar a exportação antes da confirmação dessas regras. Não há endpoint, arquivo gerado nem download até a US-085, que também deve medir tempo e memória com 100 mil registros. Os grupos familiares ficam fora até a RII-022.
 
 ### RII-022 — Convites e saída de grupos familiares
 
