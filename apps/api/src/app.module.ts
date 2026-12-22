@@ -1,6 +1,15 @@
 import { createHash } from 'node:crypto';
 
 import {
+  CountUnreadNotificationsUseCase,
+  GetNotificationPreferencesUseCase,
+  ListNotificationsUseCase,
+  MarkNotificationReadUseCase,
+  OpenNotificationTargetUseCase,
+  UpdateNotificationPreferencesUseCase,
+  type NotificationCenterRepository,
+  type NotificationPreferencesRepository,
+  type NotificationTargetSources,
   EliminateOwnedTrashItemUseCase,
   TrashEliminator,
   type TrashEliminationRepository,
@@ -341,6 +350,12 @@ import { RecurrenceRuleController } from './forecasts/recurrence-rule.controller
 import { LazyRecurrenceRuleRepository } from './forecasts/lazy-recurrence-rule-repository.js';
 import { LazyManualExchangeQuoteRepository } from './money/lazy-manual-exchange-quote-repository.js';
 import { ManualExchangeQuoteController } from './money/manual-exchange-quote.controller.js';
+import {
+  LazyNotificationPreferencesRepository,
+  LazyNotificationRepository,
+} from './notifications/lazy-notification-repository.js';
+import { NotificationController } from './notifications/notification.controller.js';
+import { NotificationPreferencesController } from './notifications/notification-preferences.controller.js';
 import { CorrelationContext } from './platform/correlation-context.js';
 import { PrivacySafeLogger } from './platform/privacy-safe-logger.js';
 import { LazyPrismaClient } from './platform/lazy-prisma-client.js';
@@ -438,8 +453,85 @@ function statementParsers(): StatementParserRegistry {
     FinancialAuditController,
     TrashEliminationController,
     SearchController,
+    NotificationController,
+    NotificationPreferencesController,
   ],
   providers: [
+    LazyNotificationRepository,
+    LazyNotificationPreferencesRepository,
+    {
+      inject: [LazyNotificationRepository],
+      provide: ListNotificationsUseCase,
+      useFactory: (
+        notifications: NotificationCenterRepository,
+      ): ListNotificationsUseCase =>
+        new ListNotificationsUseCase(notifications),
+    },
+    {
+      inject: [LazyNotificationRepository],
+      provide: CountUnreadNotificationsUseCase,
+      useFactory: (
+        notifications: NotificationCenterRepository,
+      ): CountUnreadNotificationsUseCase =>
+        new CountUnreadNotificationsUseCase(notifications),
+    },
+    {
+      inject: [LazyNotificationRepository],
+      provide: MarkNotificationReadUseCase,
+      useFactory: (
+        notifications: NotificationCenterRepository,
+      ): MarkNotificationReadUseCase =>
+        new MarkNotificationReadUseCase(notifications, new SystemClock()),
+    },
+    {
+      inject: [
+        LazyNotificationRepository,
+        LazyAccountRepository,
+        LazyCreditCardRepository,
+        LazyCardInvoiceRepository,
+        LazyRecurrenceRuleRepository,
+        LazyForecastEventRepository,
+        LazyGoalRepository,
+      ],
+      provide: OpenNotificationTargetUseCase,
+      useFactory: (
+        notifications: NotificationCenterRepository,
+        accounts: NotificationTargetSources['accounts'],
+        cards: NotificationTargetSources['cards'],
+        invoices: NotificationTargetSources['invoices'],
+        recurrences: NotificationTargetSources['recurrences'],
+        events: NotificationTargetSources['events'],
+        goals: NotificationTargetSources['goals'],
+      ): OpenNotificationTargetUseCase =>
+        new OpenNotificationTargetUseCase(notifications, {
+          accounts,
+          cards,
+          events,
+          goals,
+          invoices,
+          recurrences,
+        }),
+    },
+    {
+      inject: [LazyNotificationPreferencesRepository],
+      provide: GetNotificationPreferencesUseCase,
+      useFactory: (
+        preferences: NotificationPreferencesRepository,
+      ): GetNotificationPreferencesUseCase =>
+        new GetNotificationPreferencesUseCase(preferences),
+    },
+    {
+      inject: [LazyNotificationPreferencesRepository],
+      provide: UpdateNotificationPreferencesUseCase,
+      useFactory: (
+        preferences: NotificationPreferencesRepository,
+      ): UpdateNotificationPreferencesUseCase =>
+        new UpdateNotificationPreferencesUseCase(
+          preferences,
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
     OwnedRecordSearchReaders,
     LazySearchRateLimiter,
     {
