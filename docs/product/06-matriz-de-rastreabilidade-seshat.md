@@ -81,7 +81,7 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 ### Escopo detalhado da S15
 
 - **US-091 / SESHAT-107:** RF-005, a parte de sessão da CA-001, RNF-026 e RNF-032, com INV-036, INV-041 e INV-042, conforme a ADR-065. Cada comportamento tem o teste que o verifica:
-  - **API e banco** (`apps/api/test/session-management.integration.spec.ts`): duas instâncias da API com o mesmo PostgreSQL e um relógio controlado em cada uma. O provedor de identidade é simulado. A suíte verifica:
+  - **API e banco** (`apps/api/test/session-management.integration.spec.ts`): duas instâncias da API com o mesmo PostgreSQL e um relógio controlado em cada uma. O caso de uso de autenticação é simulado por inteiro. A suíte verifica:
     - encerrar uma de duas sessões, que é recusada na próxima requisição em qualquer instância enquanto a outra continua ativa;
     - encerrar todas, inclusive a atual;
     - os limites de 30 minutos e de 12 horas, 1 ms antes e no instante exato, e a tolerância de 5 segundos entre relógios;
@@ -91,4 +91,4 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
     - o 503 sem encerramento quando o evento não pode ser gravado;
     - a ausência de token, hash, `User-Agent` e IP na lista, nos eventos e nos logs da API (INV-042).
   - **Tela** (`apps/web/tests/e2e/sessions.e2e.ts`): respostas simuladas do servidor. A suíte verifica a sessão atual marcada, o dispositivo não identificado, os três encerramentos, a confirmação e o cancelamento de "encerrar todas", a ida para `/entrar`, a sessão terminada, as falhas com nova tentativa, o clique duplo com um só pedido, o foco nos avisos, o uso só com teclado e a largura de 320 px sem rolagem horizontal.
-  - **Sem prova automatizada:** a jornada do navegador contra a API e o banco reais, o login com o provedor de identidade real e o anúncio por leitor de tela, do qual só o papel e o foco são verificados. Tentativas de login recusadas não geram evento (ADR-065).
+  - **Sem prova automatizada:** a jornada do navegador contra a API e o banco reais, o login com o provedor de identidade real, a trava, o bloqueio e o limite por origem do login junto com as sessões, e o anúncio por leitor de tela, do qual só o papel e o foco são verificados. A troca de senha (RNF-026) tem prova só do encerramento de todas as sessões no repositório (`prisma-opaque-session-repository.integration.spec.ts`), não do fluxo completo de recuperação. Tentativas de login recusadas não geram evento (ADR-065).

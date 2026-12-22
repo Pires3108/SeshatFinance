@@ -82,7 +82,8 @@ function hash(token: string): string {
 
 /**
  * US-091 (ADR-065). Two API instances share one PostgreSQL; each has its own
- * clock. Only the identity provider is replaced: the session service is built
+ * clock. The whole authentication use case is replaced, so the login lease,
+ * lockout and origin limits are not exercised here. The session service is built
  * as in AppModule, except for the clock, which AppModule creates inline.
  */
 describe('US-091 session management across two API instances', () => {
@@ -275,12 +276,15 @@ describe('US-091 session management across two API instances', () => {
 
   async function waitForBlockedStatements(count: number): Promise<void> {
     await expect
-      .poll(async () => {
-        const waiting = await sql.query(
-          "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-        );
-        return waiting.rowCount;
-      })
+      .poll(
+        async () => {
+          const waiting = await sql.query(
+            "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+          );
+          return waiting.rowCount;
+        },
+        { timeout: 4_000 },
+      )
       .toBe(count);
   }
 

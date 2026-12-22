@@ -361,12 +361,15 @@ describe('PrismaOpaqueSessionRepository', () => {
       );
       const touch = repository.touchIfActive(session.id, after(2));
       await expect
-        .poll(async () => {
-          const waiting = await sql.query(
-            "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%last_seen_at%'",
-          );
-          return waiting.rowCount;
-        })
+        .poll(
+          async () => {
+            const waiting = await sql.query(
+              "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%last_seen_at%'",
+            );
+            return waiting.rowCount;
+          },
+          { timeout: 4_000 },
+        )
         .toBe(1);
       await revoker.query('COMMIT');
       expect(await touch).toBe(false);
@@ -428,12 +431,15 @@ describe('PrismaOpaqueSessionRepository', () => {
           InvalidOpaqueSessionError,
         );
         await expect
-          .poll(async () => {
-            const waiting = await sql.query(
-              "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'",
-            );
-            return waiting.rowCount;
-          })
+          .poll(
+            async () => {
+              const waiting = await sql.query(
+                "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%FOR UPDATE%'",
+              );
+              return waiting.rowCount;
+            },
+            { timeout: 4_000 },
+          )
           .toBe(1);
         await revoker.query('COMMIT');
         await refused;

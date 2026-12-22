@@ -48,7 +48,7 @@ Uma sessão inexistente e a de outro titular recebem a mesma resposta 404. Nessa
 ## Consequências
 
 - A revogação vale na próxima requisição em qualquer instância, porque cada uso consulta o banco.
-- **Implantação:** a migração `20261222150000_session_devices_and_security_events` precisa ser aplicada antes de a nova versão da API iniciar. Sem as colunas e a tabela, login e verificação de sessão falham. A versão anterior da API continua funcionando com a migração aplicada.
+- **Implantação:** a migração `20261222150000_session_devices_and_security_events` precisa ser aplicada antes de a nova versão da API iniciar. Sem as colunas e a tabela, login e verificação de sessão falham. A versão anterior da API deve continuar funcionando com a migração aplicada, porque as colunas novas aceitam nulo; isso não foi testado. O proxy à frente do servidor web precisa preservar `Host` ou enviar `X-Forwarded-Host`; sem isso, navegadores que não enviam `Sec-Fetch-Site` têm o login recusado.
 - O servidor web repassa o `User-Agent` do navegador no login. Sem isso, a sessão ficaria sem dispositivo identificado.
 - A identificação é aproximada. Navegadores baseados no Chromium sem marca própria aparecem como Chrome, e o iPad em modo desktop aparece como macOS. O dado serve para o titular reconhecer a sessão, não para decidir acesso.
 - Consultar a lista conta como atividade e renova os 30 minutos da sessão atual.
