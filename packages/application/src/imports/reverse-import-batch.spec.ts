@@ -254,6 +254,20 @@ describe('import batch reversal (US-080, RF-080)', () => {
     );
   });
 
+  it('returns the original result when the same key commits between the two reads', async () => {
+    const original = await reverse();
+    let reads = 0;
+    const read = store.findIdempotentResponse.bind(store);
+    store.findIdempotentResponse = (request) => {
+      reads += 1;
+      return reads === 1 ? Promise.resolve(null) : read(request);
+    };
+    const retry = await reverse();
+    expect(reads).toBe(2);
+    expect(retry.batch.toSnapshot()).toEqual(original.batch.toSnapshot());
+    expect(store.writes).toHaveLength(1);
+  });
+
   it('refuses a blocked, stale, foreign or unconfirmed batch without writing', async () => {
     await expect(reverse({ version: 3 })).rejects.toBeInstanceOf(
       ImportBatchConflictError,

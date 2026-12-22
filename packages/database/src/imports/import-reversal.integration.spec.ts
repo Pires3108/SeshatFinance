@@ -8,6 +8,7 @@ import {
   ContributionSourceUnavailableError,
   CreateBalanceAdjustmentUseCase,
   CreateImportBatchUseCase,
+  DecideImportDuplicateUseCase,
   DistributeContributionUseCase,
   GetImportReversalImpactUseCase,
   GetOwnedAccountBalanceUseCase,
@@ -30,6 +31,7 @@ import {
 } from '@seshat/application';
 import {
   Currency,
+  FinancialAuditEvent,
   type ImportBatch,
   type RawStatementRow,
 } from '@seshat/domain';
@@ -43,7 +45,9 @@ import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import { PrismaGoalContributionRepository } from '../goals/prisma-goal-contribution-repository.js';
 import { createPrismaClient } from '../prisma/create-prisma-client.js';
 import { PrismaLinkedRefundRepository } from '../refunds/prisma-linked-refund-repository.js';
+import { PrismaTransactionClassificationRepository } from '../transactions/prisma-transaction-classification-repository.js';
 import { PrismaTransactionRepository } from '../transactions/prisma-transaction-repository.js';
+import { PrismaTransactionTagRepository } from '../transactions/prisma-transaction-tag-repository.js';
 import { PrismaTransferRepository } from '../transfers/prisma-transfer-repository.js';
 import { PrismaTrashEliminationRepository } from '../trash/prisma-trash-elimination-repository.js';
 import { PrismaWealthSeriesReader } from '../wealth/prisma-wealth-series-reader.js';
@@ -754,6 +758,21 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
     expect(await reverse(batch)).toMatchObject({ reversedCount: 2 });
   });
 
+  it('INV-034: the contribution of an entry already in the trash counts zero and does not block', async () => {
+    const batch = await imported();
+    const goalId = await goal();
+    tick();
+    await contribute(batch, [{ amount: '100.00', goalId }]);
+    await change(batch.entry(2), 'move-to-trash');
+    expect(await reverse(batch)).toMatchObject({ reversedCount: 2 });
+    const positions = await new PrismaGoalContributionRepository(
+      prisma(),
+    ).listPositionsForGoals(ownerId, [goalId]);
+    expect(positions.get(goalId)).toMatchObject([
+      { sourceLifecycle: 'trashed', sourceTransactionId: batch.entry(2) },
+    ]);
+  });
+
   // No use case attaches these facts to an existing entry today, so the rows
   // are written without the foreign keys of their own parents.
   it.each<
@@ -910,6 +929,158 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
     });
     expect(await balance(batch.accountId)).toBe('1000.00');
   });
+
+  it('RII-026: tags and classification waiting for the reversal never touch an eliminated entry', async () => {
+    const batch = await imported();
+    const event = (): FinancialAuditEvent =>
+      FinancialAuditEvent.create({
+        action: 'updated',
+        actorId: ownerId,
+        id: randomUUID(),
+        occurredAt: now,
+        ownerId,
+        resourceId: batch.entry(1),
+        resourceType: 'transaction',
+      });
+    const release = await holdAuditHead();
+    const reversal = reverse(batch);
+    await waitForBlocked(1);
+    const writes = Promise.all([
+      new PrismaTransactionTagRepository(prisma()).replaceForOwner(
+        batch.entry(1),
+        ownerId,
+        [randomUUID()],
+        event(),
+      ),
+      new PrismaTransactionClassificationRepository(prisma()).replaceForOwner(
+        batch.entry(1),
+        ownerId,
+        { categoryId: null, costCenterId: null, subcategoryId: null },
+        event(),
+      ),
+    ]);
+    await waitForBlocked(3);
+    await release();
+    await reversal;
+    expect(await writes).toEqual([
+      'transaction-not-found',
+      'transaction-not-found',
+    ]);
+  });
+
+  // Fails if the candidates are locked in storage order: a reversal, which
+  // goes by id, would then deadlock with the confirmation.
+  it('ADR-055: a confirmation locks its duplicate candidates by id', async () => {
+    const accountId = await account();
+    const [low, high] = [randomUUID(), randomUUID()].sort();
+    if (low === undefined || high === undefined) throw new Error('No ids.');
+    const candidates = [
+      { amount: '-12.00', date: '2026-11-28', id: high },
+      { amount: '-13.00', date: '2026-11-29', id: low },
+    ];
+    for (const { amount, date, id } of candidates) {
+      await prisma()
+        .$executeRaw`INSERT INTO transactions (id, owner_id, account_id, kind, amount_minor_units, currency_code, currency_minor_unit_scale, description, occurred_at, updated_at) VALUES (${id}::uuid, ${ownerId}::uuid, ${accountId}::uuid, 'expense', ${amount.replace(/\D/gu, '')}::numeric, 'BRL', 2, 'Synthetic market', ${new Date(`${date}T15:00:00.000Z`)}, ${now})`;
+    }
+    const staged = await stage(
+      accountId,
+      candidates.map(({ amount, date }, index) => ({
+        amount,
+        date,
+        description: 'Synthetic market',
+        rowNumber: index + 1,
+      })),
+    );
+    const version = async (): Promise<number> =>
+      (
+        await prisma().importBatch.findUniqueOrThrow({
+          where: { id: staged.id },
+        })
+      ).version;
+    for (const { id: rowId } of await prisma().importStagedRow.findMany({
+      where: { batchId: staged.id },
+    })) {
+      tick();
+      await new DecideImportDuplicateUseCase(batches(), clock).execute({
+        actorId: ownerId,
+        batchId: staged.id,
+        decision: 'keep_both',
+        rowId,
+        version: await version(),
+      });
+    }
+    const release = await held(
+      (tx) =>
+        tx.$queryRaw`SELECT id FROM transactions WHERE id = ${low}::uuid FOR UPDATE`,
+    );
+    tick();
+    const confirmation = new ConfirmImportBatchUseCase(
+      batches(),
+      accountsDirectory,
+      { timeZoneOf: () => Promise.resolve('America/Sao_Paulo') },
+      clock,
+      identifiers,
+    ).execute({
+      actorId: ownerId,
+      batchId: staged.id,
+      idempotencyKey: randomUUID(),
+      version: await version(),
+    });
+    await waitForBlocked(1);
+    expect(
+      await prisma()
+        .$queryRaw`SELECT id FROM transactions WHERE id = ${high}::uuid FOR UPDATE SKIP LOCKED`,
+    ).toHaveLength(1);
+    await release();
+    expect(await confirmation).toMatchObject({ importedCount: 2 });
+  });
+
+  // The other financial writes of the owner wait for the audit head and give
+  // up after the 5 s of a default Prisma transaction.
+  it('INV-033: reverses the 10 000 row limit and frees the audit head before other writers give up', async () => {
+    const batch = await imported({
+      rows: Array.from({ length: 10_000 }, (_, index) => ({
+        amount: '-1.00',
+        date: '2026-11-30',
+        description: `Synthetic bulk ${String(index + 1)}`,
+        rowNumber: index + 1,
+      })),
+    });
+    const startedAt = performance.now();
+    let settled = false;
+    const reversal = reverse(batch).finally(() => {
+      settled = true;
+    });
+    // From the last free sample before the hold to the first one after it.
+    let lastFree = startedAt;
+    let heldFor = 0;
+    let locked = false;
+    while (!settled) {
+      const free = await prisma().$queryRaw<
+        unknown[]
+      >`SELECT 1 AS free FROM financial_audit_chain_heads WHERE owner_id = ${ownerId}::uuid FOR UPDATE SKIP LOCKED`;
+      const sampledAt = performance.now();
+      if (free.length === 0) locked = true;
+      else {
+        if (locked) heldFor = Math.max(heldFor, sampledAt - lastFree);
+        locked = false;
+        lastFree = sampledAt;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    if (locked) heldFor = Math.max(heldFor, performance.now() - lastFree);
+    expect(await reversal).toMatchObject({ reversedCount: 10_000 });
+    process.stdout.write(
+      `Reversal of 10000 entries: ${String(Math.round(performance.now() - startedAt))} ms, audit head held for ${String(Math.round(heldFor))} ms\n`,
+    );
+    expect(heldFor).toBeGreaterThan(0);
+    expect(heldFor).toBeLessThan(5_000);
+    expect(await balance(batch.accountId)).toBe('1000.00');
+    const [chain] = await prisma().$queryRaw<
+      { first_invalid_sequence: bigint | null }[]
+    >`SELECT * FROM verify_financial_audit_chain(${ownerId}::uuid)`;
+    expect(chain?.first_invalid_sequence).toBeNull();
+  }, 180_000);
 
   it('INV-034: a reconciliation racing the reversal is either seen by it or refused', async () => {
     // Reversal first: the adjustment computed a balance that no longer holds.

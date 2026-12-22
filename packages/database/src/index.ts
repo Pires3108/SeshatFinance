@@ -36,6 +36,10 @@ export { PrismaGoalRepository } from './goals/prisma-goal-repository.js';
 export { PrismaGoalContributionRepository } from './goals/prisma-goal-contribution-repository.js';
 export { PrismaBudgetRepository } from './budgets/prisma-budget-repository.js';
 export { PrismaImportBatchRepository } from './imports/prisma-import-batch-repository.js';
+export {
+  databaseContention,
+  type DatabaseContention,
+} from './prisma/database-contention.js';
 export { PrismaImportReversalRepository } from './imports/prisma-import-reversal-repository.js';
 export { PrismaImportMappingTemplateRepository } from './imports/prisma-import-mapping-template-repository.js';
 export { PrismaInvestmentRepository } from './investments/prisma-investment-repository.js';

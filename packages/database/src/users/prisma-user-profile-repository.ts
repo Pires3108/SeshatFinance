@@ -64,6 +64,16 @@ export class PrismaUserProfileRepository implements UserProfileRepository {
         },
       });
       if (updated.count !== 1) return null;
+      if (change.scope === 'reinterpret_existing') {
+        // Every writer that locks several entries takes them by id (ADR-055).
+        await client.$queryRaw`
+          SELECT count(*)::int AS locked FROM (
+            SELECT 1 FROM transactions
+            WHERE owner_id = ${change.ownerId}::uuid
+            ORDER BY id
+            FOR NO KEY UPDATE
+          ) AS entries`;
+      }
       const reinterpreted =
         change.scope === 'reinterpret_existing'
           ? await client.transaction.updateMany({

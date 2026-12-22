@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceita para a US-080 (SESHAT-96). Complementa a [ADR-051](0051-importacao-estruturada.md). As interpretações marcadas em "Pontos para o product owner" seguem a opção mais conservadora e podem ser revistas.
+Parte técnica aceita para a US-080 (SESHAT-96); complementa a [ADR-051](0051-importacao-estruturada.md). As regras de produto listadas em "Decisões em aberto" aguardam o product owner: o código implementa a proposta, e as mudanças nas RF e RN ligadas a elas estão marcadas como pendentes de confirmação.
 
 ## Contexto
 
@@ -27,18 +27,18 @@ A reversão só reorganiza registros. Nada é desfeito fora do Seshat Finance.
 
 **Catálogo de dependências.** Levantado de todas as chaves estrangeiras que apontam para `transactions`. Um teste de integração compara essa lista com o catálogo e falha quando uma migração cria uma referência não classificada.
 
-| Relação                                                                | Tipo na API            | Tratamento                                                                                                                                            |
-| ---------------------------------------------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `balance_adjustments` da mesma conta, gravado a partir da confirmação  | `reconciliation`       | bloqueia enquanto o lançamento do ajuste estiver fora da lixeira. É a conciliação do produto (US-033): o saldo declarado já contava com os importados |
-| `transfers` (origem ou destino)                                        | `transfer`             | bloqueia                                                                                                                                              |
-| `refund_links` (despesa ou lançamento)                                 | `refund`               | bloqueia enquanto o lançamento do reembolso ou da compensação estiver fora da lixeira                                                                 |
-| `invoice_settlements`                                                  | `card-settlement`      | bloqueia                                                                                                                                              |
-| `goal_contribution_sources` com linhas em `goal_contributions`         | `goal-contribution`    | bloqueia; uma distribuição esvaziada pelo titular não bloqueia                                                                                        |
-| `investment_events`                                                    | `investment-event`     | bloqueia                                                                                                                                              |
-| `forecast_occurrence_resolutions`                                      | `forecast-realization` | bloqueia enquanto não for desfeita                                                                                                                    |
-| `transaction_tags`, categoria, subcategoria, centro de custo, entidade | —                      | descritivo; não bloqueia (RN-042)                                                                                                                     |
-| `transaction_revisions`, `transaction_idempotency`, `external_id`      | —                      | histórico ou controle técnico; não bloqueia                                                                                                           |
-| `import_staged_rows.duplicate_candidate_transaction_id`                | —                      | evidência da comparação, sem chave estrangeira; não bloqueia                                                                                          |
+| Relação                                                                | Tipo na API            | Tratamento                                                                                                                                                          |
+| ---------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `balance_adjustments` da mesma conta, gravado a partir da confirmação  | `reconciliation`       | bloqueia enquanto o lançamento do ajuste estiver fora da lixeira. É a conciliação do produto (US-033): o saldo declarado já contava com os importados               |
+| `transfers` (origem ou destino)                                        | `transfer`             | bloqueia                                                                                                                                                            |
+| `refund_links` (despesa ou lançamento)                                 | `refund`               | bloqueia enquanto o lançamento do reembolso ou da compensação estiver fora da lixeira                                                                               |
+| `invoice_settlements`                                                  | `card-settlement`      | bloqueia                                                                                                                                                            |
+| `goal_contribution_sources` com linhas em `goal_contributions`         | `goal-contribution`    | bloqueia enquanto o lançamento estiver fora da lixeira. Na lixeira, a contribuição já conta zero e continua assim. Distribuição esvaziada pelo titular não bloqueia |
+| `investment_events`                                                    | `investment-event`     | bloqueia                                                                                                                                                            |
+| `forecast_occurrence_resolutions`                                      | `forecast-realization` | bloqueia enquanto não for desfeita                                                                                                                                  |
+| `transaction_tags`, categoria, subcategoria, centro de custo, entidade | —                      | descritivo; não bloqueia (RN-042)                                                                                                                                   |
+| `transaction_revisions`, `transaction_idempotency`, `external_id`      | —                      | histórico ou controle técnico; não bloqueia                                                                                                                         |
+| `import_staged_rows.duplicate_candidate_transaction_id`                | —                      | evidência da comparação, sem chave estrangeira; não bloqueia                                                                                                        |
 
 Empréstimos, compras e parcelas de cartão, orçamentos, reservas e cenários não têm relação com `transactions`. Hoje só reembolso, contribuição a meta e ajuste de saldo podem se apoiar em um lançamento importado; os outros criam o próprio lançamento e estão no catálogo por segurança.
 
@@ -48,12 +48,16 @@ Empréstimos, compras e parcelas de cartão, orçamentos, reservas e cenários n
 
 1. reserva a chave de idempotência (ADR-035);
 2. muda o lote de `confirmed` para `reversed`, só se a versão for a esperada;
-3. trava os lançamentos do lote com `FOR UPDATE`, em ordem de id. Isso conflita com qualquer edição e com o `FOR KEY SHARE` que o PostgreSQL usa ao inserir um vínculo com chave estrangeira;
-4. trava a cabeça da cadeia de auditoria do titular (ADR-036). Toda gravação financeira passa por ela, inclusive o ajuste de saldo, que não toca nos lançamentos importados;
-5. confere as dependências de novo. Como cada comando lê o que já foi confirmado, um vínculo gravado durante a espera é visto. Havendo algum, tudo é desfeito e a chave continua livre;
-6. elimina os lançamentos, grava a auditoria (um evento `eliminated` por lançamento e um `updated` no lote) e guarda a resposta.
+3. trava os lançamentos do lote com `FOR UPDATE`. Isso conflita com qualquer edição e com o `FOR KEY SHARE` que o PostgreSQL usa ao inserir um vínculo com chave estrangeira. Daí em diante, nenhum vínculo desses lançamentos muda;
+4. confere as dependências de novo e elimina os lançamentos;
+5. trava a cabeça da cadeia de auditoria do titular (ADR-036), por onde passa toda gravação financeira, e confere outra vez os ajustes de saldo. Eles se apoiam na conta e não tocam nos lançamentos importados, por isso o passo 3 não os segura;
+6. grava a auditoria (um evento `eliminated` por lançamento e um `updated` no lote) e guarda a resposta.
 
-Quem chega depois espera e então encontra o lançamento eliminado: reembolso e contribuição são recusados. O ajuste de saldo é `SERIALIZABLE` e falha com conflito, porque o saldo que leu mudou. A ordem (lançamentos, depois auditoria) é a dos demais comandos. Se ainda houver deadlock, a API responde 409 e nada é gravado.
+Havendo dependência no passo 4 ou 5, tudo é desfeito e a chave continua livre. Quem chega depois espera e encontra o lançamento eliminado: reembolso, contribuição, tag e classificação são recusados. O ajuste de saldo é `SERIALIZABLE` e falha com conflito, porque o saldo que leu mudou.
+
+**Deadlock.** Quem trava vários lançamentos segue a ordem de id: a reversão, a confirmação de importação (candidatos a duplicidade) e a mudança de fuso que reinterpreta os lançamentos. Os lançamentos vêm sempre antes da auditoria. A ordem reduz o risco, mas não o elimina: outras combinações ainda são possíveis. Quando o PostgreSQL escolhe uma transação como vítima, a API responde 409, nada é gravado e o pedido pode ser repetido.
+
+**Espera de outros comandos.** Um lote de 10 000 lançamentos segura a auditoria do titular por @@HOLD@@ no CI (reversão inteira: @@TOTAL@@). O teste falha acima de 5 s, que é o limite das demais transações. Quem passar desse limite recebe 503 com `Retry-After`, sem nada gravado. A regra vale para toda a API e só para deadlock, falha de serialização e tempo esgotado; os demais erros continuam 500.
 
 **Reembolso de despesa eliminada.** Um reembolso na lixeira não pode ser restaurado depois que a despesa original foi eliminada: seria um efeito sem origem.
 
@@ -65,15 +69,24 @@ Quem chega depois espera e então encontra o lançamento eliminado: reembolso e 
 
 **Importar o mesmo arquivo de novo.** É permitido. `content_sha256` só compõe a idempotência do upload e não é único. Um novo envio, com outra chave, cria outro lote e outros lançamentos. Lançamentos eliminados não entram na detecção de duplicidades, então não geram suspeita. Repetir o envio com a chave original, em até 24 horas, devolve o lote original.
 
-## Pontos para o product owner
+## Decisões em aberto
 
-- **Conciliação:** o produto não tem conciliação por lançamento. O ajuste de saldo é o mais próximo, e qualquer ajuste posterior na mesma conta bloqueia, mesmo que a data dele seja anterior à dos lançamentos.
-- **Edição financeira:** mudar valor, data ou tipo de um lançamento importado não bloqueia, porque a RN-042 só cita vínculos. A revisão anterior é preservada.
-- **`keep_existing` em outro lote:** se outro lote confirmado deixou de importar uma linha por causa de um lançamento deste, a reversão não recria aquela linha e não avisa.
+Aguardam o product owner. A coluna do meio é o comportamento atual, tratado como proposta.
 
-## Consequências
+| Tema                                  | Proposta implementada                                                                                      | Por que precisa de decisão                                                                 |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Conciliação                           | qualquer ajuste de saldo posterior na mesma conta bloqueia, seja qual for a data dele                      | a RN-042 fala em conciliação, e o produto só tem o ajuste de saldo por conta               |
+| Edição de valor ou data               | não bloqueia; a revisão anterior é preservada                                                              | a RN-042 só libera a edição descritiva e não cita a financeira                             |
+| Linha pulada em outro lote            | se outro lote usou `keep_existing` por causa de um lançamento deste, a linha não é recriada e não há aviso | o fato pode sumir dos dois lotes                                                           |
+| Reversão sem volta                    | é definitiva; o caminho de volta é importar o arquivo de novo                                              | a RN-046 promete exclusão reversível por 30 dias                                           |
+| Lançamentos que já estavam na lixeira | perdem o prazo de restauração que restava                                                                  | a mesma RN-046                                                                             |
+| Confirmação                           | basta a versão do lote e a chave de idempotência                                                           | a RII-026 exige digitar o identificador para eliminar um único item; aqui podem ser 10 000 |
+| `external_id`                         | é identificador de origem, não a "referência externa" da RN-042; não bloqueia                              | se bloqueasse, quase nenhum lote OFX seria reversível                                      |
+| Resolver uma dependência              | mover o reembolso ou o ajuste para a lixeira basta                                                         | os dois podem ficar na lixeira por tempo indeterminado, e a RII-014 fala em compensação    |
 
-- A reversão não pode ser desfeita. O caminho de volta é importar o arquivo de novo.
+## Consequências e limites conhecidos
+
 - Todo novo módulo que referencie lançamentos precisa ser classificado no catálogo.
-- As demais gravações financeiras do titular esperam pela auditoria enquanto um lote grande é revertido.
-- Um ajuste de saldo que está na lixeira pode ser restaurado depois da reversão; ele continua sendo um lançamento próprio do titular, sem vínculo com o lote.
+- Um reembolso que está na lixeira quando a despesa é eliminada fica preso nela: não pode ser restaurado nem eliminado, porque a RII-026 exclui itens com reembolso. Ele não afeta saldos.
+- Um ajuste de saldo na lixeira pode ser restaurado depois da reversão. Ele volta a contar com o valor calculado sobre o saldo antigo.
+- "Posterior à importação" compara o relógio dos pedidos: `created_at` do ajuste com `confirmed_at` do lote. Se o ajuste começou antes da confirmação, mas leu o saldo depois dela, ele não bloqueia. A janela é a duração desse pedido mais a diferença entre os relógios das instâncias. A sequência da auditoria resolveria isso, mas faria o módulo de ajustes depender dos eventos de importação.

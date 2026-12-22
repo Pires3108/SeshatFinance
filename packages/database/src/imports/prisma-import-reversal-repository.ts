@@ -25,6 +25,7 @@ import {
   storeIdempotentResponse,
 } from '../idempotency/idempotency-records.js';
 import { investmentEventDependencies } from '../investments/transaction-dependencies.js';
+import { databaseContention } from '../prisma/database-contention.js';
 import { refundDependencies } from '../refunds/transaction-dependencies.js';
 import {
   listImportedEntries,
@@ -104,15 +105,8 @@ export class PrismaImportReversalRepository implements ImportReversalRepository 
           const entries = await listImportedEntries(client, scope, {
             lock: true,
           });
-          await lockFinancialAuditChain(client, value.ownerId);
-          const dependencies = await listDependencies(
-            client,
-            write.batch,
-            entries,
-          );
-          if (dependencies.length > 0) {
-            throw new ImportReversalBlockedError(dependencies);
-          }
+          // The locked entries keep every link of their own as it is now.
+          refuseBlocked(await listDependencies(client, write.batch, entries));
           const remaining = remainingIds(entries);
           const withdrawn = await withdrawImportedEntries(
             client,
@@ -122,10 +116,17 @@ export class PrismaImportReversalRepository implements ImportReversalRepository 
           if (withdrawn !== remaining.length) {
             throw new ImportBatchConflictError();
           }
-          await insertFinancialAuditEvents(
-            client,
-            write.auditEvents(remaining),
+          const events = write.auditEvents(remaining);
+          // From here on the owner's other financial writes wait, so only
+          // what needs the audit head runs under it: an adjustment rests on
+          // the account, not on an entry, and is checked again.
+          await lockFinancialAuditChain(client, value.ownerId);
+          refuseBlocked(
+            await listDependencies(client, write.batch, entries, [
+              reconciliationDependencies,
+            ]),
           );
+          await insertFinancialAuditEvents(client, events);
           const response = serialize({
             alreadyEliminatedCount: entries.length - remaining.length,
             reversedCount: remaining.length,
@@ -137,7 +138,9 @@ export class PrismaImportReversalRepository implements ImportReversalRepository 
       );
     } catch (error) {
       // A deadlock with another writer rolled everything back: retryable.
-      if (isDeadlock(error)) throw new ImportBatchConflictError();
+      if (databaseContention(error) === 'conflict') {
+        throw new ImportBatchConflictError();
+      }
       throw error;
     }
   }
@@ -149,15 +152,22 @@ function remainingIds(entries: readonly ImportedEntry[]): readonly string[] {
     .map((entry) => entry.id);
 }
 
+function refuseBlocked(dependencies: readonly TransactionDependency[]): void {
+  if (dependencies.length > 0) {
+    throw new ImportReversalBlockedError(dependencies);
+  }
+}
+
 /** An eliminated entry has no effect left, so its old links do not block. */
 async function listDependencies(
   client: Prisma.TransactionClient,
   batch: ImportBatch,
   entries: readonly ImportedEntry[],
+  sources = dependencySources,
 ): Promise<readonly TransactionDependency[]> {
   const { accountId, confirmedAt, createdAt, ownerId } = batch.toSnapshot();
   const found: TransactionDependency[] = [];
-  for (const source of dependencySources) {
+  for (const source of sources) {
     found.push(
       ...(await source(client).listBlocking({
         accountId,
@@ -168,11 +178,4 @@ async function listDependencies(
     );
   }
   return found;
-}
-
-function isDeadlock(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    (error.code === 'P2034' || /40P01|deadlock detected/u.test(error.message))
-  );
 }
