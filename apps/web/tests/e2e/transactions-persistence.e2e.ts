@@ -267,7 +267,18 @@ test('income and expense persist with exact balance and temporal totals', async 
   await expect(page.getByText('Receita de teste')).toBeVisible();
   await expect(page.getByText('Despesa de teste')).toBeVisible();
   await page.goto(`${webUrl}/contas/${account.id}`);
-  await expect(page.getByText('1.234,50 BRL')).toBeVisible();
+  // The reserve panel loads later and repeats the book balance: read each one
+  // from its own place.
+  await expect(
+    page
+      .getByRole('article')
+      .locator('dl')
+      .first()
+      .locator('div')
+      .filter({ has: page.getByText('Saldo contábil', { exact: true }) })
+      .locator('dd'),
+  ).toHaveText('1.234,50 BRL');
+  await expect(page.getByTestId('reserve-book')).toHaveText('1.234,50 BRL');
 
   // Wait for the profile-driven initial load so the picked date is kept.
   const zoneNote = page.getByText(
