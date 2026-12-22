@@ -10,7 +10,7 @@ import {
 } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 
-import { acquireSharedApiPort, stopApi } from './support/shared-api-port';
+import { acquireSharedApiPort, stopSharedApi } from './support/shared-api-port';
 
 const apiUrl = 'http://localhost:3101';
 const token = randomBytes(32).toString('base64url');
@@ -101,9 +101,7 @@ test.beforeAll(async (): Promise<void> => {
 });
 
 test.afterAll(async (): Promise<void> => {
-  await stopApi(api);
-  await container?.stop();
-  await releaseApiPort?.();
+  await stopSharedApi(api, container, releaseApiPort);
 });
 
 test('future events: an optional income is projected without touching the balance, an undated one never expires, and both round-trip reschedule, archive and trash (US-061)', async ({

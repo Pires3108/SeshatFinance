@@ -10,7 +10,7 @@ import {
 } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 
-import { acquireSharedApiPort, stopApi } from './support/shared-api-port';
+import { acquireSharedApiPort, stopSharedApi } from './support/shared-api-port';
 
 const apiUrl = 'http://localhost:3101';
 const token = randomBytes(32).toString('base64url');
@@ -154,9 +154,7 @@ test.beforeAll(async (): Promise<void> => {
 });
 
 test.afterAll(async (): Promise<void> => {
-  await stopApi(api);
-  await container?.stop();
-  await releaseApiPort?.();
+  await stopSharedApi(api, container, releaseApiPort);
 });
 
 test('a monthly recurrence on day 31 is reviewed, created with 3 occurrences, paused and projected without touching balances (US-059, US-060)', async ({
@@ -536,6 +534,8 @@ test('a future income is recorded as happened once, with an edited amount, and t
 
   // Cenário: o evento realizado aparece em "Realizados" e o registro é desfeito.
   await page.goto('/previsoes/eventos');
+  // The client renders the first list, so from here on the filter responds.
+  await expect(page.getByText('Nenhum evento futuro ativo.')).toBeVisible();
   await page
     .getByRole('group', { name: 'Filtrar eventos futuros' })
     .getByRole('button', { name: 'Realizados' })

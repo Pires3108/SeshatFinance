@@ -11,7 +11,7 @@ import {
 } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 
-import { acquireSharedApiPort, stopApi } from './support/shared-api-port';
+import { acquireSharedApiPort, stopSharedApi } from './support/shared-api-port';
 
 const apiUrl = 'http://localhost:3101';
 const token = randomBytes(32).toString('base64url');
@@ -215,9 +215,7 @@ test.beforeAll(async (): Promise<void> => {
 });
 
 test.afterAll(async (): Promise<void> => {
-  await stopApi(api);
-  await container?.stop();
-  await releaseApiPort?.();
+  await stopSharedApi(api, container, releaseApiPort);
 });
 
 test('a CSV with unknown headers is mapped, saved as a template, previewed without touching the balance and discarded', async ({

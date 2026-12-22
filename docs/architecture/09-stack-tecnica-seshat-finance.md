@@ -204,8 +204,8 @@ Jobs devem possuir idempotência, retry limitado, backoff e dead-letter queue. A
 - CSV: parser streaming com mapeamento.
 - XLSX: leitor próprio sobre `node:zlib`, com limites explícitos de ZIP (ADR-051; substitui o ExcelJS previsto originalmente).
 - JSON: schema versionado.
-- PDF digital: extração no worker.
-- PDF escaneado: Tesseract OCR no worker.
+- PDF digital: extração em memória na API, sem armazenar o arquivo (ADR-052).
+- PDF escaneado: Tesseract OCR no worker, com os bytes cifrados no PostgreSQL por no máximo 1 hora (ADR-052).
 
 Arquivos de importação são temporários e eliminados após processamento. Anexos persistentes usam storage compatível com S3, URLs assinadas, validação de tipo real e limite de tamanho.
 
