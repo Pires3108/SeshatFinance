@@ -1578,3 +1578,210 @@ test('a preview whose batch was reversed elsewhere no longer says that nothing w
   ).toBeVisible();
   expect(await balanceOf(request, accountId)).toBe('1000.00');
 });
+
+test('a stale version is explained even when the impact cannot be read again, the next attempt uses a new key, and a double click sends one request', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta de conflito');
+  const batch = await postBatch(
+    request,
+    await stageBatch(request, accountId),
+    'confirm',
+  );
+  await signIn(context);
+  await page.goto(`/importacoes/${batch.id}/reverter`);
+  const open = page.getByRole('button', {
+    name: 'Continuar para a confirmação',
+  });
+  const accept = page.getByRole('checkbox', {
+    name: /^Entendo que a reversão é definitiva/u,
+  });
+  const submit = page.getByRole('button', { name: 'Reverter importação' });
+  await expect(open).toBeVisible({ timeout: 30_000 });
+
+  // No API changes a confirmed batch but its reversal, so the conflict is
+  // simulated; the last request of this test reaches the real API.
+  const sent: { key: string | undefined; version: number }[] = [];
+  const reversePattern = `**/api/imports/${batch.id}/reverse`;
+  await page.route(reversePattern, async (route) => {
+    const body = route.request().postDataJSON() as { version: number };
+    sent.push({
+      key: route.request().headers()['idempotency-key'],
+      version: body.version,
+    });
+    await route.fulfill({
+      json: { code: 'IMPORT_BATCH_VERSION_CONFLICT', error: 'conflict' },
+      status: 409,
+    });
+  });
+  const impactPattern = `**/api/imports/${batch.id}/reversal-impact`;
+  await page.route(impactPattern, (route) =>
+    route.fulfill({ json: { error: 'unavailable' }, status: 503 }),
+  );
+  await open.click();
+  await accept.check();
+  await submit.click();
+
+  // The refusal stays although the refresh failed, without its hint.
+  const refusal = page.getByText('mudou em outra aba ou sessão', {
+    exact: false,
+  });
+  await expect(refusal).toBeFocused();
+  await expect(refusal).not.toContainText('O impacto foi atualizado');
+  await expect(
+    page.getByText('Não foi possível carregar a importação.'),
+  ).toBeVisible();
+
+  // The refreshed impact carries a newer version.
+  await page.unroute(impactPattern);
+  await page.route(impactPattern, async (route) => {
+    const response = await route.fetch();
+    const impact = (await response.json()) as { batch: { version: number } };
+    impact.batch.version += 1;
+    await route.fulfill({ json: impact, response });
+  });
+  await page.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(refusal).toContainText('O impacto foi atualizado');
+  await open.click();
+  await accept.check();
+  await submit.click();
+  await expect(refusal).toBeFocused();
+  expect(sent).toHaveLength(2);
+  expect(sent[1]?.version).toBe((sent[0]?.version ?? 0) + 1);
+  expect(sent[0]?.key).toBeDefined();
+  expect(sent[1]?.key).toBeDefined();
+  expect(sent[1]?.key).not.toBe(sent[0]?.key);
+  expect(await balanceOf(request, accountId)).toBe('3942.10');
+
+  // Two clicks in the same tick send a single request.
+  await page.unroute(reversePattern);
+  await page.unroute(impactPattern);
+  await page.reload();
+  await open.click();
+  await accept.check();
+  let requests = 0;
+  page.on('request', (outgoing) => {
+    if (new URL(outgoing.url()).pathname === `/api/imports/${batch.id}/reverse`)
+      requests += 1;
+  });
+  await submit.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(
+    page.getByRole('heading', { name: 'Importação revertida' }),
+  ).toBeFocused({ timeout: 30_000 });
+  expect(requests).toBe(1);
+  expect(await balanceOf(request, accountId)).toBe('1000.00');
+});
+
+test('a batch reversed elsewhere during the confirmation is shown as reversed', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta revertida fora');
+  const batch = await postBatch(
+    request,
+    await stageBatch(request, accountId),
+    'confirm',
+  );
+  await signIn(context);
+  await page.goto(`/importacoes/${batch.id}/reverter`);
+  await page
+    .getByRole('button', { name: 'Continuar para a confirmação' })
+    .click({ timeout: 30_000 });
+  await page
+    .getByRole('checkbox', { name: /^Entendo que a reversão é definitiva/u })
+    .check();
+  await postBatch(request, batch, 'reverse');
+  await page.getByRole('button', { name: 'Reverter importação' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Importação revertida' }),
+  ).toBeFocused({ timeout: 30_000 });
+  await expect(page.getByRole('status')).toContainText(
+    'Esta importação está revertida.',
+  );
+  await expect(page.getByText('Revertida', { exact: true })).toBeVisible();
+  expect(await balanceOf(request, accountId)).toBe('1000.00');
+});
+
+test('a goal contribution and the refund of a trashed expense prevent the reversal, each with its own steps', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta com vínculos');
+  const batch = await postBatch(
+    request,
+    await stageBatch(request, accountId),
+    'confirm',
+  );
+  const entries = await entryIds(batch.id);
+  const market = entries.get('Mercado sintético') ?? '';
+  const salary = entries.get('Salário sintético') ?? '';
+  const goal = await request.post(`${apiUrl}/api/v1/goals`, {
+    headers: { ...headers, 'Idempotency-Key': randomUUID() },
+    data: {
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      links: [],
+      mode: 'free',
+      name: 'Meta sintética',
+      target: '500.00',
+    },
+  });
+  expect(goal.status()).toBe(201);
+  const goalId = ((await goal.json()) as { id: string }).id;
+  const contributed = await request.put(
+    `${apiUrl}/api/v1/goal-contributions/${salary}`,
+    {
+      headers: { ...headers, 'Idempotency-Key': randomUUID() },
+      data: { expectedVersion: 0, lines: [{ amount: '100.00', goalId }] },
+    },
+  );
+  expect(contributed.ok()).toBe(true);
+  const refunded = await request.post(
+    `${apiUrl}/api/v1/transactions/${market}/refunds`,
+    {
+      headers: { ...headers, 'Idempotency-Key': randomUUID() },
+      data: {
+        accountId,
+        amount: '20.00',
+        currencyCode: 'BRL',
+        currencyMinorUnitScale: 2,
+        description: 'Reembolso sintético',
+        occurredAt: '2026-10-08T12:00:00.000Z',
+      },
+    },
+  );
+  expect(refunded.status()).toBe(201);
+  await changeLifecycle(request, market, 'move-to-trash');
+  const before = await balanceOf(request, accountId);
+
+  await signIn(context);
+  await page.goto(`/importacoes/${batch.id}/reverter`);
+  await expect(
+    page.getByRole('heading', { name: 'O que impede a reversão' }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page.getByRole('heading', { name: 'Contribuição para meta' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: /^Abrir a meta: Salário sintético/u }),
+  ).toHaveAttribute('href', `/metas#${goalId}`);
+  await expect(page.getByRole('heading', { name: 'Reembolso' })).toBeVisible();
+  await expect(
+    page.getByText('Se a despesa estiver na lixeira', { exact: false }),
+  ).toContainText('lançamento do reembolso');
+  await expect(
+    page.getByRole('button', { name: 'Continuar para a confirmação' }),
+  ).toHaveCount(0);
+  await expectNoOverflow(page);
+  expect(await balanceOf(request, accountId)).toBe(before);
+});

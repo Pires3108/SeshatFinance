@@ -27,6 +27,7 @@ import {
   trashLink,
   trashMessage,
   truncatedMessage,
+  type ReversalFailure,
   type ReversalView,
 } from './import-reversal';
 import { confirmKeyFor, type ConfirmKey } from './import-review';
@@ -47,8 +48,8 @@ export function BatchReversal({
   const [refreshing, setRefreshing] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reversing, setReversing] = useState(false);
-  /** A refusal that sent the owner back to the refreshed impact. */
-  const [feedback, setFeedback] = useState<string | null>(null);
+  /** A refusal kept on screen even when the impact cannot be read again. */
+  const [feedback, setFeedback] = useState<ReversalFailure | null>(null);
   /** A failure the owner can retry from the confirmation itself. */
   const [confirmError, setConfirmError] = useState<string | null>(null);
   /** Set once the owner acts: only then does a new view take the focus. */
@@ -86,18 +87,20 @@ export function BatchReversal({
 
   useEffect(() => {
     if (feedback !== null) feedbackRef.current?.focus();
-  }, [feedback]);
+  }, [feedback, view]);
 
   const refresh = useCallback(
-    async (message: string | null): Promise<void> => {
+    async (failure: ReversalFailure | null): Promise<void> => {
       actedRef.current = true;
       setRefreshing(true);
-      setFeedback(null);
       setConfirmOpen(false);
       setConfirmError(null);
       const next = await readReversal(batchId);
       setView(next);
-      setFeedback(next.kind === 'impact' ? message : null);
+      // A reversed or closed batch explains itself.
+      setFeedback(
+        next.kind === 'reversed' || next.kind === 'closed' ? null : failure,
+      );
       setRefreshing(false);
     },
     [batchId],
@@ -125,7 +128,7 @@ export function BatchReversal({
       setConfirmOpen(false);
       setView({ kind: result.refusal });
     } else if (result.failure.reload) {
-      await refresh(result.failure.message);
+      await refresh(result.failure);
     } else {
       setConfirmError(result.failure.message);
     }
@@ -162,13 +165,26 @@ export function BatchReversal({
           </p>
         </div>
 
+        {feedback !== null && (
+          <p
+            className="form-message error"
+            ref={feedbackRef}
+            role="alert"
+            tabIndex={-1}
+          >
+            {feedback.message}
+            {view.kind === 'impact' &&
+              feedback.hint !== undefined &&
+              ` ${feedback.hint}`}
+          </p>
+        )}
         {view.kind === 'loading' && <p role="status">Carregando o impacto…</p>}
         {view.kind === 'unavailable' && (
           <p ref={alertRef} role="alert" tabIndex={-1}>
             Não foi possível carregar a importação.{' '}
             <button
               disabled={refreshing}
-              onClick={() => void refresh(null)}
+              onClick={() => void refresh(feedback)}
               type="button"
             >
               {refreshing ? 'Carregando…' : 'Tentar novamente'}
@@ -207,16 +223,6 @@ export function BatchReversal({
             <h2 id={`${id}-impact`} ref={impactHeadingRef} tabIndex={-1}>
               Impacto da reversão
             </h2>
-            {feedback !== null && (
-              <p
-                className="form-message error"
-                ref={feedbackRef}
-                role="alert"
-                tabIndex={-1}
-              >
-                {feedback}
-              </p>
-            )}
             <BatchSummary batch={view.impact.batch} />
             <EntryCounts entries={view.impact.entries} />
             {canReverse(view.impact) ? (

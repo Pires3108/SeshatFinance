@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  FORECAST_CONFLICT_HINT,
+  FORECAST_UNDO_GUIDANCE,
+} from '../previsoes/realization-presentation';
 import type {
   ImportBatch,
   ImportReversalDependency,
@@ -335,6 +339,22 @@ describe('dependencies', () => {
     }
   });
 
+  it('says where to undo a forecast record and what to trash first', () => {
+    const [forecast, refund, transfer] = dependencyGroups(
+      impactOf([
+        dependency('forecast-realization'),
+        dependency('refund'),
+        dependency('transfer'),
+      ]),
+    );
+    expect(forecast?.resolution).toContain(FORECAST_UNDO_GUIDANCE);
+    expect(FORECAST_CONFLICT_HINT).toContain(FORECAST_UNDO_GUIDANCE);
+    expect(refund?.resolution).toContain('da conta em que foi registrado');
+    expect(refund?.resolution).toContain('mova a compensação antes');
+    expect(transfer?.resolution).toContain('não podem ser separados');
+    expect(transfer?.resolution).not.toContain('não pode ser revertida');
+  });
+
   it('says how to clear a link of an entry in the trash', () => {
     const [goal, refund, transfer] = dependencyGroups(
       impactOf(
@@ -361,7 +381,7 @@ describe('dependencies', () => {
     expect(href(dependency('goal-contribution'))).toBe(`/metas#${goalId}`);
     expect(href(dependency('card-settlement'))).toBe('/cartoes');
     expect(href(dependency('investment-event'))).toBe('/investimentos');
-    expect(href(dependency('forecast-realization'))).toBe('/previsoes');
+    expect(href(dependency('forecast-realization'))).toBe('/previsoes/eventos');
   });
 
   it('says when the list is cut', () => {

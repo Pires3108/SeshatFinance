@@ -1,3 +1,4 @@
+import { FORECAST_UNDO_GUIDANCE } from '../previsoes/realization-presentation';
 import {
   isBatchDetails,
   isReversal,
@@ -71,7 +72,10 @@ export async function readReversal(batchId: string): Promise<ReversalView> {
 }
 
 export type ReversalFailure = Readonly<{
+  /** What happened: true whether or not the impact can be read again. */
   message: string;
+  /** What to do with the refreshed impact; shown only next to it. */
+  hint?: string;
   /** The impact on screen is stale: read it again before another attempt. */
   reload: boolean;
 }>;
@@ -88,14 +92,16 @@ export function reversalFailure(
 ): ReversalFailure {
   if (code === 'IMPORT_BATCH_HAS_DEPENDENCIES')
     return {
+      hint: 'Veja abaixo o que resolver.',
       message:
-        'Nada foi revertido: um registro feito depois da importação depende destes lançamentos. Veja abaixo o que resolver.',
+        'Nada foi revertido: um registro feito depois da importação depende destes lançamentos.',
       reload: true,
     };
   if (code === 'IMPORT_BATCH_VERSION_CONFLICT')
     return {
+      hint: 'O impacto foi atualizado; confira e tente de novo.',
       message:
-        'Nada foi revertido: a importação ou um lançamento mudou em outra aba ou sessão. O impacto foi atualizado; confira e tente de novo.',
+        'Nada foi revertido: a importação ou um lançamento mudou em outra aba ou sessão.',
       reload: true,
     };
   if (status === 422)
@@ -235,7 +241,7 @@ const dependencyCopy: Readonly<
   'forecast-realization': {
     reason:
       'Um lançamento registra que uma previsão aconteceu e ainda vale para ela.',
-    resolution: 'Desfaça esse registro em Previsões.',
+    resolution: `Para liberar a reversão, ${FORECAST_UNDO_GUIDANCE}.`,
     title: 'Previsão realizada',
     whenTrashed: null,
   },
@@ -265,7 +271,7 @@ const dependencyCopy: Readonly<
   refund: {
     reason: 'Há um reembolso ou uma compensação que depende de um lançamento.',
     resolution:
-      'Mova o lançamento do reembolso ou da compensação para a lixeira nas movimentações da conta.',
+      'Mova o lançamento do reembolso para a lixeira nas movimentações da conta em que foi registrado. Se o reembolso tiver uma compensação ativa, mova a compensação antes.',
     title: 'Reembolso',
     whenTrashed:
       'Se a despesa estiver na lixeira, ela pode continuar lá: o que precisa ir para a lixeira é o lançamento do reembolso, que continua valendo no saldo.',
@@ -273,7 +279,7 @@ const dependencyCopy: Readonly<
   transfer: {
     reason: 'Um lançamento é um dos lados de uma transferência entre contas.',
     resolution:
-      'A transferência não pode ser separada hoje, então esta importação não pode ser revertida.',
+      'Os dois lados de uma transferência não podem ser separados hoje.',
     title: 'Transferência',
     whenTrashed: null,
   },
@@ -340,7 +346,7 @@ export function dependencyLink(
     case 'investment-event':
       return { href: '/investimentos', label: 'Abrir os investimentos' };
     case 'forecast-realization':
-      return { href: '/previsoes', label: 'Abrir as previsões' };
+      return { href: '/previsoes/eventos', label: 'Abrir os eventos futuros' };
     case 'reconciliation':
     case 'refund':
     case 'transfer':
