@@ -15,7 +15,7 @@ import {
 } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 
-import { acquireSharedApiPort, stopApi } from './support/shared-api-port';
+import { acquireSharedApiPort, stopSharedApi } from './support/shared-api-port';
 
 /**
  * US-069 / SESHAT-85: combinable journal filters against the real API.
@@ -92,9 +92,7 @@ test.beforeAll(async (): Promise<void> => {
 });
 
 test.afterAll(async (): Promise<void> => {
-  await stopApi(api);
-  await container?.stop();
-  await releaseApiPort?.();
+  await stopSharedApi(api, container, releaseApiPort);
 });
 
 test.beforeEach(async ({ context }) => {
