@@ -256,6 +256,7 @@ const cardInvoices: ExportSetReader = async (client, query) => {
 /** Selected by the entry that paid the invoice. */
 const invoiceSettlements: ExportSetReader = async (client, query) => {
   const { criteria } = query;
+  const linked = linkedTransactionWhere(criteria);
   const rows = await client.invoiceSettlement.findMany({
     include: { transaction: { select: transactionExportSelect } },
     orderBy: { id: 'asc' },
@@ -263,9 +264,7 @@ const invoiceSettlements: ExportSetReader = async (client, query) => {
     where: {
       id: idWindow(query),
       ownerId: query.ownerId,
-      ...(criteria === null
-        ? {}
-        : { transaction: linkedTransactionWhere(criteria) }),
+      ...(linked === null ? {} : { transaction: linked }),
     },
   });
   // The settlement stores the natural key of the invoice (card and cycle).

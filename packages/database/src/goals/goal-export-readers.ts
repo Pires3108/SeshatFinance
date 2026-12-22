@@ -88,6 +88,7 @@ const goalAccountLinks: ExportSetReader = async (client, query) => {
 /** Selected by the entry that is split between the goals. */
 const goalContributions: ExportSetReader = async (client, query) => {
   const { criteria } = query;
+  const linked = linkedTransactionWhere(criteria);
   const rows = await client.goalContribution.findMany({
     include: {
       source: {
@@ -102,9 +103,7 @@ const goalContributions: ExportSetReader = async (client, query) => {
     take: query.limit,
     where: {
       ownerId: query.ownerId,
-      ...(criteria === null
-        ? {}
-        : { source: { transaction: linkedTransactionWhere(criteria) } }),
+      ...(linked === null ? {} : { source: { transaction: linked } }),
       ...compositeWindow<Prisma.GoalContributionWhereInput>(
         query,
         (sourceTransactionId, goalId) => ({ goalId, sourceTransactionId }),

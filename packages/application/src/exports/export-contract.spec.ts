@@ -80,11 +80,12 @@ describe('export contract v1 (US-082, ADR-060)', () => {
       [...dates.matchAll(/`([^`]+)`/gu)].map((match) => match[1]),
       dates.includes(' ou ') ? 'any' : 'first',
     ]);
-    expect(documented.sort()).toEqual(
-      EXPORT_SETS.flatMap((set) => {
-        const period = EXPORT_PERIOD_DATES[set];
-        return period === undefined ? [] : [[set, period.fields, period.match]];
-      }),
+    expect(documented).toEqual(
+      Object.entries(EXPORT_PERIOD_DATES).map(([set, { fields, match }]) => [
+        set,
+        fields,
+        match,
+      ]),
     );
   });
 

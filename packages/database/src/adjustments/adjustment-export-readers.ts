@@ -12,6 +12,7 @@ import {
 
 const balanceAdjustments: ExportSetReader = async (client, query) => {
   const { criteria } = query;
+  const linked = linkedTransactionWhere(criteria);
   const rows = await client.balanceAdjustment.findMany({
     include: { transaction: { select: transactionExportSelect } },
     orderBy: { id: 'asc' },
@@ -19,9 +20,7 @@ const balanceAdjustments: ExportSetReader = async (client, query) => {
     where: {
       id: idWindow(query),
       ownerId: query.ownerId,
-      ...(criteria === null
-        ? {}
-        : { transaction: linkedTransactionWhere(criteria) }),
+      ...(linked === null ? {} : { transaction: linked }),
     },
   });
   return rows.map((row) => ({

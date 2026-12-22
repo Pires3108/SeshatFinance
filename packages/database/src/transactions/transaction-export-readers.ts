@@ -33,15 +33,24 @@ type SelectableTransaction = Prisma.TransactionGetPayload<{
 /**
  * Candidates of a set that links to a transaction (transfers, refunds,
  * settlements...). It has no state here: `matchesLinkedTransaction` also
- * needs the links whose transaction is unavailable, to count them.
+ * needs the links whose transaction is unavailable, to count them. Null
+ * when no filter is in use: Prisma drops an empty predicate, and an `OR`
+ * left without any matches nothing.
  */
 export function linkedTransactionWhere(
   criteria: ExportCriteria | null,
-): Prisma.TransactionWhereInput {
+): Prisma.TransactionWhereInput | null {
   const accounts = idsIn(criteria?.accountIds);
   const categories = idsIn(criteria?.categoryIds);
   const counterparties = idsIn(criteria?.counterpartyIds);
   const occurredAt = instantWindow(criteria);
+  if (
+    accounts === null &&
+    categories === null &&
+    counterparties === null &&
+    occurredAt === null
+  )
+    return null;
   return {
     ...(categories === null
       ? {}
@@ -122,7 +131,10 @@ const transactions: ExportSetReader = async (client, query) => {
     orderBy: { id: 'asc' },
     take: query.limit,
     where: {
-      AND: [stateWhere(query.states), linkedTransactionWhere(query.criteria)],
+      AND: [
+        stateWhere(query.states),
+        linkedTransactionWhere(query.criteria) ?? {},
+      ],
       eliminatedAt: null,
       id: idWindow(query),
       ownerId: query.ownerId,

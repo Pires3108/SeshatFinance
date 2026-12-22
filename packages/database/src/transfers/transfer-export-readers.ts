@@ -23,7 +23,7 @@ const transfers: ExportSetReader = async (client, query) => {
     where: {
       id: idWindow(query),
       ownerId: query.ownerId,
-      ...(criteria === null
+      ...(leg === null
         ? {}
         : {
             OR: [{ sourceTransaction: leg }, { destinationTransaction: leg }],

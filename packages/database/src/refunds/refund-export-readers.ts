@@ -23,7 +23,7 @@ const refundLinks: ExportSetReader = async (client, query) => {
     where: {
       id: idWindow(query),
       ownerId: query.ownerId,
-      ...(criteria === null
+      ...(linked === null
         ? {}
         : {
             OR: [{ expenseTransaction: linked }, { entryTransaction: linked }],
