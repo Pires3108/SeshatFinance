@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
+import { inflateRawSync } from 'node:zlib';
 
 import {
   BuildExportUseCase,
@@ -9,6 +10,7 @@ import {
   ExportTooLargeError,
   serializeExportCsv,
   serializeExportJson,
+  serializeExportXlsx,
   type ExportDocument,
   type ExportManifest,
   type ExportSelectionInput,
@@ -394,6 +396,44 @@ describe('authorized export in PostgreSQL (US-082, INV-035)', () => {
     expect(csv).not.toMatch(/[,"]=HYPERLINK/u);
   });
 
+  it.each([
+    [prefixA, prefixB, 'entities'],
+    [prefixB, prefixA, 'entities'],
+    [prefixA, prefixB, 'single'],
+    [prefixB, prefixA, 'single'],
+  ] as const)(
+    'writes the records of holder %s and nothing of holder %s in XLSX %s',
+    async (own, foreign, layout) => {
+      const input = { sets: EXPORT_SETS };
+      const { data } = await exportJson(own, input);
+      const sheets = await run(own, input, async (built) => {
+        const chunks: Uint8Array[] = [];
+        for await (const chunk of serializeExportXlsx(built, { layout }))
+          chunks.push(chunk);
+        return inflatedParts(Buffer.concat(chunks)).join('');
+      });
+      const ids = Object.values(data).flatMap((rows) =>
+        rows.flatMap((row) => (typeof row.id === 'string' ? [row.id] : [])),
+      );
+      expect(ids.length).toBeGreaterThan(0);
+      for (const id of ids) expect(sheets).toContain(`>${id}</t>`);
+      // Exact text, as the JSON has it; the formula is an inert string.
+      expect(sheets).toContain('>1234567890123456789012345678901.01</t>');
+      expect(sheets).toContain('>=HYPERLINK(&quot;http://example.invalid');
+      expect(sheets).not.toMatch(/<f[ >]/u);
+      for (const hidden of [
+        foreign,
+        uid(own, n.owner),
+        uid(own, n.author),
+        uid(own, n.eliminatedEntry),
+        uid(own, n.trashedEntry),
+        document,
+        fingerprint,
+      ])
+        expect(sheets).not.toContain(hidden);
+    },
+  );
+
   it('refuses an export over the limit', async () => {
     const consume = (): Promise<string> => Promise.resolve('written');
     await expect(run(prefixA, { sets: ['tags'] }, consume, 1)).resolves.toBe(
@@ -475,6 +515,19 @@ function idsIn(value: ExportValue | undefined): readonly ExportValue[] {
 /** The local number of a synthetic record; see `n`. */
 function numberOf(row: Readonly<Record<string, ExportValue>>): number {
   return typeof row.id === 'string' ? Number(row.id.slice(-12)) : Number.NaN;
+}
+
+/** Contents of a ZIP, by its central directory. */
+function inflatedParts(file: Buffer): readonly string[] {
+  const end = file.length - 22;
+  let central = file.readUInt32LE(end + 16);
+  return Array.from({ length: file.readUInt16LE(end + 10) }, () => {
+    const local = file.readUInt32LE(central + 42);
+    const start = local + 30 + file.readUInt16LE(local + 26);
+    const size = file.readUInt32LE(central + 20);
+    central += 46 + file.readUInt16LE(central + 28);
+    return inflateRawSync(file.subarray(start, start + size)).toString('utf8');
+  });
 }
 
 async function joined(chunks: AsyncIterable<string>): Promise<string> {
