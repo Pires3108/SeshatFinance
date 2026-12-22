@@ -32792,10 +32792,159 @@
         "parameters": [],
         "responses": {
           "204": {
-            "description": ""
+            "description": "Other sessions closed"
+          },
+          "401": {
+            "description": "Session missing or ended"
+          },
+          "503": {
+            "description": "Session storage unavailable"
           }
         },
         "summary": "Close all other browser sessions",
+        "tags": ["auth"]
+      }
+    },
+    "/api/v1/auth/sessions/active": {
+      "get": {
+        "operationId": "SessionController_listActiveSessions",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "device": {
+                            "type": "object",
+                            "properties": {
+                              "browser": {
+                                "type": "string",
+                                "enum": [
+                                  "chrome",
+                                  "edge",
+                                  "firefox",
+                                  "opera",
+                                  "safari",
+                                  "samsung_internet"
+                                ],
+                                "nullable": true
+                              },
+                              "operatingSystem": {
+                                "type": "string",
+                                "enum": [
+                                  "android",
+                                  "chrome_os",
+                                  "ios",
+                                  "linux",
+                                  "macos",
+                                  "windows"
+                                ],
+                                "nullable": true
+                              }
+                            },
+                            "required": ["browser", "operatingSystem"]
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "lastSeenAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "current": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "device",
+                          "createdAt",
+                          "lastSeenAt",
+                          "current"
+                        ]
+                      }
+                    }
+                  },
+                  "required": ["items"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session missing or ended"
+          },
+          "503": {
+            "description": "Session storage unavailable"
+          }
+        },
+        "summary": "List the active browser sessions of the user",
+        "tags": ["auth"]
+      }
+    },
+    "/api/v1/auth/sessions/all": {
+      "delete": {
+        "operationId": "SessionController_closeAllSessions",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Sessions closed and cookie expired"
+          },
+          "401": {
+            "description": "Session missing or ended"
+          },
+          "503": {
+            "description": "Session storage unavailable"
+          }
+        },
+        "summary": "Close every browser session, including the current one",
+        "tags": ["auth"]
+      }
+    },
+    "/api/v1/auth/sessions/{id}": {
+      "delete": {
+        "operationId": "SessionController_closeSession",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Session closed or already ended; the cookie expires if it was current"
+          },
+          "400": {
+            "description": "Session id is not a UUID"
+          },
+          "401": {
+            "description": "Session missing or ended"
+          },
+          "404": {
+            "description": "Owned session was not found"
+          },
+          "503": {
+            "description": "Session storage unavailable"
+          }
+        },
+        "summary": "Close one browser session of the user",
         "tags": ["auth"]
       }
     },
