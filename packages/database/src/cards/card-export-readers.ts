@@ -16,9 +16,9 @@ import {
 } from '../exports/export-query.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import {
-  matchesTransaction,
+  linkedTransactionWhere,
+  matchesLinkedTransaction,
   transactionExportSelect,
-  transactionExportWhere,
 } from '../transactions/transaction-export-readers.js';
 
 /** A card belongs to the account that pays its invoices. */
@@ -30,14 +30,13 @@ function cardWhere(
 }
 
 /**
- * Selection of a purchase, shared by its plans, installments and changes. A
- * purchase has no zone of its own; its civil date uses the export zone.
+ * Account and category of a purchase, shared by its plans, installments and
+ * changes. The period is not here: each record has a date of its own.
  */
 function purchaseWhere(
   criteria: ExportCriteria | null,
 ): Prisma.CardPurchaseWhereInput {
   const categories = idsIn(criteria?.categoryIds);
-  const occurredAt = instantWindow(criteria);
   return {
     card: cardWhere(criteria),
     ...(categories === null
@@ -48,18 +47,12 @@ function purchaseWhere(
             { category: { parentCategoryId: categories } },
           ],
         }),
-    ...(occurredAt === null ? {} : { occurredAt }),
   };
 }
 
-function purchaseMatches(
-  purchase: Readonly<{ occurredAt: Date }>,
-  criteria: ExportCriteria | null,
-): boolean {
-  return (
-    criteria === null ||
-    inPeriod(criteria, purchase.occurredAt, criteria.timeZone)
-  );
+/** These records have no zone of their own; the export zone gives the date. */
+function instantMatches(value: Date, criteria: ExportCriteria | null): boolean {
+  return criteria === null || inPeriod(criteria, value, criteria.timeZone);
 }
 
 const creditCards: ExportSetReader = async (client, query) => {
@@ -91,6 +84,7 @@ const creditCards: ExportSetReader = async (client, query) => {
 };
 
 const cardPurchases: ExportSetReader = async (client, query) => {
+  const occurredAt = instantWindow(query.criteria);
   const rows = await client.cardPurchase.findMany({
     orderBy: { id: 'asc' },
     take: query.limit,
@@ -98,11 +92,12 @@ const cardPurchases: ExportSetReader = async (client, query) => {
       ...purchaseWhere(query.criteria),
       id: idWindow(query),
       ownerId: query.ownerId,
+      ...(occurredAt === null ? {} : { occurredAt }),
     },
   });
   return rows.map((row) => ({
     key: row.id,
-    matches: purchaseMatches(row, query.criteria),
+    matches: instantMatches(row.occurredAt, query.criteria),
     ownerId: row.ownerId,
     values: {
       amount: money(row.amountMinorUnits, row),
@@ -120,19 +115,20 @@ const cardPurchases: ExportSetReader = async (client, query) => {
 };
 
 const cardInstallmentPlans: ExportSetReader = async (client, query) => {
+  const createdAt = instantWindow(query.criteria);
   const rows = await client.cardInstallmentPlan.findMany({
-    include: { purchase: { select: { occurredAt: true } } },
     orderBy: { id: 'asc' },
     take: query.limit,
     where: {
       id: idWindow(query),
       ownerId: query.ownerId,
       purchase: purchaseWhere(query.criteria),
+      ...(createdAt === null ? {} : { createdAt }),
     },
   });
   return rows.map((row) => ({
     key: row.id,
-    matches: purchaseMatches(row.purchase, query.criteria),
+    matches: instantMatches(row.createdAt, query.criteria),
     ownerId: row.ownerId,
     values: {
       calculation_version: row.calculationVersion,
@@ -153,22 +149,21 @@ const cardInstallmentPlans: ExportSetReader = async (client, query) => {
   }));
 };
 
+/** The period of an installment is the closing date of its invoice. */
 const cardInstallments: ExportSetReader = async (client, query) => {
+  const cycleClosesOn = civilPeriod(query.criteria);
   const rows = await client.cardInstallment.findMany({
-    include: {
-      plan: { select: { purchase: { select: { occurredAt: true } } } },
-    },
     orderBy: { id: 'asc' },
     take: query.limit,
     where: {
       id: idWindow(query),
       ownerId: query.ownerId,
       plan: { purchase: purchaseWhere(query.criteria) },
+      ...(cycleClosesOn === null ? {} : { cycleClosesOn }),
     },
   });
   return rows.map((row) => ({
     key: row.id,
-    matches: purchaseMatches(row.plan.purchase, query.criteria),
     ownerId: row.ownerId,
     values: {
       amount: money(row.amountMinorUnits, row),
@@ -183,15 +178,13 @@ const cardInstallments: ExportSetReader = async (client, query) => {
   }));
 };
 
+/** The period of a change is when it was recorded; no other date is sure. */
 const cardInstallmentPlanChanges: ExportSetReader = async (client, query) => {
+  const recordedAt = instantWindow(query.criteria);
   const rows = await client.cardInstallmentPlanChange.findMany({
     include: {
       plan: {
-        select: {
-          currencyCode: true,
-          currencyMinorUnitScale: true,
-          purchase: { select: { occurredAt: true } },
-        },
+        select: { currencyCode: true, currencyMinorUnitScale: true },
       },
     },
     orderBy: { id: 'asc' },
@@ -200,11 +193,12 @@ const cardInstallmentPlanChanges: ExportSetReader = async (client, query) => {
       id: idWindow(query),
       ownerId: query.ownerId,
       plan: { purchase: purchaseWhere(query.criteria) },
+      ...(recordedAt === null ? {} : { recordedAt }),
     },
   });
   return rows.map((row) => ({
     key: row.id,
-    matches: purchaseMatches(row.plan.purchase, query.criteria),
+    matches: instantMatches(row.recordedAt, query.criteria),
     ownerId: row.ownerId,
     values: {
       amount: optionalMoney(row.amountMinorUnits, row.plan),
@@ -271,7 +265,7 @@ const invoiceSettlements: ExportSetReader = async (client, query) => {
       ownerId: query.ownerId,
       ...(criteria === null
         ? {}
-        : { transaction: transactionExportWhere(query) }),
+        : { transaction: linkedTransactionWhere(criteria) }),
     },
   });
   // The settlement stores the natural key of the invoice (card and cycle).
@@ -292,7 +286,8 @@ const invoiceSettlements: ExportSetReader = async (client, query) => {
   );
   return rows.map((row) => ({
     key: row.id,
-    matches: criteria === null || matchesTransaction(row.transaction, criteria),
+    matches:
+      criteria === null || matchesLinkedTransaction(row.transaction, criteria),
     ownerId: row.ownerId,
     values: {
       account_id: row.accountId,

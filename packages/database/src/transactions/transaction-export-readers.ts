@@ -9,7 +9,6 @@ import {
   instantWindow,
   money,
   optionalInstant,
-  type ExportQuery,
   type ExportSetReader,
 } from '../exports/export-query.js';
 import type { Prisma } from '../generated/prisma/client.js';
@@ -32,34 +31,50 @@ type SelectableTransaction = Prisma.TransactionGetPayload<{
 }>;
 
 /**
- * Candidates for the selection, also used by the sets that link to a
- * transaction (transfers, refunds, settlements...). `matchesTransaction`
- * decides, because the period depends on the zone of each row.
+ * Candidates of a set that links to a transaction (transfers, refunds,
+ * settlements...). It has no state here: `matchesLinkedTransaction` also
+ * needs the links whose transaction is unavailable, to count them.
  */
-export function transactionExportWhere(
-  query: ExportQuery,
+export function linkedTransactionWhere(
+  criteria: ExportCriteria | null,
 ): Prisma.TransactionWhereInput {
-  const { criteria } = query;
   const accounts = idsIn(criteria?.accountIds);
   const categories = idsIn(criteria?.categoryIds);
   const counterparties = idsIn(criteria?.counterpartyIds);
   const occurredAt = instantWindow(criteria);
   return {
-    AND: [
-      stateWhere(query.states),
-      categories === null
-        ? {}
-        : { OR: [{ categoryId: categories }, { subcategoryId: categories }] },
-    ],
-    eliminatedAt: null,
+    ...(categories === null
+      ? {}
+      : { OR: [{ categoryId: categories }, { subcategoryId: categories }] }),
     ...(accounts === null ? {} : { accountId: accounts }),
     ...(counterparties === null ? {} : { counterpartyId: counterparties }),
     ...(occurredAt === null ? {} : { occurredAt }),
   };
 }
 
-/** The exact rule of the selection for one transaction (ADR-049). */
-export function matchesTransaction(
+/**
+ * Whether a link to this transaction is selected. A link has the state of
+ * its transaction. One that names a transaction the export cannot hold (in
+ * the trash without asking for it, or eliminated) is selected too: the plan
+ * finds the relation unavailable, leaves the link out and counts it.
+ */
+export function matchesLinkedTransaction(
+  row: SelectableTransaction,
+  criteria: ExportCriteria,
+): boolean {
+  const { states } = criteria;
+  const trashed =
+    row.lifecycle === 'trashed' || row.account.lifecycle === 'trashed';
+  const unavailable =
+    row.eliminatedAt !== null || (trashed && !states.includes('trashed'));
+  return (
+    matchesFilters(row, criteria) &&
+    (unavailable || states.includes(trashed ? 'trashed' : row.lifecycle))
+  );
+}
+
+/** The exact rule of the filters for one transaction (ADR-049). */
+function matchesFilters(
   row: SelectableTransaction,
   criteria: ExportCriteria,
 ): boolean {
@@ -67,8 +82,6 @@ export function matchesTransaction(
     ids.length === 0 ||
     values.some((value) => value !== null && ids.includes(value));
   return (
-    row.eliminatedAt === null &&
-    criteria.states.includes(stateOf(row)) &&
     oneOf(criteria.accountIds, [row.accountId]) &&
     oneOf(criteria.categoryIds, [row.categoryId, row.subcategoryId]) &&
     oneOf(criteria.counterpartyIds, [row.counterpartyId]) &&
@@ -76,26 +89,19 @@ export function matchesTransaction(
   );
 }
 
-/** An entry of an account in the trash is in the trash too (ADR-048). */
-function stateOf(row: SelectableTransaction): ExportRecordState {
-  return row.account.lifecycle === 'trashed' ? 'trashed' : row.lifecycle;
-}
-
+/**
+ * State of the entries themselves. When the trash is requested, an entry of
+ * an account in the trash is part of it (ADR-048). When it is not, the entry
+ * is still read: the plan leaves it out with its account and counts it.
+ */
 function stateWhere(
   states: readonly ExportRecordState[],
 ): Prisma.TransactionWhereInput {
-  const own = states.filter((state) => state !== 'trashed');
   return {
     OR: [
-      {
-        account: { lifecycle: { not: 'trashed' } },
-        lifecycle: { in: own },
-      },
+      { lifecycle: { in: [...states] } },
       ...(states.includes('trashed')
-        ? [
-            { lifecycle: 'trashed' as const },
-            { account: { lifecycle: 'trashed' as const } },
-          ]
+        ? [{ account: { lifecycle: 'trashed' as const } }]
         : []),
     ],
   };
@@ -116,14 +122,15 @@ const transactions: ExportSetReader = async (client, query) => {
     orderBy: { id: 'asc' },
     take: query.limit,
     where: {
-      ...transactionExportWhere(query),
+      AND: [stateWhere(query.states), linkedTransactionWhere(query.criteria)],
+      eliminatedAt: null,
       id: idWindow(query),
       ownerId: query.ownerId,
     },
   });
   return rows.map((row) => ({
     key: row.id,
-    matches: query.criteria === null || matchesTransaction(row, query.criteria),
+    matches: query.criteria === null || matchesFilters(row, query.criteria),
     ownerId: row.ownerId,
     values: {
       account_id: row.accountId,

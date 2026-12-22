@@ -7,7 +7,9 @@ import {
   compositeWindow,
   idsIn,
   idWindow,
+  inPeriod,
   instant,
+  instantWindow,
   money,
   optionalCivilDate,
   optionalMoney,
@@ -20,17 +22,14 @@ const currency = {
   currencyMinorUnitScale: true,
 } as const;
 
-/** The period of a loan is its contract date; its parts follow the loan. */
+/** Counterparty of a loan, also of its parts; the period is not shared. */
 function loanWhere(criteria: ExportCriteria | null): Prisma.LoanWhereInput {
-  const contractedOn = civilPeriod(criteria);
   const counterparties = idsIn(criteria?.counterpartyIds);
-  return {
-    ...(contractedOn === null ? {} : { contractedOn }),
-    ...(counterparties === null ? {} : { counterpartyId: counterparties }),
-  };
+  return counterparties === null ? {} : { counterpartyId: counterparties };
 }
 
 const loans: ExportSetReader = async (client, query) => {
+  const contractedOn = civilPeriod(query.criteria);
   const rows = await client.loan.findMany({
     orderBy: { id: 'asc' },
     take: query.limit,
@@ -38,6 +37,7 @@ const loans: ExportSetReader = async (client, query) => {
       ...loanWhere(query.criteria),
       id: idWindow(query),
       ownerId: query.ownerId,
+      ...(contractedOn === null ? {} : { contractedOn }),
     },
   });
   return rows.map((row) => ({
@@ -73,7 +73,9 @@ const loans: ExportSetReader = async (client, query) => {
   }));
 };
 
+/** The period of an installment is the date it is due. */
 const loanInstallments: ExportSetReader = async (client, query) => {
+  const dueOn = civilPeriod(query.criteria);
   const rows = await client.loanInstallment.findMany({
     include: { loan: { select: currency } },
     orderBy: [{ loanId: 'asc' }, { number: 'asc' }],
@@ -81,6 +83,7 @@ const loanInstallments: ExportSetReader = async (client, query) => {
     where: {
       loan: loanWhere(query.criteria),
       ownerId: query.ownerId,
+      ...(dueOn === null ? {} : { dueOn }),
       ...compositeWindow<Prisma.LoanInstallmentWhereInput>(
         query,
         (loanId, number) => ({ loanId, number: Number(number) }),
@@ -106,19 +109,33 @@ const loanInstallments: ExportSetReader = async (client, query) => {
   }));
 };
 
+/**
+ * The period of an event is its declared date. A reversal has none and uses
+ * the instant it was recorded, in the export zone.
+ */
 const loanEvents: ExportSetReader = async (client, query) => {
+  const { criteria } = query;
+  const occurredOn = civilPeriod(criteria);
+  const recordedAt = instantWindow(criteria);
   const rows = await client.loanEvent.findMany({
     include: { loan: { select: currency } },
     orderBy: { id: 'asc' },
     take: query.limit,
     where: {
       id: idWindow(query),
-      loan: loanWhere(query.criteria),
+      loan: loanWhere(criteria),
       ownerId: query.ownerId,
+      ...(occurredOn === null || recordedAt === null
+        ? {}
+        : { OR: [{ occurredOn }, { occurredOn: null, recordedAt }] }),
     },
   });
   return rows.map((row) => ({
     key: row.id,
+    matches:
+      criteria === null ||
+      row.occurredOn !== null ||
+      inPeriod(criteria, row.recordedAt, criteria.timeZone),
     ownerId: row.ownerId,
     values: {
       // An empty list means the payment kept the order of the loan.
