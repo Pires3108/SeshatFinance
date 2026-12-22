@@ -3,12 +3,15 @@ import {
   ArchiveExpiredOptionalEventsUseCase,
   EliminateExpiredTrashUseCase,
   PurgeAbandonedImportStagingUseCase,
+  PurgeFinishedJobsUseCase,
+  SummarizeJobQueueUseCase,
   TrashEliminator,
 } from '@seshat/application';
 import {
   PrismaCounterpartyRepository,
   PrismaForecastEventRepository,
   PrismaImportBatchRepository,
+  PrismaJobQueue,
   PrismaTransactionRepository,
   PrismaTransferRepository,
   PrismaTrashEliminationRepository,
@@ -17,6 +20,10 @@ import {
 import { randomUUID } from 'node:crypto';
 
 import { createHealthServer } from './health-server.js';
+import { WorkerJobRunner } from './job-runner.js';
+import { JobHandlerRegistry } from './jobs/job-handler-registry.js';
+import { reportJobQueue } from './jobs/job-queue-report.js';
+import { JobWorker } from './jobs/job-worker.js';
 
 const retentionCheckIntervalMs = 60 * 60 * 1000;
 
@@ -35,6 +42,7 @@ export async function bootstrap(): Promise<void> {
 
   const prisma = createPrismaClient(databaseUrl);
   const clock = { now: (): Date => new Date() };
+  const identifiers = { generate: (): string => randomUUID() };
   const retention = new AnonymizeDueCounterpartiesUseCase(
     new PrismaCounterpartyRepository(prisma),
     clock,
@@ -50,7 +58,7 @@ export async function bootstrap(): Promise<void> {
       new PrismaTransferRepository(prisma),
       trash,
       clock,
-      { generate: (): string => randomUUID() },
+      identifiers,
     ),
     clock,
   );
@@ -58,13 +66,34 @@ export async function bootstrap(): Promise<void> {
   const forecastArchive = new ArchiveExpiredOptionalEventsUseCase(
     new PrismaForecastEventRepository(prisma),
     clock,
-    { generate: (): string => randomUUID() },
+    identifiers,
   );
   // ADR-051: unconfirmed import staging is purged after 7 days.
   const importStagingPurge = new PurgeAbandonedImportStagingUseCase(
     new PrismaImportBatchRepository(prisma),
     clock,
   );
+  // ADR-053: job queue. Each asynchronous story registers its handler here.
+  const jobQueue = new PrismaJobQueue(prisma);
+  const log = (entry: object): void => {
+    process.stdout.write(
+      `${JSON.stringify({ service: 'worker', ...entry })}\n`,
+    );
+  };
+  const jobWorker = new JobWorker(
+    jobQueue,
+    new JobHandlerRegistry(),
+    clock,
+    identifiers,
+    new WorkerJobRunner(),
+    log,
+    // A handler ignored its abort: only a new process can stop it safely.
+    (): void => {
+      process.exit(1);
+    },
+  );
+  const finishedJobPurge = new PurgeFinishedJobsUseCase(jobQueue, clock);
+  const jobQueueSummary = new SummarizeJobQueueUseCase(jobQueue, clock);
   let running = false;
   const checkRetention = async (): Promise<void> => {
     if (running) return;
@@ -94,6 +123,13 @@ export async function bootstrap(): Promise<void> {
       await importStagingPurge.execute();
     } catch {
       process.stderr.write('Import staging purge failed.\n');
+    }
+    try {
+      await finishedJobPurge.execute();
+      const summary = await jobQueueSummary.execute();
+      reportJobQueue(summary, clock.now()).forEach(log);
+    } catch {
+      process.stderr.write('Job queue maintenance failed.\n');
     } finally {
       running = false;
     }
@@ -102,12 +138,17 @@ export async function bootstrap(): Promise<void> {
   const interval = setInterval((): void => {
     void checkRetention();
   }, retentionCheckIntervalMs);
+  jobWorker.start();
 
   const shutdown = (): void => {
     clearInterval(interval);
-    server.close((error): void => {
-      process.exitCode = error === undefined ? 0 : 1;
-      void prisma.$disconnect();
+    // Liveness stays up while the current job drains.
+    void jobWorker.stop().then((stopped): void => {
+      if (!stopped) process.exit(1);
+      server.close((error): void => {
+        process.exitCode = error === undefined ? 0 : 1;
+        void prisma.$disconnect();
+      });
     });
   };
   process.once('SIGINT', shutdown);

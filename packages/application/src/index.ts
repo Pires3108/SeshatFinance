@@ -966,3 +966,49 @@ export type {
   StatementPreviewResult,
   StatementSheetPreview,
 } from './imports/import-ports.js';
+export {
+  defineJob,
+  InvalidJobDefinitionError,
+  InvalidJobPayloadError,
+  jobBackoffMs,
+  jobCode,
+  jobIdentifier,
+  parseJobPayload,
+  type JobDefinition,
+  type JobPayload,
+  type JobPayloadField,
+  type JobPayloadFields,
+} from './jobs/job-definition.js';
+export {
+  InvalidJobRequestError,
+  JobFactory,
+  type JobRequest,
+} from './jobs/job-factory.js';
+export {
+  decideJobFailure,
+  JobFailedError,
+  type JobFailureDecision,
+} from './jobs/job-failure.js';
+export {
+  JobDedupeConflictError,
+  type ClaimedJob,
+  type DeadJob,
+  type EnqueuedJob,
+  type JobAdministration,
+  type JobConsumer,
+  type JobLease,
+  type JobProducer,
+  type JobQueueSummary,
+  type JobRequeueResult,
+  type NewJob,
+  type RecoveredJob,
+} from './jobs/job-queue.js';
+export {
+  JobDeadlineExceededError,
+  JobNotDeadError,
+  JobNotFoundError,
+  ListOwnedDeadJobsUseCase,
+  PurgeFinishedJobsUseCase,
+  RequeueOwnedDeadJobUseCase,
+  SummarizeJobQueueUseCase,
+} from './jobs/manage-jobs.js';
