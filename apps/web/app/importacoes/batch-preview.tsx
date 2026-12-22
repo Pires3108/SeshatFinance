@@ -34,6 +34,7 @@ import {
 import {
   candidateLabel,
   duplicateStateLabel,
+  ledgerNotice,
   matchesFilter,
   needsDecision,
   needsReview,
@@ -161,6 +162,7 @@ export function BatchPreview({
   const { batch, rows, summary } = details;
   const { mapping } = batch;
   const reviewable = batch.status === 'preview';
+  const notice = ledgerNotice(batch.status);
   const first = rows.totalCount === 0 ? 0 : offset + 1;
   const last = Math.min(offset + rows.items.length, rows.totalCount);
   const pageNeedingReview = rows.items.filter(needsReview).length;
@@ -202,11 +204,7 @@ export function BatchPreview({
 
   return (
     <>
-      {batch.status !== 'confirmed' && (
-        <p className="form-message warning">
-          Nada foi lançado ainda: a prévia não altera saldos.
-        </p>
-      )}
+      {notice !== null && <p className="form-message warning">{notice}</p>}
       <dl className="import-summary">
         <div>
           <dt>Arquivo</dt>
@@ -249,7 +247,7 @@ export function BatchPreview({
           </>
         )}
       </dl>
-      {batch.status !== 'failed' && (
+      {batch.status !== 'failed' && batch.status !== 'reversed' && (
         <section
           aria-labelledby={ids.summaryHeading}
           className="import-mapping-summary"

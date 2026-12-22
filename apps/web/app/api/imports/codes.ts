@@ -36,3 +36,10 @@ export const importConfirmCodes = [
   'IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES',
   'IMPORT_BATCH_DUPLICATES_CHANGED',
 ] as const;
+
+/** Reversal refusals the reversal screen explains (US-080). */
+export const importReversalCodes = [
+  'IMPORT_BATCH_VERSION_CONFLICT',
+  'IMPORT_BATCH_NOT_REVERSIBLE',
+  'IMPORT_BATCH_HAS_DEPENDENCIES',
+] as const;

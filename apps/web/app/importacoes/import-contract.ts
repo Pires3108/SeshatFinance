@@ -25,6 +25,16 @@ export type ImportRowEdit = NonNullable<
 export type ImportConfirmation = Json<
   paths['/api/v1/imports/{batchId}/confirm']['post']
 >;
+/** What reversing a confirmed batch would withdraw (US-080). */
+export type ImportReversalImpact = Json<
+  paths['/api/v1/imports/{batchId}/reversal-impact']['get']
+>;
+export type ImportReversalDependency =
+  ImportReversalImpact['dependencies']['items'][number];
+export type ImportReversalDependencyKind = ImportReversalDependency['kind'];
+export type ImportReversal = Json<
+  paths['/api/v1/imports/{batchId}/reverse']['post']
+>;
 export type ImportRowError = ImportRow['errors'][number];
 /** Duplicate suspicion of a staged row (US-075); null when none. */
 export type ImportRowDuplicate = NonNullable<ImportRow['duplicate']>;
@@ -175,7 +185,9 @@ export function isBatch(value: unknown): value is ImportBatch {
     typeof value.totals.valid === 'number' &&
     typeof value.totals.invalid === 'number' &&
     typeof value.version === 'number' &&
-    (value.confirmedAt === null || typeof value.confirmedAt === 'string')
+    (value.confirmedAt === null || typeof value.confirmedAt === 'string') &&
+    (value.reversedAt === null || typeof value.reversedAt === 'string') &&
+    typeof value.accountId === 'string'
   );
 }
 
@@ -258,6 +270,65 @@ export function isConfirmation(value: unknown): value is ImportConfirmation {
     isBatch(value.batch) &&
     isCount(value.importedCount) &&
     isCount(value.skippedCount)
+  );
+}
+
+const dependencyKinds: ReadonlySet<string> =
+  new Set<ImportReversalDependencyKind>([
+    'reconciliation',
+    'transfer',
+    'refund',
+    'card-settlement',
+    'goal-contribution',
+    'investment-event',
+    'forecast-realization',
+  ]);
+
+function isReversalDependency(
+  value: unknown,
+): value is ImportReversalDependency {
+  return (
+    isRecord(value) &&
+    typeof value.kind === 'string' &&
+    dependencyKinds.has(value.kind) &&
+    typeof value.resourceId === 'string' &&
+    (value.entry === null ||
+      (isRecord(value.entry) &&
+        typeof value.entry.id === 'string' &&
+        isNullableString(value.entry.description) &&
+        typeof value.entry.occurredOn === 'string' &&
+        CIVIL_DATE.test(value.entry.occurredOn)))
+  );
+}
+
+export function isReversalImpact(
+  value: unknown,
+): value is ImportReversalImpact {
+  return (
+    isRecord(value) &&
+    isBatch(value.batch) &&
+    typeof value.reversible === 'boolean' &&
+    isRecord(value.entries) &&
+    isCount(value.entries.totalCount) &&
+    isCount(value.entries.toReverse) &&
+    isCount(value.entries.active) &&
+    isCount(value.entries.archived) &&
+    isCount(value.entries.trashed) &&
+    isCount(value.entries.eliminated) &&
+    isRecord(value.dependencies) &&
+    isCount(value.dependencies.totalCount) &&
+    Array.isArray(value.dependencies.items) &&
+    value.dependencies.items.every(isReversalDependency)
+  );
+}
+
+export function isReversal(value: unknown): value is ImportReversal {
+  return (
+    isRecord(value) &&
+    isBatch(value.batch) &&
+    value.batch.status === 'reversed' &&
+    isCount(value.reversedCount) &&
+    isCount(value.alreadyEliminatedCount)
   );
 }
 

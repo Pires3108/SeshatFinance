@@ -1,0 +1,390 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type {
+  ImportBatch,
+  ImportReversalDependency,
+  ImportReversalDependencyKind,
+  ImportReversalImpact,
+} from './import-contract';
+import {
+  canReverse,
+  closedMessage,
+  dependencyGroups,
+  dependencyLink,
+  impactMessage,
+  PERMANENT_NOTE,
+  readReversal,
+  RECORDS_ONLY_NOTE,
+  requestReversal,
+  reversalFailure,
+  reversedMessage,
+  trashMessage,
+  truncatedMessage,
+} from './import-reversal';
+import { canChangeMapping, ledgerNotice } from './import-review';
+
+const batch: ImportBatch = {
+  accountId: 'c15a5404-7f4e-4f4b-a2d8-cb00f406d63a',
+  confirmedAt: '2026-12-09T11:00:00.000Z',
+  createdAt: '2026-12-09T10:00:00.000Z',
+  currencyCode: 'BRL',
+  currencyMinorUnitScale: 2,
+  discardedAt: null,
+  failureCode: null,
+  fileName: 'extrato.csv',
+  format: 'csv',
+  id: 'c722103a-e28a-482c-b6e9-e3320d8a44e3',
+  mapping: null,
+  mappingTemplateId: null,
+  reversedAt: null,
+  status: 'confirmed',
+  totals: { invalid: 0, rows: 3, valid: 3 },
+  updatedAt: '2026-12-09T11:00:00.000Z',
+  version: 4,
+};
+const reversed: ImportBatch = {
+  ...batch,
+  reversedAt: '2026-12-10T11:00:00.000Z',
+  status: 'reversed',
+  version: 5,
+};
+const outcome = {
+  alreadyEliminatedCount: 0,
+  batch: reversed,
+  reversedCount: 3,
+};
+const entryId = '7d1f8e0a-2c4b-4e6f-9a8b-1c2d3e4f5a6b';
+const goalId = '0b6f4b1c-8a52-4c43-9d8e-2f3a1c5e7b90';
+const key = '5b1a3f77-1f0f-4f0e-8a55-0d4a0f3c9a11';
+
+function dependency(
+  kind: ImportReversalDependencyKind,
+  wholeAccount = false,
+): ImportReversalDependency {
+  return {
+    entry: wholeAccount
+      ? null
+      : { description: 'Mercado', id: entryId, occurredOn: '2026-10-05' },
+    kind,
+    resourceId: goalId,
+  };
+}
+
+function impactOf(
+  items: readonly ImportReversalDependency[] = [],
+  trashed = 0,
+): ImportReversalImpact {
+  return {
+    batch,
+    dependencies: { items, totalCount: items.length },
+    entries: {
+      active: 3 - trashed,
+      archived: 0,
+      eliminated: 0,
+      toReverse: 3,
+      totalCount: 3,
+      trashed,
+    },
+    reversible: items.length === 0,
+  };
+}
+
+const details = (value: ImportBatch): unknown => ({
+  batch: value,
+  rows: { items: [], limit: 1, offset: 0, totalCount: 0 },
+  summary: {
+    duplicates: { exact: 0, keptExisting: 0, suspected: 0, undecided: 0 },
+    effects: [],
+    excluded: 0,
+    invalid: 0,
+    rows: 3,
+    valid: 3,
+  },
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('reading the impact', () => {
+  it('returns a valid impact', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json(impactOf()));
+    vi.stubGlobal('fetch', fetch);
+    expect(await readReversal(batch.id)).toEqual({
+      impact: impactOf(),
+      kind: 'impact',
+    });
+    expect(fetch).toHaveBeenCalledWith(
+      `/api/imports/${batch.id}/reversal-impact`,
+      { cache: 'no-store' },
+    );
+  });
+
+  it.each([
+    [401, 'unauthorized'],
+    [403, 'forbidden'],
+    [404, 'missing'],
+    [400, 'missing'],
+    [503, 'unavailable'],
+  ])('maps %i to %s', async (status, kind) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({}, { status })),
+    );
+    expect(await readReversal(batch.id)).toEqual({ kind });
+  });
+
+  it('treats a malformed answer and a network failure as recoverable', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({
+            ...impactOf(),
+            dependencies: {
+              items: [{ entry: null, kind: 'unknown', resourceId: goalId }],
+              totalCount: 1,
+            },
+          }),
+        )
+        .mockRejectedValueOnce(new Error('down')),
+    );
+    expect(await readReversal(batch.id)).toEqual({ kind: 'unavailable' });
+    expect(await readReversal(batch.id)).toEqual({ kind: 'unavailable' });
+  });
+
+  it.each([
+    [reversed, { batch: reversed, kind: 'reversed', outcome: null }],
+    [
+      { ...batch, confirmedAt: null, status: 'preview' as const },
+      {
+        batch: { ...batch, confirmedAt: null, status: 'preview' },
+        kind: 'closed',
+      },
+    ],
+    [batch, { kind: 'unavailable' }],
+  ])('reads the batch when it is not reversible', async (current, view) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json(
+            { code: 'IMPORT_BATCH_NOT_REVERSIBLE' },
+            { status: 422 },
+          ),
+        )
+        .mockResolvedValueOnce(Response.json(details(current))),
+    );
+    expect(await readReversal(batch.id)).toEqual(view);
+  });
+});
+
+describe('sending the reversal', () => {
+  it('sends the version and the key', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json(outcome));
+    vi.stubGlobal('fetch', fetch);
+    expect(await requestReversal(batch.id, 4, key)).toEqual({
+      kind: 'reversed',
+      outcome,
+    });
+    const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`/api/imports/${batch.id}/reverse`);
+    expect(init.body).toBe('{"version":4}');
+    expect(init.headers).toEqual({
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+    });
+  });
+
+  it('keeps a lost, failed or malformed answer retryable', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockRejectedValueOnce(new Error('down'))
+        .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+        .mockResolvedValueOnce(Response.json({ ...outcome, batch })),
+    );
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const result = await requestReversal(batch.id, 4, key);
+      expect(result).toMatchObject({
+        failure: { reload: false },
+        kind: 'failed',
+      });
+      if (result.kind === 'failed')
+        expect(result.failure.message).toContain('não será feita duas vezes');
+    }
+  });
+
+  it.each([
+    [401, 'unauthorized'],
+    [403, 'forbidden'],
+    [404, 'missing'],
+  ])('reports %i as %s', async (status, refusal) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({}, { status })),
+    );
+    expect(await requestReversal(batch.id, 4, key)).toEqual({
+      kind: 'refused',
+      refusal,
+    });
+  });
+
+  it.each([
+    [422, 'IMPORT_BATCH_HAS_DEPENDENCIES', true, 'depende destes lançamentos'],
+    [409, 'IMPORT_BATCH_VERSION_CONFLICT', true, 'mudou em outra aba'],
+    [422, 'IMPORT_BATCH_NOT_REVERSIBLE', true, 'não pode mais ser revertida'],
+    [409, undefined, false, 'já está em andamento'],
+    [400, undefined, false, 'pedido é inválido'],
+    [429, undefined, false, 'Aguarde um pouco'],
+  ])('explains %i %s', async (status, code, reload, text) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(Response.json({ code }, { status })),
+    );
+    const result = await requestReversal(batch.id, 4, key);
+    expect(result).toEqual({
+      failure: reversalFailure(status, code),
+      kind: 'failed',
+    });
+    if (result.kind !== 'failed') return;
+    expect(result.failure.reload).toBe(reload);
+    expect(result.failure.message).toContain(text);
+  });
+});
+
+describe('impact and outcome copy', () => {
+  it('counts what is reversed and names archived and trashed entries', () => {
+    const { entries } = impactOf();
+    expect(impactMessage(entries)).toBe(
+      'Serão revertidos 3 lançamentos desta importação. Isso inclui os arquivados e os que estão na lixeira.',
+    );
+    expect(impactMessage({ ...entries, toReverse: 1 })).toContain(
+      'Será revertido 1 lançamento',
+    );
+    expect(impactMessage({ ...entries, toReverse: 0 })).toContain(
+      'já foram eliminados',
+    );
+    for (const trashed of [0, 1, 2])
+      expect(trashMessage(trashed)).toMatch(/mais ser restaurados?\.$/u);
+  });
+
+  it('says it is permanent and only changes Seshat records', () => {
+    expect(PERMANENT_NOTE).toContain('definitiva');
+    expect(PERMANENT_NOTE).toContain('não tem restauração em 30 dias');
+    expect(RECORDS_ONLY_NOTE).toContain('Nada é desfeito no banco');
+  });
+
+  it('describes the outcome', () => {
+    expect(reversedMessage(outcome)).toBe('3 lançamentos revertidos.');
+    expect(
+      reversedMessage({
+        ...outcome,
+        alreadyEliminatedCount: 2,
+        reversedCount: 1,
+      }),
+    ).toBe('1 lançamento revertido. 2 já tinham sido eliminados antes.');
+    expect(
+      reversedMessage({
+        ...outcome,
+        alreadyEliminatedCount: 1,
+        reversedCount: 0,
+      }),
+    ).toBe(
+      'Nenhum lançamento precisou ser revertido. 1 já tinha sido eliminado antes.',
+    );
+    expect(closedMessage({ ...batch, status: 'discarded' })).toContain(
+      'Descartada',
+    );
+  });
+});
+
+describe('dependencies', () => {
+  const kinds: readonly ImportReversalDependencyKind[] = [
+    'reconciliation',
+    'transfer',
+    'refund',
+    'card-settlement',
+    'goal-contribution',
+    'investment-event',
+    'forecast-realization',
+  ];
+
+  it('offers the reversal only with nothing in the way', () => {
+    expect(canReverse(impactOf())).toBe(true);
+    expect(canReverse({ ...impactOf(), reversible: false })).toBe(false);
+    expect(
+      canReverse({ ...impactOf([dependency('refund')]), reversible: true }),
+    ).toBe(false);
+  });
+
+  it('groups them by reason and explains every kind', () => {
+    const groups = dependencyGroups(
+      impactOf([
+        ...kinds.map((kind) => dependency(kind)),
+        dependency('reconciliation', true),
+      ]),
+    );
+    expect(groups.map((group) => group.kind)).toEqual(kinds);
+    expect(groups[0]?.items).toHaveLength(2);
+    for (const group of groups) {
+      expect(group.reason).not.toBe('');
+      expect(group.resolution).not.toBe('');
+      expect(group.whenTrashed).toBeNull();
+    }
+  });
+
+  it('says how to clear a link of an entry in the trash', () => {
+    const [goal, refund, transfer] = dependencyGroups(
+      impactOf(
+        [
+          dependency('goal-contribution'),
+          dependency('refund'),
+          dependency('transfer'),
+        ],
+        1,
+      ),
+    );
+    expect(goal?.whenTrashed).toContain('restaure-a primeiro');
+    expect(refund?.whenTrashed).toContain('lançamento do reembolso');
+    expect(transfer?.whenTrashed).toBeNull();
+  });
+
+  it('links to the closest screen', () => {
+    const journal = `/contas/${batch.accountId}/movimentacoes`;
+    const href = (item: ImportReversalDependency): string =>
+      dependencyLink(item, batch.accountId).href;
+    expect(href(dependency('reconciliation', true))).toBe(journal);
+    expect(href(dependency('refund'))).toBe(`${journal}#${entryId}`);
+    expect(href(dependency('transfer'))).toBe(`${journal}#${entryId}`);
+    expect(href(dependency('goal-contribution'))).toBe(`/metas#${goalId}`);
+    expect(href(dependency('card-settlement'))).toBe('/cartoes');
+    expect(href(dependency('investment-event'))).toBe('/investimentos');
+    expect(href(dependency('forecast-realization'))).toBe('/previsoes');
+  });
+
+  it('says when the list is cut', () => {
+    const items = [dependency('refund')];
+    expect(truncatedMessage({ items, totalCount: 1 })).toBeNull();
+    expect(truncatedMessage({ items, totalCount: 130 })).toContain(
+      'Mostrando 1 de 130 vínculos.',
+    );
+  });
+});
+
+describe('a reversed batch in the import preview', () => {
+  it('never says that nothing was posted', () => {
+    expect(ledgerNotice('preview')).toContain('Nada foi lançado ainda');
+    expect(ledgerNotice('confirmed')).toBeNull();
+    expect(ledgerNotice('reversed')).toContain('depois revertida');
+    expect(ledgerNotice('reversed')).not.toContain('Nada foi lançado');
+  });
+
+  it('does not offer to change the mapping', () => {
+    expect(canChangeMapping('preview')).toBe(true);
+    expect(canChangeMapping('failed')).toBe(true);
+    expect(canChangeMapping('confirmed')).toBe(false);
+    expect(canChangeMapping('reversed')).toBe(false);
+  });
+});

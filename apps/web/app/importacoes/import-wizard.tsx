@@ -47,6 +47,7 @@ import {
 import { importErrorMessage, failureMessage } from './import-messages';
 import { acceptedExtensions, fileProblem } from './import-presentation';
 import {
+  canChangeMapping,
   confirmBlocker,
   confirmedImport,
   confirmKeyFor,
@@ -66,6 +67,7 @@ import {
   type RowFilter,
 } from './import-review';
 import { MappingStep, type TemplateFeedback } from './mapping-step';
+import { publicErrorCode } from './public-error-code';
 
 type Phase = 'choose' | 'mapping' | 'preview' | 'done';
 /** `elsewhere`: a reload found the batch already confirmed. */
@@ -78,19 +80,6 @@ type DecisionValues = Readonly<{
   decision: ImportDuplicateDecision;
   reason: string | null;
 }>;
-
-async function errorCode(response: Response): Promise<string | undefined> {
-  try {
-    const data: unknown = await response.json();
-    const code =
-      typeof data === 'object' && data !== null
-        ? (data as Record<string, unknown>).code
-        : undefined;
-    return typeof code === 'string' ? code : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 /** Summary shown while the first page of a new batch loads. */
 function pendingSummary(batch: ImportBatch): ImportBatchDetails['summary'] {
@@ -320,7 +309,7 @@ export function ImportWizard(): ReactNode {
           importErrorMessage(
             'inspect',
             response.status,
-            await errorCode(response),
+            await publicErrorCode(response),
           ),
         );
         return;
@@ -419,7 +408,7 @@ export function ImportWizard(): ReactNode {
           text: importErrorMessage(
             'template',
             response.status,
-            await errorCode(response),
+            await publicErrorCode(response),
           ),
         });
         return false;
@@ -544,7 +533,7 @@ export function ImportWizard(): ReactNode {
           importErrorMessage(
             'upload',
             response.status,
-            await errorCode(response),
+            await publicErrorCode(response),
           ),
         );
         return;
@@ -679,7 +668,7 @@ export function ImportWizard(): ReactNode {
         const message = reviewErrorMessage(
           action,
           response.status,
-          await errorCode(response),
+          await publicErrorCode(response),
         );
         if (reloadsAfter(response.status)) {
           setEditingRowId(null);
@@ -835,7 +824,7 @@ export function ImportWizard(): ReactNode {
         const message = reviewErrorMessage(
           'confirm',
           response.status,
-          await errorCode(response),
+          await publicErrorCode(response),
         );
         if (reloadsAfter(response.status)) {
           setConfirmOpen(false);
@@ -966,6 +955,11 @@ export function ImportWizard(): ReactNode {
               <Link href={`/contas/${confirmed.accountId}/movimentacoes`}>
                 Ver o extrato da conta
               </Link>
+              {details !== null && (
+                <Link href={`/importacoes/${details.batch.id}/reverter`}>
+                  Ver impacto e reverter a importação
+                </Link>
+              )}
               <button onClick={startOver} type="button">
                 Importar outro arquivo
               </button>
@@ -1212,7 +1206,7 @@ export function ImportWizard(): ReactNode {
             )}
             <div className="account-filters">
               {inspection?.mappingApplicable === true &&
-                details.batch.status !== 'confirmed' && (
+                canChangeMapping(details.batch.status) && (
                   <button
                     disabled={discarding || confirming}
                     onClick={changeMapping}
@@ -1230,6 +1224,11 @@ export function ImportWizard(): ReactNode {
                   type="button"
                 >
                   {discarding ? 'Descartando…' : 'Descartar'}
+                </button>
+              )}
+              {details.batch.status === 'reversed' && (
+                <button onClick={startOver} type="button">
+                  Importar outro arquivo
                 </button>
               )}
             </div>

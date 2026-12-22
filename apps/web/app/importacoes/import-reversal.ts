@@ -1,0 +1,361 @@
+import {
+  isBatchDetails,
+  isReversal,
+  isReversalImpact,
+  type ImportBatch,
+  type ImportReversal,
+  type ImportReversalDependency,
+  type ImportReversalDependencyKind,
+  type ImportReversalImpact,
+} from './import-contract';
+import { statusLabel } from './import-messages';
+import { entriesLabel } from './import-review';
+import { publicErrorCode } from './public-error-code';
+
+/** Reads, refusals and pt-BR copy of the batch reversal (US-080, ADR-055). */
+
+export type ReversalRefusal = 'unauthorized' | 'forbidden' | 'missing';
+
+export type ReversalView =
+  | Readonly<{ kind: 'loading' | 'unavailable' | ReversalRefusal }>
+  | Readonly<{ kind: 'impact'; impact: ImportReversalImpact }>
+  /** Neither confirmed nor reversed: there is nothing to reverse. */
+  | Readonly<{ kind: 'closed'; batch: ImportBatch }>
+  | Readonly<{
+      kind: 'reversed';
+      batch: ImportBatch;
+      /** Null when the batch had been reversed before this screen acted. */
+      outcome: ImportReversal | null;
+    }>;
+
+function refusal(status: number): ReversalRefusal | null {
+  if (status === 401) return 'unauthorized';
+  if (status === 403) return 'forbidden';
+  // 400: the address does not hold a valid batch id.
+  if (status === 404 || status === 400) return 'missing';
+  return null;
+}
+
+/** A batch the API does not let us reverse: already reversed, or not posted. */
+async function readClosedBatch(batchId: string): Promise<ReversalView> {
+  const response = await fetch(`/api/imports/${batchId}?limit=1`, {
+    cache: 'no-store',
+  });
+  const refused = refusal(response.status);
+  if (refused !== null) return { kind: refused };
+  const data: unknown = response.ok ? await response.json() : null;
+  // Still confirmed: it changed between the two reads, so read again.
+  if (!isBatchDetails(data) || data.batch.status === 'confirmed')
+    return { kind: 'unavailable' };
+  return data.batch.status === 'reversed'
+    ? { batch: data.batch, kind: 'reversed', outcome: null }
+    : { batch: data.batch, kind: 'closed' };
+}
+
+export async function readReversal(batchId: string): Promise<ReversalView> {
+  const id = encodeURIComponent(batchId);
+  try {
+    const response = await fetch(`/api/imports/${id}/reversal-impact`, {
+      cache: 'no-store',
+    });
+    const refused = refusal(response.status);
+    if (refused !== null) return { kind: refused };
+    if (response.status === 422) return await readClosedBatch(id);
+    const data: unknown = response.ok ? await response.json() : null;
+    return isReversalImpact(data)
+      ? { impact: data, kind: 'impact' }
+      : { kind: 'unavailable' };
+  } catch {
+    return { kind: 'unavailable' };
+  }
+}
+
+export type ReversalFailure = Readonly<{
+  message: string;
+  /** The impact on screen is stale: read it again before another attempt. */
+  reload: boolean;
+}>;
+
+const LOST_RESPONSE: ReversalFailure = {
+  message:
+    'Não foi possível saber se a reversão foi concluída. Tente novamente: a mesma reversão não será feita duas vezes.',
+  reload: false,
+};
+
+export function reversalFailure(
+  status: number,
+  code?: string,
+): ReversalFailure {
+  if (code === 'IMPORT_BATCH_HAS_DEPENDENCIES')
+    return {
+      message:
+        'Nada foi revertido: um registro feito depois da importação depende destes lançamentos. Veja abaixo o que resolver.',
+      reload: true,
+    };
+  if (code === 'IMPORT_BATCH_VERSION_CONFLICT')
+    return {
+      message:
+        'Nada foi revertido: a importação ou um lançamento mudou em outra aba ou sessão. O impacto foi atualizado; confira e tente de novo.',
+      reload: true,
+    };
+  if (status === 422)
+    return {
+      message: 'Esta importação não pode mais ser revertida.',
+      reload: true,
+    };
+  if (status === 409)
+    return {
+      message:
+        'Este pedido de reversão já está em andamento. Aguarde um instante e tente novamente.',
+      reload: false,
+    };
+  if (status === 400)
+    return {
+      message:
+        'Nada foi revertido: o pedido é inválido. Recarregue a página e tente de novo.',
+      reload: false,
+    };
+  if (status === 429)
+    return {
+      message:
+        'Muitas tentativas seguidas. Aguarde um pouco e tente novamente.',
+      reload: false,
+    };
+  return LOST_RESPONSE;
+}
+
+export type ReversalResult =
+  | Readonly<{ kind: 'reversed'; outcome: ImportReversal }>
+  | Readonly<{ kind: 'refused'; refusal: ReversalRefusal }>
+  | Readonly<{ kind: 'failed'; failure: ReversalFailure }>;
+
+/** Sends the reversal; the same key replays the result of a lost response. */
+export async function requestReversal(
+  batchId: string,
+  version: number,
+  key: string,
+): Promise<ReversalResult> {
+  try {
+    const response = await fetch(`/api/imports/${batchId}/reverse`, {
+      body: JSON.stringify({ version }),
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+      method: 'POST',
+    });
+    if (response.ok) {
+      const data: unknown = await response.json();
+      return isReversal(data)
+        ? { kind: 'reversed', outcome: data }
+        : { failure: LOST_RESPONSE, kind: 'failed' };
+    }
+    const refused = response.status === 400 ? null : refusal(response.status);
+    if (refused !== null) return { kind: 'refused', refusal: refused };
+    return {
+      failure: reversalFailure(
+        response.status,
+        await publicErrorCode(response),
+      ),
+      kind: 'failed',
+    };
+  } catch {
+    return { failure: LOST_RESPONSE, kind: 'failed' };
+  }
+}
+
+/** Offered only with nothing in the way; the API checks again. */
+export function canReverse(impact: ImportReversalImpact): boolean {
+  return impact.reversible && impact.dependencies.totalCount === 0;
+}
+
+export const RECORDS_ONLY_NOTE =
+  'A reversão muda só os registros no Seshat Finance. Nada é desfeito no banco nem fora do aplicativo.';
+
+export const PERMANENT_NOTE =
+  'A reversão é definitiva. Diferente da lixeira, ela não tem restauração em 30 dias: para ter estes lançamentos de novo, será preciso importar o arquivo outra vez.';
+
+/** "Serão revertidos 3 lançamentos." and which ones that includes. */
+export function impactMessage(
+  entries: ImportReversalImpact['entries'],
+): string {
+  if (entries.toReverse === 0)
+    return 'Todos os lançamentos desta importação já foram eliminados. A reversão só marcará a importação como revertida.';
+  const count =
+    entries.toReverse === 1
+      ? 'Será revertido 1 lançamento'
+      : `Serão revertidos ${entriesLabel(entries.toReverse)}`;
+  return `${count} desta importação. Isso inclui os arquivados e os que estão na lixeira.`;
+}
+
+export function trashMessage(trashed: number): string {
+  if (trashed === 0)
+    return 'Lançamentos na lixeira não poderão mais ser restaurados.';
+  return trashed === 1
+    ? '1 lançamento que está na lixeira não poderá mais ser restaurado.'
+    : `${String(trashed)} lançamentos que estão na lixeira não poderão mais ser restaurados.`;
+}
+
+export function reversedMessage(outcome: ImportReversal): string {
+  const { alreadyEliminatedCount: eliminated, reversedCount: count } = outcome;
+  const reversed =
+    count === 0
+      ? 'Nenhum lançamento precisou ser revertido.'
+      : count === 1
+        ? '1 lançamento revertido.'
+        : `${entriesLabel(count)} revertidos.`;
+  if (eliminated === 0) return reversed;
+  return `${reversed} ${
+    eliminated === 1
+      ? '1 já tinha sido eliminado antes.'
+      : `${String(eliminated)} já tinham sido eliminados antes.`
+  }`;
+}
+
+export function closedMessage(batch: ImportBatch): string {
+  return `Só uma importação confirmada pode ser revertida. Situação desta: ${statusLabel(batch.status)}.`;
+}
+
+type DependencyCopy = Readonly<{
+  title: string;
+  reason: string;
+  resolution: string;
+  /** What changes when the imported entry itself is in the trash. */
+  whenTrashed: string | null;
+}>;
+
+const dependencyCopy: Readonly<
+  Record<ImportReversalDependencyKind, DependencyCopy>
+> = {
+  'card-settlement': {
+    reason: 'Um lançamento foi registrado como pagamento de uma fatura.',
+    resolution:
+      'O pagamento de fatura não pode ser desvinculado hoje, então esta importação não pode ser revertida.',
+    title: 'Pagamento de fatura',
+    whenTrashed: null,
+  },
+  'forecast-realization': {
+    reason:
+      'Um lançamento registra que uma previsão aconteceu e ainda vale para ela.',
+    resolution: 'Desfaça esse registro em Previsões.',
+    title: 'Previsão realizada',
+    whenTrashed: null,
+  },
+  'goal-contribution': {
+    reason: 'Parte do valor de um lançamento foi distribuída para uma meta.',
+    resolution:
+      'Em Metas, escolha a entrada em “Distribuir entrada entre metas”, apague os valores e confirme.',
+    title: 'Contribuição para meta',
+    whenTrashed:
+      'Se a entrada estiver na lixeira, restaure-a primeiro: a distribuição de uma entrada na lixeira não pode ser alterada. Depois de apagar os valores, volte aqui.',
+  },
+  'investment-event': {
+    reason: 'Um lançamento faz parte de um evento de investimento.',
+    resolution:
+      'O evento de investimento não pode ser desvinculado hoje, então esta importação não pode ser revertida.',
+    title: 'Evento de investimento',
+    whenTrashed: null,
+  },
+  reconciliation: {
+    reason:
+      'O saldo da conta foi ajustado depois da importação, já contando com estes lançamentos.',
+    resolution:
+      'Se o ajuste não valer mais, mova o lançamento do ajuste para a lixeira nas movimentações da conta.',
+    title: 'Ajuste de saldo',
+    whenTrashed: null,
+  },
+  refund: {
+    reason: 'Há um reembolso ou uma compensação que depende de um lançamento.',
+    resolution:
+      'Mova o lançamento do reembolso ou da compensação para a lixeira nas movimentações da conta.',
+    title: 'Reembolso',
+    whenTrashed:
+      'Se a despesa estiver na lixeira, ela pode continuar lá: o que precisa ir para a lixeira é o lançamento do reembolso, que continua valendo no saldo.',
+  },
+  transfer: {
+    reason: 'Um lançamento é um dos lados de uma transferência entre contas.',
+    resolution:
+      'A transferência não pode ser separada hoje, então esta importação não pode ser revertida.',
+    title: 'Transferência',
+    whenTrashed: null,
+  },
+};
+
+export type DependencyGroup = DependencyCopy &
+  Readonly<{
+    kind: ImportReversalDependencyKind;
+    items: readonly ImportReversalDependency[];
+  }>;
+
+/**
+ * The listed dependencies by reason, in the API's order. The API does not
+ * say which entry is in the trash, so that advice appears only when the
+ * batch has entries there.
+ */
+export function dependencyGroups(
+  impact: ImportReversalImpact,
+): readonly DependencyGroup[] {
+  const groups = new Map<
+    ImportReversalDependencyKind,
+    ImportReversalDependency[]
+  >();
+  for (const item of impact.dependencies.items) {
+    const items = groups.get(item.kind);
+    if (items === undefined) groups.set(item.kind, [item]);
+    else items.push(item);
+  }
+  return [...groups].map(([kind, items]) => ({
+    ...dependencyCopy[kind],
+    items,
+    kind,
+    whenTrashed:
+      impact.entries.trashed > 0 ? dependencyCopy[kind].whenTrashed : null,
+  }));
+}
+
+/** "Mostrando 100 de 130 vínculos."; null when every one is listed. */
+export function truncatedMessage(
+  dependencies: ImportReversalImpact['dependencies'],
+): string | null {
+  const listed = dependencies.items.length;
+  return dependencies.totalCount > listed
+    ? `Mostrando ${String(listed)} de ${String(dependencies.totalCount)} vínculos. Os demais aparecem conforme você resolver estes.`
+    : null;
+}
+
+export type RecordLink = Readonly<{ href: string; label: string }>;
+
+/** The closest screen to the related record; it may not have its own. */
+export function dependencyLink(
+  item: ImportReversalDependency,
+  accountId: string,
+): RecordLink {
+  const journal = `/contas/${encodeURIComponent(accountId)}/movimentacoes`;
+  switch (item.kind) {
+    case 'goal-contribution':
+      return {
+        href: `/metas#${encodeURIComponent(item.resourceId)}`,
+        label: 'Abrir a meta',
+      };
+    case 'card-settlement':
+      return { href: '/cartoes', label: 'Abrir os cartões' };
+    case 'investment-event':
+      return { href: '/investimentos', label: 'Abrir os investimentos' };
+    case 'forecast-realization':
+      return { href: '/previsoes', label: 'Abrir as previsões' };
+    case 'reconciliation':
+    case 'refund':
+    case 'transfer':
+      return item.entry === null
+        ? { href: journal, label: 'Abrir as movimentações da conta' }
+        : {
+            href: `${journal}#${encodeURIComponent(item.entry.id)}`,
+            label: 'Abrir o lançamento',
+          };
+  }
+}
+
+export function trashLink(accountId: string): RecordLink {
+  return {
+    href: `/contas/${encodeURIComponent(accountId)}/movimentacoes?lifecycle=trashed`,
+    label: 'Abrir a lixeira da conta',
+  };
+}

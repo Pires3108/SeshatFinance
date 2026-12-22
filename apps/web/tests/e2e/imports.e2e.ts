@@ -4,7 +4,14 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 
-import { expect, test, type Response as PageResponse } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type BrowserContext,
+  type Page,
+  type Response as PageResponse,
+} from '@playwright/test';
 import {
   PostgreSqlContainer,
   type StartedPostgreSqlContainer,
@@ -1095,4 +1102,479 @@ test('suspected and exact duplicates are compared, block the confirmation until 
   expect(
     after.filter((entry) => entry.description === 'Salário sintético'),
   ).toHaveLength(0);
+});
+
+/* Reversal of a confirmed batch (US-080). */
+
+const reversalCsv = [
+  'Quando;O que;Quanto;Codigo',
+  '05/10/2026;Mercado sintético;-45,90;R1',
+  '06/10/2026;Salário sintético;3000,00;R2',
+  '07/10/2026;Padaria sintética;-12,00;R3',
+].join('\n');
+const headers = { Cookie: cookie };
+
+async function signIn(context: BrowserContext): Promise<void> {
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+}
+
+async function createAccount(
+  request: APIRequestContext,
+  name: string,
+): Promise<string> {
+  const response = await request.post(`${apiUrl}/api/v1/accounts`, {
+    headers,
+    data: {
+      name,
+      typeKey: 'checking-account',
+      initialBalance: '1000.00',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      color: null,
+      description: null,
+      icon: null,
+      institution: null,
+    },
+  });
+  expect(response.status()).toBe(201);
+  return ((await response.json()) as { id: string }).id;
+}
+
+async function balanceOf(
+  request: APIRequestContext,
+  accountId: string,
+): Promise<string> {
+  const response = await request.get(
+    `${apiUrl}/api/v1/accounts/${accountId}/balance`,
+    { headers },
+  );
+  return ((await response.json()) as { amount: string }).amount;
+}
+
+/** Uploads the synthetic statement straight to the API, in preview. */
+async function stageBatch(
+  request: APIRequestContext,
+  accountId: string,
+): Promise<{ id: string; version: number }> {
+  const response = await request.post(`${apiUrl}/api/v1/imports`, {
+    headers: { ...headers, 'Idempotency-Key': randomUUID() },
+    multipart: {
+      accountId,
+      mapping: JSON.stringify({
+        columns: { amount: 2, date: 0, description: 1, externalId: 3 },
+        dateFormat: 'dd/mm/yyyy',
+        decimalConvention: 'pt-BR',
+        headerRow: 1,
+        version: 1,
+      }),
+      file: {
+        name: 'extrato-reversao.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(reversalCsv, 'utf8'),
+      },
+    },
+  });
+  expect(response.status()).toBe(201);
+  return (await response.json()) as { id: string; version: number };
+}
+
+async function postBatch(
+  request: APIRequestContext,
+  batch: { id: string; version: number },
+  action: 'confirm' | 'reverse',
+): Promise<{ id: string; version: number }> {
+  const response = await request.post(
+    `${apiUrl}/api/v1/imports/${batch.id}/${action}`,
+    {
+      headers: { ...headers, 'Idempotency-Key': randomUUID() },
+      data: { version: batch.version },
+    },
+  );
+  expect(response.status()).toBe(200);
+  return ((await response.json()) as { batch: { id: string; version: number } })
+    .batch;
+}
+
+/** The entries a batch recorded, by description. */
+async function entryIds(batchId: string): Promise<Map<string, string>> {
+  const client = new Client({
+    connectionString: container?.getConnectionUri(),
+  });
+  await client.connect();
+  try {
+    const result = await client.query<{ id: string; description: string }>(
+      'SELECT id, description FROM transactions WHERE import_batch_id = $1',
+      [batchId],
+    );
+    return new Map(result.rows.map((row) => [row.description, row.id]));
+  } finally {
+    await client.end();
+  }
+}
+
+async function changeLifecycle(
+  request: APIRequestContext,
+  transactionId: string,
+  action: 'archive' | 'move-to-trash',
+): Promise<void> {
+  const response = await request.patch(
+    `${apiUrl}/api/v1/transactions/${transactionId}/lifecycle`,
+    { headers, data: { action } },
+  );
+  expect(response.ok()).toBe(true);
+}
+
+/** No horizontal page scroll at the supported widths. */
+async function expectNoOverflow(page: Page): Promise<void> {
+  const original = page.viewportSize();
+  for (const width of [390, 1024, 1366]) {
+    await page.setViewportSize({ height: 900, width });
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow, `overflow at ${String(width)}px`).toBeLessThanOrEqual(0);
+  }
+  if (original !== null) await page.setViewportSize(original);
+}
+
+test('a confirmed import shows its impact, is blocked by a refund and is reversed once even when the response is lost', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta de reversão');
+  await signIn(context);
+
+  // Confirm through the screen to reach the reversal from the outcome.
+  await page.goto('/importacoes');
+  await page.getByLabel('Conta', { exact: true }).selectOption(accountId);
+  await page.getByLabel('Arquivo do extrato').setInputFiles({
+    name: 'extrato-reversao.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(reversalCsv, 'utf8'),
+  });
+  await page.getByRole('button', { name: 'Analisar arquivo' }).click();
+  await page
+    .getByLabel('Data (obrigatório)')
+    .selectOption({ label: 'Coluna A – Quando' });
+  await page
+    .getByLabel('Descrição (obrigatório)')
+    .selectOption({ label: 'Coluna B – O que' });
+  await page
+    .getByLabel('Valor (obrigatório)')
+    .selectOption({ label: 'Coluna C – Quanto' });
+  await page
+    .getByLabel('Separador decimal')
+    .selectOption({ label: 'Vírgula decimal (1.234,56)' });
+  await page
+    .getByLabel('Formato da data')
+    .selectOption({ label: 'dd/mm/aaaa' });
+  const uploaded = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/imports' &&
+      response.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  const { id: batchId } = (await (await uploaded).json()) as { id: string };
+  await page.getByRole('button', { name: 'Revisar e confirmar' }).click();
+  await page.getByRole('button', { name: 'Confirmar importação' }).click();
+  await expect(
+    page.getByRole('heading', { name: '4. Importação confirmada' }),
+  ).toBeVisible();
+  expect(await balanceOf(request, accountId)).toBe('3942.10');
+
+  // One entry archived, one in the trash, and a refund of the expense.
+  const entries = await entryIds(batchId);
+  const market = entries.get('Mercado sintético') ?? '';
+  await changeLifecycle(
+    request,
+    entries.get('Salário sintético') ?? '',
+    'archive',
+  );
+  await changeLifecycle(
+    request,
+    entries.get('Padaria sintética') ?? '',
+    'move-to-trash',
+  );
+  const refunded = await request.post(
+    `${apiUrl}/api/v1/transactions/${market}/refunds`,
+    {
+      headers: { ...headers, 'Idempotency-Key': randomUUID() },
+      data: {
+        accountId,
+        amount: '20.00',
+        currencyCode: 'BRL',
+        currencyMinorUnitScale: 2,
+        description: 'Reembolso sintético',
+        occurredAt: '2026-10-08T12:00:00.000Z',
+      },
+    },
+  );
+  expect(refunded.status()).toBe(201);
+  const refund = (await refunded.json()) as { entryTransactionId: string };
+  expect(await balanceOf(request, accountId)).toBe('3974.10');
+
+  // 1. The refund prevents the reversal: explained, linked, no action.
+  await page
+    .getByRole('link', { name: 'Ver impacto e reverter a importação' })
+    .click();
+  // The dev server compiles the page and its route on the first visit.
+  await expect(page).toHaveURL(`/importacoes/${batchId}/reverter`, {
+    timeout: 30_000,
+  });
+  await expect(
+    page.getByRole('heading', { name: 'O que impede a reversão' }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Reembolso' })).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: /^Abrir o lançamento: Mercado sintético/u }),
+  ).toHaveAttribute('href', `/contas/${accountId}/movimentacoes#${market}`);
+  await expect(
+    page.getByText('Se a despesa estiver na lixeira', { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Continuar para a confirmação' }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Reverter importação' }),
+  ).toHaveCount(0);
+  await expectNoOverflow(page);
+  expect(await balanceOf(request, accountId)).toBe('3974.10');
+
+  // 2. Once the refund is in the trash, the impact offers the reversal.
+  await changeLifecycle(request, refund.entryTransactionId, 'move-to-trash');
+  expect(await balanceOf(request, accountId)).toBe('3954.10');
+  await page.getByRole('button', { name: 'Verificar de novo' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Impacto da reversão' }),
+  ).toBeFocused();
+  await expect(
+    page.getByText('Serão revertidos 3 lançamentos desta importação.', {
+      exact: false,
+    }),
+  ).toContainText('arquivados e os que estão na lixeira');
+  await expect(
+    page.getByText('1 lançamento que está na lixeira não poderá mais', {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Nada é desfeito no banco', { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('não tem restauração em 30 dias', { exact: false }),
+  ).toBeVisible();
+
+  // 3. Explicit confirmation; cancelling gives the focus back.
+  const open = page.getByRole('button', {
+    name: 'Continuar para a confirmação',
+  });
+  await open.click();
+  await expect(
+    page.getByRole('heading', { name: 'Confirmar reversão' }),
+  ).toBeFocused();
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(open).toBeFocused();
+  await open.click();
+  const submit = page.getByRole('button', { name: 'Reverter importação' });
+  await expect(submit).toBeDisabled();
+  await page
+    .getByRole('checkbox', { name: /^Entendo que a reversão é definitiva/u })
+    .check();
+  await expect(submit).toBeEnabled();
+  await expectNoOverflow(page);
+
+  // 4. The first response is lost after the API reversed the batch.
+  const keys: (string | undefined)[] = [];
+  await page.route(`**/api/imports/${batchId}/reverse`, async (route) => {
+    keys.push(route.request().headers()['idempotency-key']);
+    if (keys.length === 1) {
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort('connectionreset');
+      return;
+    }
+    await route.continue();
+  });
+  await submit.click();
+  const lost = page.getByText('Não foi possível saber se a reversão', {
+    exact: false,
+  });
+  await expect(lost).toBeFocused({ timeout: 30_000 });
+  expect(await balanceOf(request, accountId)).toBe('1000.00');
+
+  // 5. The retry reuses the key and shows the original result.
+  await submit.click();
+  await expect(
+    page.getByRole('heading', { name: 'Importação revertida' }),
+  ).toBeFocused();
+  await expect(page.getByRole('status')).toContainText(
+    '3 lançamentos revertidos.',
+  );
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeDefined();
+  expect(keys[1]).toBe(keys[0]);
+  await expect(page.getByText('Revertida', { exact: true })).toBeVisible();
+  expect(await balanceOf(request, accountId)).toBe('1000.00');
+  await expectNoOverflow(page);
+
+  // 6. A later visit shows the reversed batch and no action.
+  await page.reload();
+  await expect(page.getByRole('status')).toContainText(
+    'Esta importação está revertida.',
+  );
+  await expect(page.getByText('Revertida', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Continuar para a confirmação' }),
+  ).toHaveCount(0);
+});
+
+test('a balance adjustment recorded while the reversal is being confirmed prevents it, and loading failures are recoverable', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta conciliada');
+  const batch = await postBatch(
+    request,
+    await stageBatch(request, accountId),
+    'confirm',
+  );
+  await signIn(context);
+
+  // The first read fails; trying again recovers.
+  const impactPattern = `**/api/imports/${batch.id}/reversal-impact`;
+  await page.route(impactPattern, (route) =>
+    route.fulfill({ json: { error: 'unavailable' }, status: 503 }),
+  );
+  await page.goto(`/importacoes/${batch.id}/reverter`);
+  await expect(
+    page.getByText('Não foi possível carregar a importação.'),
+  ).toBeVisible();
+  await page.unroute(impactPattern);
+  await page.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Impacto da reversão' }),
+  ).toBeFocused();
+  await page
+    .getByRole('button', { name: 'Continuar para a confirmação' })
+    .click();
+  await page
+    .getByRole('checkbox', { name: /^Entendo que a reversão é definitiva/u })
+    .check();
+
+  // Meanwhile the balance is reconciled, counting on the imported entries.
+  const adjusted = await request.post(
+    `${apiUrl}/api/v1/accounts/${accountId}/balance-adjustments`,
+    {
+      headers: { ...headers, 'Idempotency-Key': randomUUID() },
+      data: {
+        justification: 'Conferência sintética',
+        occurredAt: '2026-10-09T12:00:00.000Z',
+        reportedBalance: '3900.00',
+      },
+    },
+  );
+  expect(adjusted.status()).toBe(201);
+
+  await page.getByRole('button', { name: 'Reverter importação' }).click();
+  const refusal = page.getByText('Nada foi revertido: um registro feito', {
+    exact: false,
+  });
+  await expect(refusal).toBeFocused({ timeout: 30_000 });
+  await expect(
+    page.getByRole('heading', { name: 'Ajuste de saldo' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: /^Abrir as movimentações da conta/u }),
+  ).toHaveAttribute('href', `/contas/${accountId}/movimentacoes`);
+  await expect(
+    page.getByRole('button', { name: 'Reverter importação' }),
+  ).toHaveCount(0);
+  expect(await balanceOf(request, accountId)).toBe('3900.00');
+
+  // An expired session says so and offers to sign in again.
+  await page.route(impactPattern, (route) =>
+    route.fulfill({ json: { error: 'unauthorized' }, status: 401 }),
+  );
+  await page.getByRole('button', { name: 'Verificar de novo' }).click();
+  await expect(
+    page.getByText('Seu acesso expirou.', { exact: false }),
+  ).toBeFocused();
+  await expect(
+    page.getByRole('link', { name: 'Entre novamente' }),
+  ).toHaveAttribute('href', '/entrar');
+});
+
+test('a preview whose batch was reversed elsewhere no longer says that nothing was posted', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta de outra aba');
+  await signIn(context);
+  await page.goto('/importacoes');
+  await page.getByLabel('Conta', { exact: true }).selectOption(accountId);
+  await page.getByLabel('Arquivo do extrato').setInputFiles({
+    name: 'extrato-reversao.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(reversalCsv, 'utf8'),
+  });
+  await page.getByRole('button', { name: 'Analisar arquivo' }).click();
+  await page
+    .getByLabel('Data (obrigatório)')
+    .selectOption({ label: 'Coluna A – Quando' });
+  await page
+    .getByLabel('Descrição (obrigatório)')
+    .selectOption({ label: 'Coluna B – O que' });
+  await page
+    .getByLabel('Valor (obrigatório)')
+    .selectOption({ label: 'Coluna C – Quanto' });
+  const uploaded = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/imports' &&
+      response.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  const batch = (await (await uploaded).json()) as {
+    id: string;
+    version: number;
+  };
+  const exclude = page
+    .getByRole('button', { name: /^Excluir a linha \d+ da importação$/u })
+    .first();
+  await expect(exclude).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Alterar mapeamento' }),
+  ).toBeVisible();
+
+  const confirmed = await postBatch(request, batch, 'confirm');
+  await postBatch(request, confirmed, 'reverse');
+  await exclude.click();
+
+  await expect(
+    page.getByText('foi confirmada e depois revertida', { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByText('Nada foi lançado ainda')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Alterar mapeamento' }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Importar outro arquivo' }),
+  ).toBeVisible();
+  expect(await balanceOf(request, accountId)).toBe('1000.00');
 });

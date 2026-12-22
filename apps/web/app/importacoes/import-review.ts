@@ -413,6 +413,22 @@ export function confirmedImport(
   };
 }
 
+/**
+ * What the preview says about the ledger. A confirmed batch did post, and a
+ * reversed one posted and was withdrawn (US-080): "nothing yet" is false.
+ */
+export function ledgerNotice(status: ImportBatch['status']): string | null {
+  if (status === 'confirmed') return null;
+  if (status === 'reversed')
+    return 'Esta importação foi confirmada e depois revertida: os lançamentos dela não contam mais nos saldos.';
+  return 'Nada foi lançado ainda: a prévia não altera saldos.';
+}
+
+/** A batch that reached the ledger is kept: its mapping cannot be redone. */
+export function canChangeMapping(status: ImportBatch['status']): boolean {
+  return status !== 'confirmed' && status !== 'reversed';
+}
+
 export type ReviewControlIds = Readonly<{
   filter: string;
   duplicateFilter: string;

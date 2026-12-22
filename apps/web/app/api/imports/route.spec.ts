@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MULTIPART_MAX_BYTES } from '../../../lib/forward-multipart-to-api';
 import { POST as confirm } from './[batchId]/confirm/route';
 import { POST as discard } from './[batchId]/discard/route';
+import { GET as reversalImpact } from './[batchId]/reversal-impact/route';
+import { POST as reverse } from './[batchId]/reverse/route';
 import { POST as decideDuplicate } from './[batchId]/rows/[rowId]/duplicate-decision/route';
 import { POST as excludeRow } from './[batchId]/rows/[rowId]/exclude/route';
 import { POST as includeRow } from './[batchId]/rows/[rowId]/include/route';
@@ -724,5 +726,114 @@ describe('import duplicate decision proxy (US-075)', () => {
     expect(await missing.json()).toEqual({ error: 'not_found' });
     const down = await decideDuplicate(post(decision), rowParams);
     expect(down.status).toBe(503);
+  });
+});
+
+describe('import reversal proxies (US-080)', () => {
+  const params = { params: Promise.resolve({ batchId }) };
+  const badParams = { params: Promise.resolve({ batchId: '../accounts' }) };
+  const impactUrl = `http://localhost:3000/api/imports/${batchId}/reversal-impact`;
+
+  function impactRequest(withSession = true): Request {
+    return new Request(impactUrl, {
+      headers: withSession ? { cookie: `theme=dark; ${session}` } : {},
+    });
+  }
+
+  function reverseRequest(
+    headers: Record<string, string> = { 'idempotency-key': key },
+    body = '{"version":5}',
+  ): Request {
+    return new Request(`http://localhost:3000/api/imports/${batchId}/reverse`, {
+      body,
+      headers: { cookie: session, ...headers },
+      method: 'POST',
+    });
+  }
+
+  it('reads the impact with only the session cookie and no caching', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ reversible: true }));
+    vi.stubGlobal('fetch', fetch);
+    const response = await reversalImpact(impactRequest(), params);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const [url, init] = fetch.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe(`/api/v1/imports/${batchId}/reversal-impact`);
+    expect(init.method).toBe('GET');
+    expect(init.headers).toEqual({ Cookie: session });
+  });
+
+  it('requires a UUID v4 Idempotency-Key and forwards it with the version', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ reversedCount: 2 }));
+    vi.stubGlobal('fetch', fetch);
+    expect((await reverse(reverseRequest({}), params)).status).toBe(400);
+    expect(
+      (await reverse(reverseRequest({ 'idempotency-key': 'x' }), params))
+        .status,
+    ).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+
+    const response = await reverse(reverseRequest(), params);
+    expect(response.status).toBe(200);
+    const [url, init] = fetch.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe(`/api/v1/imports/${batchId}/reverse`);
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe('{"version":5}');
+    expect(init.headers).toEqual({
+      Cookie: session,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+    });
+  });
+
+  it('refuses a bad id, a missing session and a body that is not JSON', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    expect((await reversalImpact(impactRequest(), badParams)).status).toBe(400);
+    expect((await reversalImpact(impactRequest(false), params)).status).toBe(
+      401,
+    );
+    expect((await reverse(reverseRequest(), badParams)).status).toBe(400);
+    expect(
+      (
+        await reverse(
+          reverseRequest({ 'idempotency-key': key }, 'version=5'),
+          params,
+        )
+      ).status,
+    ).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [409, 'IMPORT_BATCH_VERSION_CONFLICT', 'conflict'],
+    [422, 'IMPORT_BATCH_NOT_REVERSIBLE', 'unprocessable'],
+    [422, 'IMPORT_BATCH_HAS_DEPENDENCIES', 'unprocessable'],
+  ])('passes the refusal %i %s', async (status, code, error) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(upstream(status, code)));
+    const response = await reverse(reverseRequest(), params);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ code, error });
+  });
+
+  it('hides other codes and reports outages', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(upstream(409, 'IDEMPOTENCY_CONFLICT'))
+        .mockResolvedValueOnce(upstream(404, 'IMPORT_BATCH_NOT_FOUND'))
+        .mockRejectedValueOnce(new Error('down')),
+    );
+    const conflict = await reverse(reverseRequest(), params);
+    expect(await conflict.json()).toEqual({ error: 'conflict' });
+    const missing = await reversalImpact(impactRequest(), params);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'not_found' });
+    expect((await reverse(reverseRequest(), params)).status).toBe(503);
   });
 });
