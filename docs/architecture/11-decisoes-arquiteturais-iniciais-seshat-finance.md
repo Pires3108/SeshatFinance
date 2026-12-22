@@ -72,6 +72,8 @@ Manter web, API e worker portáveis e escolher provedor após verificar camadas 
 
 Executar parsing, OCR e exportações no worker para proteger a API. Jobs exigem idempotência, retry e dead-letter.
 
+**Alteração de 22/12/2026:** o PDF digital é lido na memória da API; o OCR permanece no worker ([ADR-052](../decisions/0052-pdf-e-ocr-na-importacao.md)).
+
 ## ADR-014 — Livro de reembolsos vinculados
 
 **Status:** aceita conforme a decisão de 27/09/2026 na US-036 (SESHAT-53).

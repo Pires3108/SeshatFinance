@@ -4,6 +4,8 @@
 
 Aceita para a US-071 (SESHAT-87) e ampliada na US-073 (SESHAT-89), na US-074 e na US-075 (SESHAT-91). Vale para toda a Sprint 12 (US-071 a US-075).
 
+**Alterada em 22/12/2026 pela [ADR-052](0052-pdf-e-ocr-na-importacao.md):** o PDF digital segue a regra desta ADR, lido só em memória e nunca armazenado. Apenas o PDF escaneado que precisa de OCR tem os bytes guardados, cifrados no PostgreSQL, por no máximo 1 hora e até o fim do processamento. Para esse caso, a ADR-052 prevalece sobre "Arquivo só em memória", "Desvio conhecido" e a consequência de que nenhum arquivo fica retido.
+
 ## Contexto
 
 O RF-074 pede importação de OFX, CSV, XLSX e JSON (PDF e OCR ficam para depois). O RF-077 exige prévia editável e o RF-078 exige a detecção de duplicidades com decisão do usuário. O RF-079 e a RN-044 exigem o vínculo de cada movimentação ao lote, com nome do arquivo, formato, data, autor, totais, erros e identificadores, **sem conservar o arquivo original**. Pela RN-038 e pela INV-030, nada importado afeta saldos ou cria registros efetivados antes da confirmação. A INV-032 exige que a movimentação importada mantenha o lote para sempre. O RNF-030 exige validar o tipo real, a extensão, o tamanho e o conteúdo do arquivo.
