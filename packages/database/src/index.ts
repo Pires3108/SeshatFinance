@@ -53,3 +53,5 @@ export { PrismaCounterpartySearchReader } from './counterparties/prisma-counterp
 export { PrismaGoalSearchReader } from './goals/prisma-goal-search-reader.js';
 export { PrismaInvestmentSearchReader } from './investments/prisma-investment-search-reader.js';
 export { PrismaSearchRateLimiter } from './search/prisma-search-rate-limiter.js';
+export { PrismaNotificationRepository } from './notifications/prisma-notification-repository.js';
+export { PrismaNotificationPreferencesRepository } from './notifications/prisma-notification-preferences-repository.js';
