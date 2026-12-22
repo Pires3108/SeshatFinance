@@ -22,6 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { createHealthServer } from './health-server.js';
 import { WorkerJobRunner } from './job-runner.js';
 import { JobHandlerRegistry } from './jobs/job-handler-registry.js';
+import { reportJobQueue } from './jobs/job-queue-report.js';
 import { JobWorker } from './jobs/job-worker.js';
 
 const retentionCheckIntervalMs = 60 * 60 * 1000;
@@ -74,16 +75,21 @@ export async function bootstrap(): Promise<void> {
   );
   // ADR-053: job queue. Each asynchronous story registers its handler here.
   const jobQueue = new PrismaJobQueue(prisma);
+  const log = (entry: object): void => {
+    process.stdout.write(
+      `${JSON.stringify({ service: 'worker', ...entry })}\n`,
+    );
+  };
   const jobWorker = new JobWorker(
     jobQueue,
     new JobHandlerRegistry(),
     clock,
     identifiers,
     new WorkerJobRunner(),
-    (event): void => {
-      process.stdout.write(
-        `${JSON.stringify({ service: 'worker', ...event })}\n`,
-      );
+    log,
+    // A handler ignored its abort: only a new process can stop it safely.
+    (): void => {
+      process.exit(1);
     },
   );
   const finishedJobPurge = new PurgeFinishedJobsUseCase(jobQueue, clock);
@@ -120,11 +126,8 @@ export async function bootstrap(): Promise<void> {
     }
     try {
       await finishedJobPurge.execute();
-      for (const { kind, dead } of await jobQueueSummary.execute()) {
-        if (dead > 0) {
-          process.stderr.write(`Job queue: ${String(dead)} dead ${kind}.\n`);
-        }
-      }
+      const summary = await jobQueueSummary.execute();
+      reportJobQueue(summary, clock.now()).forEach(log);
     } catch {
       process.stderr.write('Job queue maintenance failed.\n');
     } finally {
@@ -140,7 +143,8 @@ export async function bootstrap(): Promise<void> {
   const shutdown = (): void => {
     clearInterval(interval);
     // Liveness stays up while the current job drains.
-    void jobWorker.stop().finally((): void => {
+    void jobWorker.stop().then((stopped): void => {
+      if (!stopped) process.exit(1);
       server.close((error): void => {
         process.exitCode = error === undefined ? 0 : 1;
         void prisma.$disconnect();

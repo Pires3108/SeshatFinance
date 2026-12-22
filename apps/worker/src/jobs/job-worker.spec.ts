@@ -21,8 +21,10 @@ import {
 const options: JobWorkerOptions = {
   pollIntervalMs: 1_000,
   leaseMs: 30_000,
+  settleRetryMs: 1_000,
   drainMs: 10_000,
-  abortGraceMs: 2_000,
+  stopLimitMs: 20_000,
+  hardLimitMs: 40_000,
 };
 const start = new Date('2026-12-22T10:00:00.000Z');
 const recordId = '11111111-1111-4111-8111-111111111111';
@@ -46,6 +48,7 @@ class FakeQueue implements JobConsumer {
   public held = true;
   public renewals = 0;
   public renewFails = false;
+  public writeFailures = 0;
 
   public add(change: Partial<ClaimedJob> = {}): void {
     this.pending.push({
@@ -89,13 +92,12 @@ class FakeQueue implements JobConsumer {
 
   public retryLater(
     _lease: unknown,
-    _now: Date,
-    failure: Readonly<{ errorCode: string; availableAt: Date }>,
+    failure: Readonly<{ errorCode: string; delayMs: number }>,
   ): Promise<boolean> {
-    return this.record('retry', failure.errorCode, failure.availableAt);
+    return this.record('retry', failure.errorCode, failure.delayMs);
   }
 
-  public bury(_lease: unknown, _now: Date, code: string): Promise<boolean> {
+  public bury(_lease: unknown, code: string): Promise<boolean> {
     return this.record('bury', code);
   }
 
@@ -104,6 +106,10 @@ class FakeQueue implements JobConsumer {
   }
 
   private record(...outcome: unknown[]): Promise<boolean> {
+    if (this.writeFailures > 0) {
+      this.writeFailures -= 1;
+      return Promise.reject(new Error('offline'));
+    }
     this.outcomes.push(outcome);
     return Promise.resolve(this.held);
   }
@@ -113,12 +119,14 @@ describe('JobWorker', () => {
   let queue: FakeQueue;
   let events: JobWorkerEvent[];
   let logs: unknown[];
+  let unresponsive: number;
 
   beforeEach((): void => {
     vi.useFakeTimers({ now: start });
     queue = new FakeQueue();
     events = [];
     logs = [];
+    unresponsive = 0;
   });
 
   afterEach((): void => {
@@ -140,6 +148,9 @@ describe('JobWorker', () => {
       (event): void => {
         events.push(event);
       },
+      (): void => {
+        unresponsive += 1;
+      },
       options,
     );
   }
@@ -151,8 +162,15 @@ describe('JobWorker', () => {
         reject(new Error('aborted'));
       });
     });
-  const ignoresAbort: JobHandler<typeof fields> = () =>
-    new Promise((): void => undefined);
+  /** Ignores the abort signal and fails only after the given time. */
+  const ignoresAbort =
+    (durationMs: number): JobHandler<typeof fields> =>
+    () =>
+      new Promise((_resolve, reject): void => {
+        setTimeout((): void => {
+          reject(new Error('late'));
+        }, durationMs);
+      });
 
   it('runs the handler with a validated payload and completes the job', async () => {
     queue.add();
@@ -173,9 +191,7 @@ describe('JobWorker', () => {
     await worker(() =>
       Promise.reject(new Error('amount=987.65 secret-marker')),
     ).runOnce();
-    expect(queue.outcomes).toEqual([
-      ['retry', 'unexpected_error', new Date(start.getTime() + 2_000)],
-    ]);
+    expect(queue.outcomes).toEqual([['retry', 'unexpected_error', 2_000]]);
     expect(events).toEqual([
       {
         action: 'job_retry_scheduled',
@@ -199,12 +215,18 @@ describe('JobWorker', () => {
     expect(events).toMatchObject([{ action: 'job_dead', errorCode: code }]);
   });
 
-  it('buries an invalid stored payload without calling the handler', async () => {
-    queue.add({ payload: { recordId, amount: '10.00' } });
+  it.each([
+    [1, ['retry', 'invalid_payload', 1_000]],
+    [3, ['bury', 'invalid_payload']],
+  ])('never runs an invalid payload, attempt %i', async (attempt, outcome) => {
+    queue.add({
+      attempt,
+      payload: { recordId, amount: '10.00' },
+    });
     const handler = vi.fn(() => Promise.resolve());
     await worker(handler).runOnce();
     expect(handler).not.toHaveBeenCalled();
-    expect(queue.outcomes).toEqual([['bury', 'invalid_payload']]);
+    expect(queue.outcomes).toEqual([outcome]);
   });
 
   it('reports recovered leases', async () => {
@@ -272,16 +294,80 @@ describe('JobWorker', () => {
     expect(events).toMatchObject([{ action: 'job_lease_lost' }]);
   });
 
-  it.each([
-    [untilAborted, 100_000, ['job_retry_scheduled']],
-    [ignoresAbort, 102_000, ['job_abandoned', 'job_retry_scheduled']],
-  ])('fails a timed out attempt %#', async (handler, elapsed, actions) => {
+  it('fails a timed out attempt', async () => {
     queue.add();
-    const run = worker(handler).runOnce();
-    await vi.advanceTimersByTimeAsync(elapsed);
+    const run = worker(untilAborted).runOnce();
+    await vi.advanceTimersByTimeAsync(100_000);
     await run;
-    expect(queue.outcomes).toMatchObject([['retry', 'timed_out', {}]]);
-    expect(events.map(({ action }) => action)).toEqual(actions);
+    expect(queue.outcomes).toEqual([['retry', 'timed_out', 1_000]]);
+    expect(unresponsive).toBe(0);
+  });
+
+  it('holds the lease of a timed out handler until it settles', async () => {
+    queue.add();
+    queue.add();
+    const running = worker(ignoresAbort(135_000));
+    running.start();
+    await vi.advanceTimersByTimeAsync(134_999);
+    // Timed out 35 s ago: still renewed, not retried and nothing else claimed.
+    expect(queue.renewals).toBe(13);
+    expect(queue.outcomes).toEqual([]);
+    expect(queue.claims).toBe(1);
+    const stopped = running.stop();
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(stopped).resolves.toBe(true);
+    expect(queue.outcomes).toEqual([['retry', 'timed_out', 1_000]]);
+    expect(unresponsive).toBe(0);
+  });
+
+  it('asks for a restart when a handler outlives the hard limit', async () => {
+    queue.add();
+    queue.add();
+    const running = worker(ignoresAbort(200_000));
+    running.start();
+    await vi.advanceTimersByTimeAsync(139_999);
+    expect(unresponsive).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(unresponsive).toBe(1);
+    expect(events).toMatchObject([{ action: 'job_unresponsive' }]);
+    const { renewals } = queue;
+    await vi.advanceTimersByTimeAsync(60_000);
+    // The lease was left to expire: no outcome, renewal or other claim.
+    expect(queue.outcomes).toEqual([]);
+    expect(queue.renewals).toBe(renewals);
+    expect(queue.claims).toBe(1);
+  });
+
+  it('stores a completion again without running the handler twice', async () => {
+    queue.add();
+    queue.writeFailures = 1;
+    const handler = vi.fn(() => Promise.resolve());
+    const run = worker(handler).runOnce();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await run;
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(queue.outcomes).toEqual([['complete']]);
+    expect(events).toMatchObject([{ action: 'job_settle_retry' }]);
+  });
+
+  it.each([1, 3])('stores the failure of attempt %i again', async (attempt) => {
+    queue.add({ attempt });
+    queue.writeFailures = 2;
+    const run = worker(() => Promise.reject(new Error('x'))).runOnce();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await run;
+    expect(queue.outcomes).toHaveLength(1);
+  });
+
+  it('keeps the lease while settling, for one lease duration at most', async () => {
+    queue.add();
+    queue.writeFailures = Number.POSITIVE_INFINITY;
+    const run = worker(() => Promise.resolve()).runOnce();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await run;
+    expect(queue.renewals).toBeGreaterThanOrEqual(2);
+    expect(queue.outcomes).toEqual([]);
+    expect(events.at(-1)).toMatchObject({ action: 'job_lease_lost' });
   });
 
   it('aborts at the job deadline and never retries after it', async () => {
@@ -350,16 +436,17 @@ describe('JobWorker', () => {
     expect(events).toMatchObject([{ action: 'job_released' }]);
   });
 
-  it('leaves the lease of a handler that ignores shutdown to expire', async () => {
+  it('limits the shutdown when the handler ignores the abort', async () => {
     queue.add();
-    const running = worker(ignoresAbort);
+    const running = worker(ignoresAbort(45_000));
     running.start();
     await vi.advanceTimersByTimeAsync(0);
     const stopped = running.stop();
-    await vi.advanceTimersByTimeAsync(12_000);
-    await stopped;
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(stopped).resolves.toBe(false);
     expect(queue.outcomes).toEqual([]);
-    expect(events).toMatchObject([{ action: 'job_abandoned' }]);
+    // A real process exits here; let the synthetic handler finish.
+    await vi.advanceTimersByTimeAsync(25_000);
   });
 
   it('refuses two handlers for the same kind', () => {

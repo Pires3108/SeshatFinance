@@ -18,7 +18,9 @@ export type JobExecution<Fields extends JobPayloadFields> = Readonly<{
 
 /**
  * Handlers must be idempotent: delivery is at least once. Failures are
- * declared with JobFailedError.
+ * declared with JobFailedError. A handler that outlives its abort for too long
+ * makes the process exit, and CPU-bound work must run outside the main thread
+ * or the lease cannot be renewed (ADR-053).
  */
 export type JobHandler<Fields extends JobPayloadFields> = (
   execution: JobExecution<Fields>,
