@@ -452,6 +452,7 @@ function batchColumns(
           mappingTemplateId: value.mappingTemplateId,
         }),
     ownerId: value.ownerId,
+    reversedAt: value.reversedAt,
     status: value.status,
     totalRows: value.totals.rows,
     updatedAt: value.updatedAt,
@@ -501,6 +502,7 @@ function restoreBatch(row: PersistedBatch): ImportBatch {
     mapping: row.mapping === null ? null : parseImportMapping(row.mapping),
     mappingTemplateId: row.mappingTemplateId,
     ownerId: row.ownerId,
+    reversedAt: row.reversedAt,
     status: row.status as ImportBatchStatus,
     totals: {
       invalid: row.invalidRows,

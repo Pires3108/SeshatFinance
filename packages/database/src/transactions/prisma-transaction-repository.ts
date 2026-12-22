@@ -326,6 +326,17 @@ export class PrismaTransactionRepository
                   where: { id: expenseId, ownerId: snapshot.ownerId },
                 });
           if (expense === null) throw new LinkedRefundConflictError();
+          // An eliminated expense never comes back, so neither does its
+          // refund: it would be an effect without the original (ADR-055).
+          if (
+            entryLink !== null &&
+            expense.eliminatedAt !== null &&
+            snapshot.lifecycle !== 'trashed'
+          ) {
+            throw new LinkedRefundConflictError(
+              'The refunded expense was eliminated.',
+            );
+          }
           const currency = Currency.create(
             expense.currencyCode,
             expense.currencyMinorUnitScale,

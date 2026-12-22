@@ -58,8 +58,8 @@
 - **RN-039:** duplicidade é suspeita, não exclusão automática; a decisão cabe ao usuário.
 - **RN-040:** cada item importado mantém vínculo com o lote após edição.
 - **RN-041:** reversão de lote é integral e atômica.
-- **RN-042:** edição descritiva não bloqueia reversão; vínculo financeiro, conciliação, transferência, reembolso, parcela, meta ou referência externa bloqueia.
-- **RN-043:** reversão retira movimentações dos saldos e preserva auditoria.
+- **RN-042:** edição descritiva não bloqueia reversão; vínculo financeiro, conciliação, transferência, reembolso, parcela, meta ou referência externa bloqueia. O bloqueio termina quando o vínculo é resolvido; o catálogo das relações está na ADR-055.
+- **RN-043:** reversão retira movimentações dos saldos e preserva auditoria. Inclui as arquivadas e as que estão na lixeira, que deixam de ser restauráveis; o lote e o vínculo de cada movimentação permanecem (ADR-055).
 - **RN-044:** o arquivo original não é retido; metadados e resultados do lote são. Exceção temporária: o PDF escaneado que precisa de OCR fica cifrado por no máximo 1 hora e é apagado assim que o processamento termina. Um PDF com qualquer texto extraível é digital e nunca é armazenado; o OCR só se aplica quando nenhuma página tem texto extraível. No PDF digital, são informadas ao usuário como não lidas ou possivelmente incompletas toda página sem linhas de movimentação reconhecidas, mesmo que tenha algum texto, e toda página com linhas reconhecidas em que imagens cobrem uma parte relevante (definição técnica da ADR-052; limiar definido e testado na US-077).
 - **RN-045:** exportações incluem somente dados autorizados ao solicitante.
 

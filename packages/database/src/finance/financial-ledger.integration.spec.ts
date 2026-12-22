@@ -84,6 +84,7 @@ describe('financial ledger across accounts, transfers, and adjustments', () => {
       '../../prisma/migrations/20261209120000_add_import_batch_mapping/migration.sql',
       '../../prisma/migrations/20261210090000_import_preview_confirmation/migration.sql',
       '../../prisma/migrations/20261211090000_import_duplicate_decisions/migration.sql',
+      '../../prisma/migrations/20261222120000_import_batch_reversal/migration.sql',
       '../../prisma/migrations/20261112090000_idempotency_records/migration.sql',
       '../../prisma/migrations/20261112100000_create_refund_links/migration.sql',
       '../../prisma/migrations/20261112130000_trash_elimination/migration.sql',

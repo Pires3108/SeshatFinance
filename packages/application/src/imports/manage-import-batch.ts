@@ -537,6 +537,7 @@ export function serializeImportBatchResponse(batch: ImportBatch): string {
     confirmedAt: snapshot.confirmedAt?.toISOString() ?? null,
     createdAt: snapshot.createdAt.toISOString(),
     discardedAt: snapshot.discardedAt?.toISOString() ?? null,
+    reversedAt: snapshot.reversedAt?.toISOString() ?? null,
     updatedAt: snapshot.updatedAt.toISOString(),
   });
 }
@@ -544,12 +545,14 @@ export function serializeImportBatchResponse(batch: ImportBatch): string {
 export function parseImportBatchResponse(response: string): ImportBatch {
   const raw = JSON.parse(response) as Omit<
     ImportBatchSnapshot,
-    'createdAt' | 'updatedAt' | 'discardedAt' | 'confirmedAt'
+    'createdAt' | 'updatedAt' | 'discardedAt' | 'confirmedAt' | 'reversedAt'
   > & {
     confirmedAt?: string | null;
     createdAt: string;
     updatedAt: string;
     discardedAt: string | null;
+    /** Absent in responses stored before US-080. */
+    reversedAt?: string | null;
     mapping?: ImportBatchSnapshot['mapping'];
     mappingTemplateId?: string | null;
   };
@@ -563,6 +566,10 @@ export function parseImportBatchResponse(response: string): ImportBatch {
         : new Date(raw.confirmedAt),
     createdAt: new Date(raw.createdAt),
     discardedAt: raw.discardedAt === null ? null : new Date(raw.discardedAt),
+    reversedAt:
+      raw.reversedAt === undefined || raw.reversedAt === null
+        ? null
+        : new Date(raw.reversedAt),
     updatedAt: new Date(raw.updatedAt),
   });
 }

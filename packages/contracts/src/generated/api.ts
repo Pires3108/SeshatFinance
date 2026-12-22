@@ -778,6 +778,40 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/imports/{batchId}/reversal-impact": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Read what reversing a confirmed batch would withdraw and which later financial links prevent it */
+        readonly get: operations["ImportReversalController_impact"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/imports/{batchId}/reverse": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Reverse a confirmed batch: withdraws all its entries from the balances, or none (records only; nothing is undone outside Seshat) */
+        readonly post: operations["ImportReversalController_reverse"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/import-mapping-templates": {
         readonly parameters: {
             readonly query?: never;
@@ -7187,7 +7221,7 @@ export interface operations {
                              */
                             readonly mappingTemplateId: string | null;
                             /** @enum {string} */
-                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "reversed" | "failed" | "discarded";
                             readonly totals: {
                                 readonly invalid: number;
                                 readonly rows: number;
@@ -7200,6 +7234,11 @@ export interface operations {
                              * @description When the batch was confirmed; null otherwise.
                              */
                             readonly confirmedAt: string | null;
+                            /**
+                             * Format: date-time
+                             * @description When the confirmed batch was reversed; null otherwise.
+                             */
+                            readonly reversedAt: string | null;
                             /** @description Staging version: send it back to edit, exclude, include or confirm. */
                             readonly version: number;
                         }[];
@@ -7304,7 +7343,7 @@ export interface operations {
                          */
                         readonly mappingTemplateId: string | null;
                         /** @enum {string} */
-                        readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                        readonly status: "received" | "validating" | "preview" | "confirmed" | "reversed" | "failed" | "discarded";
                         readonly totals: {
                             readonly invalid: number;
                             readonly rows: number;
@@ -7317,6 +7356,11 @@ export interface operations {
                          * @description When the batch was confirmed; null otherwise.
                          */
                         readonly confirmedAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description When the confirmed batch was reversed; null otherwise.
+                         */
+                        readonly reversedAt: string | null;
                         /** @description Staging version: send it back to edit, exclude, include or confirm. */
                         readonly version: number;
                     };
@@ -7545,7 +7589,7 @@ export interface operations {
                              */
                             readonly mappingTemplateId: string | null;
                             /** @enum {string} */
-                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "reversed" | "failed" | "discarded";
                             readonly totals: {
                                 readonly invalid: number;
                                 readonly rows: number;
@@ -7558,6 +7602,11 @@ export interface operations {
                              * @description When the batch was confirmed; null otherwise.
                              */
                             readonly confirmedAt: string | null;
+                            /**
+                             * Format: date-time
+                             * @description When the confirmed batch was reversed; null otherwise.
+                             */
+                            readonly reversedAt: string | null;
                             /** @description Staging version: send it back to edit, exclude, include or confirm. */
                             readonly version: number;
                         };
@@ -7740,7 +7789,7 @@ export interface operations {
                          */
                         readonly mappingTemplateId: string | null;
                         /** @enum {string} */
-                        readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                        readonly status: "received" | "validating" | "preview" | "confirmed" | "reversed" | "failed" | "discarded";
                         readonly totals: {
                             readonly invalid: number;
                             readonly rows: number;
@@ -7753,6 +7802,11 @@ export interface operations {
                          * @description When the batch was confirmed; null otherwise.
                          */
                         readonly confirmedAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description When the confirmed batch was reversed; null otherwise.
+                         */
+                        readonly reversedAt: string | null;
                         /** @description Staging version: send it back to edit, exclude, include or confirm. */
                         readonly version: number;
                     };
@@ -7869,7 +7923,7 @@ export interface operations {
                              */
                             readonly mappingTemplateId: string | null;
                             /** @enum {string} */
-                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "reversed" | "failed" | "discarded";
                             readonly totals: {
                                 readonly invalid: number;
                                 readonly rows: number;
@@ -7882,6 +7936,11 @@ export interface operations {
                              * @description When the batch was confirmed; null otherwise.
                              */
                             readonly confirmedAt: string | null;
+                            /**
+                             * Format: date-time
+                             * @description When the confirmed batch was reversed; null otherwise.
+                             */
+                            readonly reversedAt: string | null;
                             /** @description Staging version: send it back to edit, exclude, include or confirm. */
                             readonly version: number;
                         };
@@ -8089,7 +8148,7 @@ export interface operations {
                              */
                             readonly mappingTemplateId: string | null;
                             /** @enum {string} */
-                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "reversed" | "failed" | "discarded";
                             readonly totals: {
                                 readonly invalid: number;
                                 readonly rows: number;
@@ -8102,6 +8161,11 @@ export interface operations {
                              * @description When the batch was confirmed; null otherwise.
                              */
                             readonly confirmedAt: string | null;
+                            /**
+                             * Format: date-time
+                             * @description When the confirmed batch was reversed; null otherwise.
+                             */
+                            readonly reversedAt: string | null;
                             /** @description Staging version: send it back to edit, exclude, include or confirm. */
                             readonly version: number;
                         };
@@ -8302,7 +8366,7 @@ export interface operations {
                              */
                             readonly mappingTemplateId: string | null;
                             /** @enum {string} */
-                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "reversed" | "failed" | "discarded";
                             readonly totals: {
                                 readonly invalid: number;
                                 readonly rows: number;
@@ -8315,6 +8379,11 @@ export interface operations {
                              * @description When the batch was confirmed; null otherwise.
                              */
                             readonly confirmedAt: string | null;
+                            /**
+                             * Format: date-time
+                             * @description When the confirmed batch was reversed; null otherwise.
+                             */
+                            readonly reversedAt: string | null;
                             /** @description Staging version: send it back to edit, exclude, include or confirm. */
                             readonly version: number;
                         };
@@ -8519,7 +8588,7 @@ export interface operations {
                              */
                             readonly mappingTemplateId: string | null;
                             /** @enum {string} */
-                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "reversed" | "failed" | "discarded";
                             readonly totals: {
                                 readonly invalid: number;
                                 readonly rows: number;
@@ -8532,6 +8601,11 @@ export interface operations {
                              * @description When the batch was confirmed; null otherwise.
                              */
                             readonly confirmedAt: string | null;
+                            /**
+                             * Format: date-time
+                             * @description When the confirmed batch was reversed; null otherwise.
+                             */
+                            readonly reversedAt: string | null;
                             /** @description Staging version: send it back to edit, exclude, include or confirm. */
                             readonly version: number;
                         };
@@ -8741,7 +8815,7 @@ export interface operations {
                              */
                             readonly mappingTemplateId: string | null;
                             /** @enum {string} */
-                            readonly status: "received" | "validating" | "preview" | "confirmed" | "failed" | "discarded";
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "reversed" | "failed" | "discarded";
                             readonly totals: {
                                 readonly invalid: number;
                                 readonly rows: number;
@@ -8754,6 +8828,11 @@ export interface operations {
                              * @description When the batch was confirmed; null otherwise.
                              */
                             readonly confirmedAt: string | null;
+                            /**
+                             * Format: date-time
+                             * @description When the confirmed batch was reversed; null otherwise.
+                             */
+                            readonly reversedAt: string | null;
                             /** @description Staging version: send it back to edit, exclude, include or confirm. */
                             readonly version: number;
                         };
@@ -8793,6 +8872,296 @@ export interface operations {
                 content?: never;
             };
             /** @description IMPORT_BATCH_NOT_STAGED, IMPORT_BATCH_HAS_INVALID_ROWS, IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES, IMPORT_BATCH_NOTHING_TO_CONFIRM or IMPORT_ACCOUNT_UNAVAILABLE */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportReversalController_impact: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly batchId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @description An import batch. Staged rows never affect balances before confirmation. */
+                        readonly batch: {
+                            /** Format: uuid */
+                            readonly accountId: string;
+                            /** Format: date-time */
+                            readonly createdAt: string;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** Format: date-time */
+                            readonly discardedAt: string | null;
+                            /**
+                             * @description Why a readable file produced no staged rows.
+                             * @enum {string|null}
+                             */
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            /** @description Base name only; the file itself is never stored. */
+                            readonly fileName: string;
+                            /** @enum {string} */
+                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @description Column mapping the rows were staged with (CSV, XLSX). */
+                            readonly mapping: {
+                                readonly columns: {
+                                    readonly date: number;
+                                    readonly description: number;
+                                    readonly amount?: number;
+                                    readonly debit?: number;
+                                    readonly credit?: number;
+                                    readonly kind?: number;
+                                    readonly externalId?: number;
+                                    readonly counterparty?: number;
+                                };
+                                /** @enum {string} */
+                                readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                                /** @enum {string} */
+                                readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                                readonly headerRow: number;
+                                /** @description XLSX sheet name; the first sheet when absent. */
+                                readonly sheet?: string;
+                                /** @enum {integer} */
+                                readonly version: 1;
+                            } | null;
+                            /**
+                             * Format: uuid
+                             * @description Template the mapping came from, kept for traceability.
+                             */
+                            readonly mappingTemplateId: string | null;
+                            /** @enum {string} */
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "reversed" | "failed" | "discarded";
+                            readonly totals: {
+                                readonly invalid: number;
+                                readonly rows: number;
+                                readonly valid: number;
+                            };
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            /**
+                             * Format: date-time
+                             * @description When the batch was confirmed; null otherwise.
+                             */
+                            readonly confirmedAt: string | null;
+                            /**
+                             * Format: date-time
+                             * @description When the confirmed batch was reversed; null otherwise.
+                             */
+                            readonly reversedAt: string | null;
+                            /** @description Staging version: send it back to edit, exclude, include or confirm. */
+                            readonly version: number;
+                        };
+                        readonly dependencies: {
+                            readonly items: readonly {
+                                /** @description The entry of the batch it rests on; null when it rests on the account balance. */
+                                readonly entry: {
+                                    readonly description: string | null;
+                                    /** Format: uuid */
+                                    readonly id: string;
+                                    /** Format: date */
+                                    readonly occurredOn: string;
+                                } | null;
+                                /** @enum {string} */
+                                readonly kind: "reconciliation" | "transfer" | "refund" | "card-settlement" | "goal-contribution" | "investment-event" | "forecast-realization";
+                                /**
+                                 * Format: uuid
+                                 * @description Id of the dependent record: balance adjustment, transfer, refund link, invoice settlement, goal, investment event or occurrence resolution.
+                                 */
+                                readonly resourceId: string;
+                            }[];
+                            /** @description Every blocking dependency, listed or not. */
+                            readonly totalCount: number;
+                        };
+                        readonly entries: {
+                            /** @description Entries of the batch in use. */
+                            readonly active: number;
+                            /** @description Archived entries; they still count in the balance. */
+                            readonly archived: number;
+                            /** @description Entries already eliminated; left untouched. */
+                            readonly eliminated: number;
+                            /** @description Every entry recorded by the batch. */
+                            readonly totalCount: number;
+                            /** @description Entries the reversal withdraws. */
+                            readonly toReverse: number;
+                            /** @description Entries in the trash; they stop being restorable. */
+                            readonly trashed: number;
+                        };
+                        /** @description No blocking dependency at the moment; the command checks again. */
+                        readonly reversible: boolean;
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned import batch not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_NOT_REVERSIBLE: the batch is not confirmed */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ImportReversalController_reverse: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409. */
+                readonly "Idempotency-Key": string;
+            };
+            readonly path: {
+                readonly batchId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    readonly version: number;
+                };
+            };
+        };
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @description Entries eliminated before the reversal and left untouched. */
+                        readonly alreadyEliminatedCount: number;
+                        /** @description An import batch. Staged rows never affect balances before confirmation. */
+                        readonly batch: {
+                            /** Format: uuid */
+                            readonly accountId: string;
+                            /** Format: date-time */
+                            readonly createdAt: string;
+                            readonly currencyCode: string;
+                            readonly currencyMinorUnitScale: number;
+                            /** Format: date-time */
+                            readonly discardedAt: string | null;
+                            /**
+                             * @description Why a readable file produced no staged rows.
+                             * @enum {string|null}
+                             */
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            /** @description Base name only; the file itself is never stored. */
+                            readonly fileName: string;
+                            /** @enum {string} */
+                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @description Column mapping the rows were staged with (CSV, XLSX). */
+                            readonly mapping: {
+                                readonly columns: {
+                                    readonly date: number;
+                                    readonly description: number;
+                                    readonly amount?: number;
+                                    readonly debit?: number;
+                                    readonly credit?: number;
+                                    readonly kind?: number;
+                                    readonly externalId?: number;
+                                    readonly counterparty?: number;
+                                };
+                                /** @enum {string} */
+                                readonly dateFormat: "auto" | "dd/mm/yyyy" | "yyyy-mm-dd" | "mm/dd/yyyy";
+                                /** @enum {string} */
+                                readonly decimalConvention: "auto" | "pt-BR" | "dot";
+                                readonly headerRow: number;
+                                /** @description XLSX sheet name; the first sheet when absent. */
+                                readonly sheet?: string;
+                                /** @enum {integer} */
+                                readonly version: 1;
+                            } | null;
+                            /**
+                             * Format: uuid
+                             * @description Template the mapping came from, kept for traceability.
+                             */
+                            readonly mappingTemplateId: string | null;
+                            /** @enum {string} */
+                            readonly status: "received" | "validating" | "preview" | "confirmed" | "reversed" | "failed" | "discarded";
+                            readonly totals: {
+                                readonly invalid: number;
+                                readonly rows: number;
+                                readonly valid: number;
+                            };
+                            /** Format: date-time */
+                            readonly updatedAt: string;
+                            /**
+                             * Format: date-time
+                             * @description When the batch was confirmed; null otherwise.
+                             */
+                            readonly confirmedAt: string | null;
+                            /**
+                             * Format: date-time
+                             * @description When the confirmed batch was reversed; null otherwise.
+                             */
+                            readonly reversedAt: string | null;
+                            /** @description Staging version: send it back to edit, exclude, include or confirm. */
+                            readonly version: number;
+                        };
+                        /** @description Entries withdrawn by the reversal. */
+                        readonly reversedCount: number;
+                    };
+                };
+            };
+            /** @description Invalid payload or idempotency key */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned import batch not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_VERSION_CONFLICT (stale version or a concurrent change), or idempotency key reused or in use */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description IMPORT_BATCH_NOT_REVERSIBLE (not confirmed, or already reversed) or IMPORT_BATCH_HAS_DEPENDENCIES (nothing was written; reversal-impact lists them) */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;

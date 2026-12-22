@@ -916,6 +916,32 @@ export {
   type ImportRowReview,
 } from './imports/review-import-batch.js';
 export {
+  GetImportReversalImpactUseCase,
+  IMPORT_REVERSAL_DEPENDENCY_LIMIT,
+  ImportBatchNotReversibleError,
+  ImportReversalBlockedError,
+  parseImportReversalResponse,
+  REVERSE_IMPORT_BATCH_OPERATION,
+  ReverseImportBatchUseCase,
+  serializeImportReversalResponse,
+  type ImportedEntry,
+  type ImportedEntryState,
+  type ImportReversalDependency,
+  type ImportReversalImpact,
+  type ImportReversalInspection,
+  type ImportReversalRepository,
+  type ImportReversalResult,
+  type ImportReversalWrite,
+  type ReverseImportBatchCommand,
+} from './imports/reverse-import-batch.js';
+export {
+  transactionDependencyKinds,
+  type TransactionDependency,
+  type TransactionDependencyKind,
+  type TransactionDependencyScope,
+  type TransactionDependencySource,
+} from './transactions/transaction-dependencies.js';
+export {
   ImportDuplicatesChangedError,
   ImportRowNotDuplicateError,
   reviseImportDuplicates,

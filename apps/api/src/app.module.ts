@@ -61,6 +61,9 @@ import {
   OwnedImportAccountDirectory,
   StatementParserRegistry,
   type ImportBatchRepository,
+  GetImportReversalImpactUseCase,
+  ReverseImportBatchUseCase,
+  type ImportReversalRepository,
   OwnedBudgetDimensionDirectory,
   TemporalBudgetEntrySource,
   type BudgetRepository,
@@ -276,6 +279,8 @@ import { BudgetController } from './budgets/budget.controller.js';
 import { LazyBudgetRepository } from './budgets/lazy-budget-repository.js';
 import { ImportController } from './imports/import.controller.js';
 import { ImportMappingTemplateController } from './imports/import-mapping-template.controller.js';
+import { ImportReversalController } from './imports/import-reversal.controller.js';
+import { LazyImportReversalRepository } from './imports/lazy-import-reversal-repository.js';
 import { LazyImportBatchRepository } from './imports/lazy-import-batch-repository.js';
 import { LazyImportMappingTemplateRepository } from './imports/lazy-import-mapping-template-repository.js';
 import { GoalContributionController } from './goals/goal-contribution.controller.js';
@@ -400,6 +405,7 @@ function statementParsers(): StatementParserRegistry {
     GoalContributionController,
     BudgetController,
     ImportController,
+    ImportReversalController,
     ImportMappingTemplateController,
     CardInvoiceController,
     InvoiceSettlementController,
@@ -890,6 +896,30 @@ function statementParsers(): StatementParserRegistry {
     LazyBudgetRepository,
     LazyImportBatchRepository,
     LazyImportMappingTemplateRepository,
+    LazyImportReversalRepository,
+    {
+      inject: [LazyImportBatchRepository, LazyImportReversalRepository],
+      provide: GetImportReversalImpactUseCase,
+      useFactory: (
+        batches: ImportBatchRepository,
+        reversals: ImportReversalRepository,
+      ): GetImportReversalImpactUseCase =>
+        new GetImportReversalImpactUseCase(batches, reversals),
+    },
+    {
+      inject: [LazyImportBatchRepository, LazyImportReversalRepository],
+      provide: ReverseImportBatchUseCase,
+      useFactory: (
+        batches: ImportBatchRepository,
+        reversals: ImportReversalRepository,
+      ): ReverseImportBatchUseCase =>
+        new ReverseImportBatchUseCase(
+          batches,
+          reversals,
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
     {
       inject: [
         LazyImportBatchRepository,
