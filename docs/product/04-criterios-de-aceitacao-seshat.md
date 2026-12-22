@@ -110,7 +110,7 @@ Os critérios validam as jornadas críticas sem repetir cada requisito funcional
 ### CA-015 — Importação
 
 **Dado** arquivo suportado, **quando** for processado, **então** nenhuma linha afetará saldos antes da confirmação; erros, mapeamentos e duplicidades serão exibidos.  
-**Dado** um PDF com qualquer texto extraível, **quando** for importado, **então** será tratado como digital, seus bytes não serão armazenados e as páginas que só têm imagem serão informadas ao usuário como não lidas (definição técnica da ADR-052).  
+**Dado** um PDF com qualquer texto extraível, **quando** for importado, **então** será tratado como digital, seus bytes não serão armazenados e o usuário será informado, antes da confirmação, das páginas não lidas ou possivelmente incompletas: toda página sem linhas de movimentação reconhecidas, mesmo que tenha algum texto, e toda página com linhas reconhecidas em que imagens cobrem uma parte relevante (definição técnica da ADR-052; limiar definido e testado na US-077).  
 **Dado** um PDF escaneado em que nenhuma página tem texto extraível, **quando** for enviado, **então** seus bytes ficarão somente cifrados e serão apagados ao fim do processamento, com sucesso ou falha, e em no máximo 1 hora.  
 **Referências:** RF-074 a RF-079; RN-038 a RN-040, RN-044; ADR-051, ADR-052.
 

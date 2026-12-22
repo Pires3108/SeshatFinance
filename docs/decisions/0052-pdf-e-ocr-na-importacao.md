@@ -20,7 +20,7 @@ O RF-074 pede a importação de PDF digital e de PDF escaneado com OCR. A ADR-05
 Os itens abaixo preenchem detalhes que a decisão deixou abertos, com a opção mais conservadora compatível com os requisitos existentes. Podem ser revistos sem mudar a decisão acima.
 
 - **Quando o PDF precisa de OCR.** A API tenta primeiro ler o texto em memória. Um PDF com qualquer texto extraível é digital e nunca é armazenado. O OCR só se aplica quando nenhuma página tem texto extraível. Esta regra fica dentro da aprovação, porque guarda o menor número possível de arquivos.
-- **PDF misto.** Segue a regra do digital. As páginas que só têm imagem não são lidas, e o usuário é informado de quais são antes da confirmação. Nenhuma página é ignorada em silêncio.
+- **PDF misto.** Segue a regra do digital. Antes da confirmação, o usuário é informado das páginas não lidas ou possivelmente incompletas: toda página sem linhas de movimentação reconhecidas, mesmo que tenha algum texto, e toda página com linhas reconhecidas em que imagens cobrem uma parte relevante. Um logotipo pequeno numa página com linhas reconhecidas não gera aviso. O limiar de "parte relevante" é definido e testado na US-077. Nenhuma página é ignorada em silêncio.
 - **Limites.** Continuam os 5 MiB e as 10 000 linhas da ADR-051 (ver "Desvio do RNF-010"). Arquivo recusado na validação (RNF-030) nunca é gravado.
 - **Cifra.** A API cifra em memória, antes da gravação, com AES-256-GCM e nonce aleatório por arquivo. O id do lote e o do titular entram como dados autenticados, para que um conteúdo não possa ser trocado entre lotes.
 - **Chave.** É um segredo próprio, fornecido por ambiente à API e ao worker, fora do código e do banco (RNF-031). O identificador da chave acompanha os bytes cifrados, para permitir rotação. A chave antiga é destruída depois da rotação, assim que não houver bytes cifrados com ela. Sem chave válida, o PDF escaneado é recusado: nunca há gravação em claro. Os outros formatos continuam funcionando.
@@ -62,7 +62,7 @@ O RNF-010 pede lotes de até 10 mil linhas ou 20 MB em segundo plano, com progre
 - O fluxo assíncrono torna visíveis os estados `received` e `validating` da ADR-051. A prévia, as duplicidades e a confirmação não mudam (RN-038, INV-030).
 - A RN-044 e o RF-079 passam a registrar a exceção temporária. A API e o worker precisam da mesma chave.
 - **Risco residual em disco:** a exclusão da linha não sobrescreve de imediato as páginas físicas do PostgreSQL. Um snapshot de disco do provedor pode conter os bytes cifrados e guardá-los por mais de 1 hora, conforme a retenção do provedor. A proteção é a cifra, com a chave fora do snapshot e a destruição da chave antiga depois da rotação.
-- Um PDF escaneado que tenha algum texto, como um rodapé, é tratado como digital e não passa por OCR. O usuário vê as páginas não lidas e pode enviar outro arquivo.
+- Um PDF escaneado que tenha algum texto, como um rodapé, é tratado como digital e não passa por OCR. As páginas sem linhas reconhecidas são informadas como não lidas ou possivelmente incompletas, e o usuário pode enviar outro arquivo.
 - A infraestrutura da fila (novas tentativas e dead-letter) é decidida em ADR própria.
 
 ## Alternativas consideradas
@@ -78,7 +78,8 @@ RF-074, RF-077, RF-079; RN-038, RN-044; RNF-006, RNF-010, RNF-015, RNF-019, RNF-
 
 A implementação deve comprovar que:
 
-- o PDF digital e o misto não gravam bytes, e as páginas não lidas são informadas;
+- o PDF digital e o misto não gravam bytes;
+- são informadas como não lidas ou possivelmente incompletas: a página só com imagem, a página escaneada com um rodapé em texto e a página com linhas reconhecidas e imagem acima do limiar; a página com linhas reconhecidas e só um logotipo pequeno não é;
 - o PDF escaneado só é gravado cifrado, e é recusado sem chave;
 - os bytes somem no sucesso, na falha definitiva, no descarte e no prazo, inclusive com a fila parada e na partida de um processo;
 - o job para no prazo, não grava staging depois dele e não bloqueia a limpeza;
