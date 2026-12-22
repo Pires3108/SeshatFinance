@@ -200,7 +200,7 @@ Este registro preserva decisões que não podem ser inferidas com segurança dur
 
 ### RII-021 — Contrato de portabilidade e datas da exportação
 
-- **Estado:** decidido em 06/10/2026 e registrado no [ADR-060](../decisions/0060-contrato-de-exportacao-portatil.md); contrato, serializadores e leitura autorizada aplicados na US-082.
+- **Estado:** decidido em 06/10/2026 e registrado no [ADR-060](../decisions/0060-contrato-de-exportacao-portatil.md); contrato, serializadores e leitura autorizada aplicados na US-082. A visão XLSX segue o [ADR-061](../decisions/0061-visao-xlsx-da-exportacao.md), aplicada na US-083.
 - **Referências:** RF-081 a RF-084; RN-045, RN-076 a RN-079; US-082 a US-085; INV-035.
 - **Risco:** os requisitos fixavam CSV UTF-8 separado por vírgula e datas no padrão brasileiro, mas não definiam as entidades e os campos de cada exportação, a versão e a estrutura do JSON, a ordenação, a forma de valores e nulos, nem o fuso das datas. Inferir esse contrato podia gerar arquivos não importáveis, expor campos não autorizados ou deslocar registros no tempo.
 - **Decisão:** o product owner autorizou definir a matriz versionada a partir dos requisitos. O JSON v1 é o formato canônico: UUIDs com relações fechadas, dinheiro como texto decimal com moeda ISO, datas civis ISO, instantes UTC, nulos explícitos, fuso IANA e filtros registrados. O CSV é derivado, em UTF-8 e RFC 4180, com colunas brasileiras ao lado das ISO e proteção contra fórmulas nos textos. Arquivados entram; a lixeira só quando pedida; eliminados nunca. Acima de 200 mil registros a exportação é recusada, sem truncar.

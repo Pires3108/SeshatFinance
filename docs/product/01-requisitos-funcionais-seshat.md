@@ -144,7 +144,7 @@ A primeira versão será uma aplicação web responsiva e instalável como PWA, 
 - **RF-081 — Formatos:** exportar CSV, XLSX e JSON, além de PDF para relatórios.
 - **RF-082 — Escopo:** permitir selecionar período, contas, categorias, entidades e tipos de dado, incluindo configurações, metas, projeções e histórico quando solicitado.
 - **RF-083 — Localidade:** exportar datas no padrão brasileiro e CSV separado por vírgula com codificação UTF-8 e cabeçalho.
-- **RF-084 — XLSX:** permitir tabela única por padrão ou abas separadas por entidade conforme preferência.
+- **RF-084 — XLSX:** gerar abas separadas por entidade por padrão, ou uma tabela única quando o usuário escolher essa opção (RII-021, ADR-061).
 
 ### 4.13 Notificações, auditoria e recuperação
 

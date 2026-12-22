@@ -66,6 +66,7 @@
 - **RN-077:** os filtros usados ficam registrados na exportação. Todo registro referenciado por outro está no mesmo arquivo; o que foi incluído só como referência é identificado. Um filtro sem resultado gera um arquivo válido e vazio.
 - **RN-078:** registros arquivados entram na exportação por padrão e sempre que outro registro depende deles. A lixeira só entra a pedido. Registros eliminados nunca entram. O que fica de fora por depender da lixeira é contado na exportação.
 - **RN-079:** a exportação não contém segredos, documento completo de entidade, número completo de conta, anexos, endereços privados, logs nem auditoria. Textos que uma planilha poderia executar como fórmula são neutralizados no CSV. Uma exportação acima do limite é recusada, nunca truncada.
+- **RN-080:** o XLSX é uma visão da mesma exportação do JSON, com a mesma seleção, os mesmos registros e os mesmos totais. Ele mostra valores e datas no padrão brasileiro e mantém ao lado o valor exato, a moeda e a data técnica. Todo texto é inerte, sem fórmula, vínculo externo ou macro. O que não cabe nos limites do Excel é recusado, nunca truncado.
 
 ## 7. Exclusão, retenção e grupos
 
