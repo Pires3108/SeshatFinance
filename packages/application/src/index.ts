@@ -977,12 +977,14 @@ export {
 } from './exports/build-export.js';
 export {
   EXPORT_CONTRACT,
+  EXPORT_PERIOD_DATES,
   EXPORT_SCHEMA,
   EXPORT_SCHEMA_VERSION,
   EXPORT_SETS,
   type ExportField,
   type ExportFilterName,
   type ExportInclusion,
+  type ExportPeriodDate,
   type ExportSetDefinition,
   type ExportSetName,
 } from './exports/export-contract.js';

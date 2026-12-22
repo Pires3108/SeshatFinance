@@ -2,6 +2,7 @@ import {
   EXPORT_CONTRACT,
   EXPORT_SETS,
   type ExportField,
+  type ExportFilterName,
   type ExportSetName,
 } from './export-contract.js';
 import {
@@ -32,14 +33,25 @@ interface Node {
   included: boolean;
 }
 
+/**
+ * Why a relation could not be closed: the record it names is in the trash
+ * and the trash was not requested, or it was eliminated. The manifest does
+ * not tell which one.
+ */
+export const EXPORT_RELATION_UNAVAILABLE = 'relation_unavailable' as const;
+
 /** Records affected by a relation that could not be closed, by field. */
-export type ExportRelationCount = Readonly<{ field: string; records: number }>;
+export type ExportRelationCount = Readonly<{
+  field: string;
+  reason: typeof EXPORT_RELATION_UNAVAILABLE;
+  records: number;
+}>;
 
 export type PlannedExportSet = Readonly<{
   set: ExportSetName;
   /** Included keys in the canonical order, with the reason of each one. */
   entries: readonly Readonly<{ key: string; selected: boolean }>[];
-  /** Selected records left out: a required relation is in the trash. */
+  /** Selected records left out: a required relation is unavailable. */
   omitted: readonly ExportRelationCount[];
   /** Included records whose optional relation was written as null. */
   cleared: readonly ExportRelationCount[];
@@ -65,11 +77,7 @@ export async function planExport(
   const active = activeExportFilters(selection);
   for (const set of selection.sets) {
     const definition = EXPORT_CONTRACT[set];
-    if (
-      definition.nature === 'movement' &&
-      active.some((filter) => !definition.filters.includes(filter))
-    )
-      continue;
+    if (skippingFilters(set, active).length > 0) continue;
     let after: string | null = null;
     do {
       const page: ExportPage = await source.readPage(
@@ -107,6 +115,20 @@ export async function planExport(
       start += size;
     }
   return graph.resolve(new Set(selection.sets));
+}
+
+/**
+ * Active filters a movement set does not have. No record of the set can
+ * match them, so the set is not read and the manifest says why it is empty.
+ */
+export function skippingFilters(
+  set: ExportSetName,
+  active: readonly ExportFilterName[],
+): readonly ExportFilterName[] {
+  const { filters, nature } = EXPORT_CONTRACT[set];
+  return nature === 'movement'
+    ? active.filter((filter) => !filters.includes(filter))
+    : [];
 }
 
 /** Archived records always resolve a relation; the trash only on request. */
@@ -327,7 +349,11 @@ function counts(
   fields: ReadonlyMap<string, number> | undefined,
 ): readonly ExportRelationCount[] {
   return [...(fields ?? [])]
-    .map(([field, records]) => ({ field, records }))
+    .map(([field, records]) => ({
+      field,
+      reason: EXPORT_RELATION_UNAVAILABLE,
+      records,
+    }))
     .sort((left, right) => compareText(left.field, right.field));
 }
 

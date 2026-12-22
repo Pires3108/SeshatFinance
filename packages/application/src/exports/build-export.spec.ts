@@ -89,6 +89,11 @@ const entry = (
 ): Stored =>
   record('transactions', id(n), { account_id: accountId, ...values }, state);
 
+/**
+ * Follows the port: a page holds every selected record, also one whose
+ * relation is in the trash, because only the plan may leave it out. The
+ * PostgreSQL tests check that the real readers do the same.
+ */
 class MemoryExport implements ExportSnapshotReader {
   public readonly reads: { set: ExportSetName; size: number }[] = [];
   public open = false;
@@ -316,13 +321,17 @@ describe('BuildExportUseCase', () => {
       result.manifest.sets.map((set) => [set.name, set]),
     );
     expect(summary.transactions?.omitted).toEqual([
-      { field: 'account_id', records: 1 },
+      { field: 'account_id', reason: 'relation_unavailable', records: 1 },
     ]);
     expect(summary.transfers?.omitted).toEqual([
-      { field: 'destination_transaction_id', records: 1 },
+      {
+        field: 'destination_transaction_id',
+        reason: 'relation_unavailable',
+        records: 1,
+      },
     ]);
     expect(summary.forecast_events?.cleared).toEqual([
-      { field: 'account_id', records: 1 },
+      { field: 'account_id', reason: 'relation_unavailable', records: 1 },
     ]);
 
     const withTrash = await json(store, {
@@ -347,15 +356,40 @@ describe('BuildExportUseCase', () => {
     expect(result.data.loans).toEqual([]);
     expect(idsOf(result.data.goals)).toEqual([id(40)]);
     expect(
-      result.manifest.sets.map(({ filters_not_applied, name }) => [
-        name,
-        filters_not_applied,
+      result.manifest.sets.map((set) => [
+        set.name,
+        set.filters_not_applied,
+        set.skipped_by_filters,
       ]),
     ).toEqual([
-      ['accounts', []],
-      ['transactions', []],
-      ['loans', []],
-      ['goals', ['accounts']],
+      ['accounts', [], []],
+      ['transactions', [], []],
+      ['loans', [], ['accounts']],
+      ['goals', ['accounts'], []],
+    ]);
+  });
+
+  it('says in the manifest which date the period compares', async () => {
+    const { manifest } = await json(
+      {},
+      { sets: ['accounts', 'transfers', 'loan_events'] },
+    );
+    expect(manifest.sets.map((set) => [set.name, set.period_date])).toEqual([
+      ['accounts', null],
+      [
+        'transfers',
+        {
+          fields: [
+            'source_transaction_id.civil_date',
+            'destination_transaction_id.civil_date',
+          ],
+          match: 'any',
+        },
+      ],
+      [
+        'loan_events',
+        { fields: ['occurred_on', 'recorded_at'], match: 'first' },
+      ],
     ]);
   });
 
@@ -523,7 +557,9 @@ describe('CSV form', () => {
   it('puts the filters and counts beside the tables', async () => {
     const manifest = JSON.parse(
       await csv(tag('Casa'), { sets: ['tags'] }, 'manifest.json'),
-    ) as ExportManifest;
+    ) as ExportManifest & Readonly<{ csv: Record<string, string> }>;
+    expect(manifest.csv.text_escape).toBe('leading_apostrophe');
+    expect(manifest.csv.text_escape_note).toContain('apóstrofo');
     expect(manifest.sets).toEqual([
       expect.objectContaining({ name: 'tags', records: 1 }),
     ]);

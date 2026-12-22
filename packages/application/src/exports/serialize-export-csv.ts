@@ -32,6 +32,13 @@ const LINE_BREAK = '\r\n';
  */
 const FORMULA_START = /^(?:\s*[=+\-@＝＋－＠]|[\t\r\n'])/u;
 
+/** Added to the manifest beside the CSVs, for whoever reads the files. */
+const CSV_NOTES = {
+  text_escape: 'leading_apostrophe',
+  text_escape_note:
+    'Um texto que uma planilha leria como fórmula, ou que já começava por apóstrofo, recebeu um apóstrofo no início. Remova um apóstrofo inicial para obter o texto original.',
+} as const;
+
 /**
  * The CSV form of an export (RF-083, ADR-060): one RFC 4180 file per set in
  * UTF-8 without BOM, with comma, CRLF and a header even without rows, and
@@ -43,7 +50,10 @@ export function serializeExportCsv(
 ): readonly ExportFile[] {
   return [
     {
-      chunks: () => single(`${JSON.stringify(document.manifest, null, 2)}\n`),
+      chunks: () =>
+        single(
+          `${JSON.stringify({ ...document.manifest, csv: CSV_NOTES }, null, 2)}\n`,
+        ),
       name: 'manifest.json',
     },
     ...document.sets.map((set) => ({

@@ -1,10 +1,12 @@
 import type { Clock } from '../ports/clock.js';
 import {
   EXPORT_CONTRACT,
+  EXPORT_PERIOD_DATES,
   EXPORT_SCHEMA,
   EXPORT_SCHEMA_VERSION,
   type ExportFilterName,
   type ExportInclusion,
+  type ExportPeriodDate,
   type ExportSetName,
 } from './export-contract.js';
 import {
@@ -16,6 +18,7 @@ import {
   planExport,
   referencedKeys,
   referenceStates,
+  skippingFilters,
   type ExportPlan,
   type ExportRelationCount,
   type PlannedExportSet,
@@ -57,6 +60,10 @@ export type ExportSetSummary = Readonly<{
   referenced: number;
   /** Active filters this register set does not have. */
   filters_not_applied: readonly ExportFilterName[];
+  /** Active filters no record of this movement set can match. */
+  skipped_by_filters: readonly ExportFilterName[];
+  /** What the period filter compares; null for a set without it. */
+  period_date: ExportPeriodDate | null;
   omitted: readonly ExportRelationCount[];
   cleared: readonly ExportRelationCount[];
 }>;
@@ -240,10 +247,12 @@ function manifestOf(
             : [],
         name: set,
         omitted,
+        period_date: EXPORT_PERIOD_DATES[set] ?? null,
         records: entries.length,
         referenced: entries.length - selected,
         requested,
         selected,
+        skipped_by_filters: requested ? skippingFilters(set, active) : [],
       };
     }),
     time_zone: selection.timeZone,

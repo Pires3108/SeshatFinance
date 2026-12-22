@@ -2,7 +2,16 @@
 
 ## Status
 
-Aceita para a US-082 (SESHAT-98). O product owner autorizou em 06/10/2026 que a matriz de conjuntos, campos e ordem fosse definida a partir dos requisitos. Decide a RII-021.
+Aceita para a US-082 (SESHAT-98). O product owner autorizou em 06/10/2026 que a matriz de conjuntos, campos e ordem fosse definida a partir dos requisitos. Isso decide a parte da RII-021 sobre conjuntos, campos, ordem e formatos.
+
+**Pendente.** As regras abaixo são **proposta, aguardando confirmação do product owner**. O código já as aplica, e nenhum usuário as alcança antes da US-085. Mudar uma delas depois da publicação exige nova `schema_version`.
+
+1. Arquivados entram por padrão e sempre que outro registro depende deles.
+2. A lixeira só entra a pedido, e o que fica de fora por causa dela é contado.
+3. Acima do limite, a exportação é recusada, e não truncada.
+4. O documento da entidade sai mascarado.
+5. Textos que uma planilha leria como fórmula são neutralizados no CSV.
+6. E-mail e telefone da entidade saem completos. É uma **exceção explícita à RN-056**: sem eles, o cadastro exportado não serve para portabilidade.
 
 ## Contexto
 
@@ -14,7 +23,7 @@ A US-085 vai gerar o arquivo em segundo plano, com meta de 100 mil registros. Po
 
 **Escopo.** Esta decisão cobre o contrato, os serializadores JSON e CSV e a leitura autorizada. Não há endpoint, job, armazenamento nem download: eles pertencem à US-085. O XLSX (US-083) e o PDF (US-084) usam o mesmo documento.
 
-**Fonte única.** `EXPORT_CONTRACT`, em `packages/application/src/exports/export-contract.ts`, define os conjuntos, os campos, a ordem, as relações e os filtros. Um teste compara a matriz abaixo com o código. Outro teste percorre o `schema.prisma` e falha quando um modelo ou uma coluna não está exportado nem justificado. Mudar um conjunto, um campo, a ordem ou o significado exige nova `schema_version`.
+**Fonte única.** `EXPORT_CONTRACT`, em `packages/application/src/exports/export-contract.ts`, define os conjuntos, os campos, a ordem, as relações e os filtros. Um teste compara a matriz abaixo com o código. Outro teste percorre o `schema.prisma` e falha em três casos: um modelo sem tratamento, uma coluna sem destino em um modelo exportado, e um estado de ciclo de vida sem correspondência. As colunas novas de um modelo excluído não são vigiadas, porque ele fica fora por inteiro. Mudar um conjunto, um campo, a ordem ou o significado exige nova `schema_version`.
 
 **JSON canônico.** O documento tem `manifest` e `data`. O manifesto traz `schema`, `schema_version`, `generated_at`, `time_zone`, os filtros e, por conjunto, os campos e as contagens.
 
@@ -29,22 +38,45 @@ A US-085 vai gerar o arquivo em segundo plano, com meta de 100 mil registros. Po
 - Data e instante ocupam duas colunas: a forma ISO e `campo_br`, em `DD/MM/AAAA` ou `DD/MM/AAAA HH:MM:SS` (RF-083, CA-017).
 - Nulo é célula vazia; texto vazio é `""`. Listas e documentos são JSON dentro da célula.
 
-**Fórmulas em planilhas.** Só os campos de texto livre (`text`) são protegidos, e só no CSV. Um texto recebe um apóstrofo na frente quando começa por `=`, `+`, `-` ou `@` (também nas formas de largura total), mesmo depois de espaços, ou quando começa por tabulação, quebra de linha ou apóstrofo. Para recuperar o original, remova um apóstrofo inicial. O JSON nunca é alterado. Limite conhecido: abrir o CSV em um programa configurado para outro separador (por exemplo, `;`) divide as células em outros pontos, e a proteção deixa de valer. Nesse caso, importe informando a vírgula ou use o XLSX.
+**Fórmulas em planilhas.** Só os campos de texto livre (`text`) são protegidos, e só no CSV. Um texto recebe um apóstrofo na frente quando começa por `=`, `+`, `-` ou `@` (também nas formas de largura total), mesmo depois de espaços, ou quando começa por tabulação, quebra de linha ou apóstrofo. Para recuperar o original, remova um apóstrofo inicial; o `manifest.json` que acompanha os CSVs traz esse aviso em `csv`. O JSON nunca é alterado. Limite conhecido: abrir o CSV em um programa configurado para outro separador (por exemplo, `;`) divide as células em outros pontos, e a proteção deixa de valer. Nesse caso, importe informando a vírgula ou use o XLSX.
 
 **Filtros.** Todos se combinam com E; vários ids do mesmo filtro, com OU, até 100 ids.
 
-- O período é semiaberto, `[from, to_exclusive)`, em datas civis, como no diário (ADR-049).
+- O período é semiaberto, `[from, to_exclusive)`, em datas civis, como no diário (ADR-049). Cada registro é filtrado pela própria data, na tabela abaixo. O pai que ficar fora do período entra como referência: um pagamento de novembro traz o empréstimo contratado em janeiro.
 - Categoria inclui as subcategorias. Entidade é o `counterparty_id`; texto livre não é filtrável.
-- Um conjunto de **movimento** só traz registros que têm o atributo filtrado. Um empréstimo não tem conta, então um filtro de conta o deixa vazio.
+- Um conjunto de **movimento** só traz registros que têm o atributo filtrado. Um empréstimo não tem conta, então um filtro de conta o deixa vazio, e o manifesto informa isso em `skipped_by_filters`.
 - Um conjunto de **cadastro** ignora o filtro que não possui, e o manifesto informa isso em `filters_not_applied`.
 - Um id inexistente e um id de outro titular recebem a mesma recusa, e nada é gerado.
 
-**Estados.** `states` aceita `active`, `archived` e `trashed`. O padrão é `active` e `archived` (INV-010). A lixeira só entra quando pedida (RN-005). Registros eliminados nunca entram. Pausada e encerrada contam como `active`; entidade desativada ou mesclada conta como `archived`. Uma movimentação de conta na lixeira é tratada como lixeira (ADR-048). Conjuntos sem estado próprio não são filtrados por estado.
+| Conjunto                          | Data usada no período                                                         |
+| --------------------------------- | ----------------------------------------------------------------------------- |
+| `balance_adjustments`             | `transaction_id.civil_date`                                                   |
+| `card_installment_plan_changes`   | `recorded_at`                                                                 |
+| `card_installment_plans`          | `created_at`                                                                  |
+| `card_installments`               | `cycle_closes_on`                                                             |
+| `card_invoices`                   | `closes_on`                                                                   |
+| `card_purchases`                  | `occurred_at`                                                                 |
+| `forecast_events`                 | `due_on`                                                                      |
+| `forecast_occurrence_resolutions` | `scheduled_on`, senão `projected.scheduled_on`                                |
+| `goal_contributions`              | `source_transaction_id.civil_date`                                            |
+| `investment_events`               | `occurred_on`                                                                 |
+| `invoice_settlements`             | `transaction_id.civil_date`                                                   |
+| `loan_events`                     | `occurred_on`, senão `recorded_at`                                            |
+| `loan_installments`               | `due_on`                                                                      |
+| `loans`                           | `contracted_on`                                                               |
+| `refund_links`                    | `expense_transaction_id.civil_date` ou `entry_transaction_id.civil_date`      |
+| `transactions`                    | `civil_date`                                                                  |
+| `transfers`                       | `source_transaction_id.civil_date` ou `destination_transaction_id.civil_date` |
+
+O manifesto repete essa informação em `period_date`: com `match` igual a `any`, basta uma das datas; com `first`, vale a primeira que não é nula. Um instante sem fuso próprio usa o fuso da exportação. Um registro sem nenhuma dessas datas não corresponde a período algum.
+
+**Estados.** `states` aceita `active`, `archived` e `trashed`. O padrão é `active` e `archived` (INV-010). A lixeira só entra quando pedida (RN-005). Registros eliminados nunca entram. Pausada e encerrada contam como `active`; entidade desativada ou mesclada conta como `archived`. Uma movimentação de conta na lixeira é tratada como lixeira (ADR-048). Transferências, ajustes, reembolsos, quitações e contribuições seguem o estado da movimentação que indicam. Os demais conjuntos sem estado próprio não são filtrados por estado.
 
 **Relações fechadas.** Toda relação declarada aponta para um registro do mesmo arquivo. O que falta é incluído, mesmo fora do filtro ou de um conjunto não pedido, e mesmo arquivado. A última coluna, `inclusion`, separa `selected` de `reference`: somas do que foi filtrado devem usar só `selected`.
 
-- Quando a relação obrigatória aponta para a lixeira não pedida, o registro sai do arquivo e é contado em `omitted`.
-- Quando a relação é opcional, o campo vira `null` e é contado em `cleared`.
+- Uma relação fica indisponível quando aponta para a lixeira não pedida ou para um registro eliminado. O manifesto usa o motivo neutro `relation_unavailable`, sem dizer qual dos dois.
+- Quando a relação indisponível é obrigatória, o registro que os filtros escolheriam sai do arquivo e é contado em `omitted`, no primeiro campo sem destino.
+- Quando ela é opcional, o campo vira `null` e é contado em `cleared`.
 - Os ids dentro de campos `document` (termos projetados e hipóteses de cenário) são cópias históricas (ADR-045, ADR-046), e não relações.
 - Compras e parcelas indicam a fatura pela chave natural: `card_id` com `cycle_closes_on`, igual ao `closes_on` da fatura. Um ciclo ainda sem fatura gravada não tem registro correspondente.
 
@@ -102,6 +134,7 @@ Cada campo aparece como `nome:tipo`, na ordem do arquivo. O `?` indica que aceit
 
 | Dado                                                                             | Motivo                                                                  |
 | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `security_events`                                                                | Auditoria de acesso (ADR-065)                                           |
 | `registration_intents`, `user_sessions` e estado de confirmação do cadastro      | Autenticação e segredos                                                 |
 | `family_groups`, `family_group_memberships`                                      | Dados de outras pessoas; a RII-022 está aberta                          |
 | `financial_audit_events`, `financial_audit_chain_heads`, `transaction_revisions` | Auditoria e trilha de edições                                           |
@@ -112,15 +145,25 @@ Cada campo aparece como `nome:tipo`, na ordem do arquivo. O `?` indica que aceit
 | Documento completo da entidade                                                   | Sai mascarado, com no máximo os dois últimos caracteres (RN-056)        |
 | Tabelas de limite de tentativas e de pesquisa, sem modelo no Prisma              | Segurança operacional                                                   |
 
-`transaction_tags` sai em `transactions.tag_ids`, e `goal_contribution_sources` sai em `goal_contributions`. O sistema não guarda número de conta nem anexos; a agência é exportada como foi informada.
+`transaction_tags` sai em `transactions.tag_ids`, e `goal_contribution_sources` sai em `goal_contributions`. O sistema não guarda número de conta nem anexos; a agência é exportada como foi informada. Em `import_batches.file_name`, uma sequência de cinco dígitos ou mais vira `***`, porque bancos costumam pôr ali o número da conta ou do cartão; só uma data com separadores é mantida.
+
+Essas exclusões valem para os campos estruturados. Descrições, observações, motivos e nomes são exportados como o titular os escreveu, e podem conter o que ele digitou neles.
 
 ## Consequências
 
 - Um módulo novo precisa decidir seu tratamento na exportação, ou o teste de cobertura falha.
 - A releitura por chave dobra as consultas, em troca de memória limitada e de contagens conhecidas antes da primeira linha.
-- Um destino lento mantém a transação aberta. A US-085 deve medir o tempo e a memória com 100 mil registros, e só publicar o arquivo depois de terminar.
 - O CSV sem BOM pode exibir acentos errados quando aberto direto no Excel. O XLSX atende esse uso.
 - Um importador futuro lê o JSON, e não o CSV.
+
+## Requisitos para a US-085
+
+Um destino lento mantém a transação e a conexão abertas até o fim. Por isso, a US-085 deve:
+
+- gravar em um destino próprio e rápido, nunca direto na resposta ao navegador, e só publicar o arquivo depois de terminar;
+- limitar as exportações simultâneas, no total e por titular, abaixo do tamanho do pool de conexões;
+- tratar o fim do prazo de 10 minutos como falha: descartar o arquivo parcial e permitir nova tentativa;
+- medir tempo e memória com 100 mil registros, e ajustar o prazo e o limite de 200 mil se for preciso.
 
 ## Alternativas consideradas
 
@@ -131,4 +174,4 @@ Cada campo aparece como `nome:tipo`, na ordem do arquivo. O `?` indica que aceit
 
 ## Referências e rastreabilidade
 
-RF-081 a RF-084; RN-045, RN-076 a RN-079; CA-017; INV-010, INV-030, INV-032, INV-035, INV-036; RNF-012; RII-021; ADR-034, ADR-045, ADR-046, ADR-048, ADR-049, ADR-051; US-082 a US-085 e US-088. Verificação: `export-contract.spec.ts`, `build-export.spec.ts`, `export-coverage.spec.ts` e `prisma-export-snapshot-reader.integration.spec.ts`.
+RF-081 a RF-084; RN-045, RN-076 a RN-079; CA-017; INV-010, INV-030, INV-032, INV-035, INV-036; RNF-012; RII-021; ADR-034, ADR-045, ADR-046, ADR-048, ADR-049, ADR-051, ADR-065; US-082 a US-085 e US-088. Verificação: `export-contract.spec.ts`, `build-export.spec.ts`, `export-coverage.spec.ts` e `prisma-export-snapshot-reader.integration.spec.ts`.
