@@ -11,7 +11,7 @@ type Session = Readonly<{
   current: boolean;
 }>;
 
-type Server = {
+interface Server {
   sessions: readonly Session[];
   listStatus: number;
   /** When set, closures answer it and change nothing. */
@@ -19,7 +19,7 @@ type Server = {
   /** While pending, requests to the server wait for it. */
   hold: Promise<void>;
   closures: string[];
-};
+}
 
 const current: Session = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -180,7 +180,7 @@ test('sends one request for a double click and blocks the other controls', async
 }) => {
   const server = await mockServer(page);
   await openSecurity(page);
-  const held = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<undefined>();
   server.hold = held.promise;
 
   const button = closeButton(page, '2 de 3');
@@ -196,7 +196,7 @@ test('sends one request for a double click and blocks the other controls', async
     page.getByRole('heading', { name: 'Encerrar todas as sessões?' }),
   ).toHaveCount(0);
 
-  held.resolve();
+  held.resolve(undefined);
   await expect(notice(page, 'status', 'Sessão encerrada.')).toBeFocused();
   await expect(cards(page)).toHaveCount(2);
   await expectClosures(server, [phone.id]);
@@ -350,7 +350,7 @@ test('a failed load can be tried again', async ({ page }) => {
     notice(page, 'alert', 'Não foi possível carregar suas sessões.'),
   ).toBeVisible();
 
-  const held = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<undefined>();
   server.hold = held.promise;
   server.listStatus = 200;
   await page.getByRole('button', { name: 'Tentar novamente' }).click();
@@ -358,7 +358,7 @@ test('a failed load can be tried again', async ({ page }) => {
   await expect(
     page.getByRole('heading', { name: 'Sessões ativas' }),
   ).toBeFocused();
-  held.resolve();
+  held.resolve(undefined);
   await expect(cards(page)).toHaveCount(3);
 });
 
