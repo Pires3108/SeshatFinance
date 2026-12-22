@@ -22,7 +22,7 @@ const REFERENCE_CHUNK = 1000;
 type Link = Readonly<{ field: ExportField; target: Node }>;
 
 /** One record in memory: its key, order and links, never its values. */
-type Node = {
+interface Node {
   readonly set: ExportSetName;
   readonly key: string;
   order: string;
@@ -30,7 +30,7 @@ type Node = {
   state: 'pending' | 'available' | 'unavailable';
   selected: boolean;
   included: boolean;
-};
+}
 
 /** Records affected by a relation that could not be closed, by field. */
 export type ExportRelationCount = Readonly<{ field: string; records: number }>;
