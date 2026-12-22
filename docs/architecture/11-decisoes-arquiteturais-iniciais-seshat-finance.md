@@ -40,7 +40,7 @@ Usar Supabase Auth, PostgreSQL e Storage inicialmente, isolados por interfaces. 
 
 **Status:** aceita.
 
-Usar pg-boss no MVP para evitar Redis e permitir job na mesma transação. Revisar quando volume justificar broker dedicado.
+Usar pg-boss no MVP para evitar Redis e permitir job na mesma transação. A escolha do pg-boss foi substituída por uma tabela própria na [ADR-053](../decisions/0053-fila-de-jobs-em-postgresql.md); as filas continuam no PostgreSQL. Revisar quando volume justificar broker dedicado.
 
 ## ADR-008 — PWA on-line
 

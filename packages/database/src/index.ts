@@ -55,3 +55,4 @@ export { PrismaInvestmentSearchReader } from './investments/prisma-investment-se
 export { PrismaSearchRateLimiter } from './search/prisma-search-rate-limiter.js';
 export { PrismaNotificationRepository } from './notifications/prisma-notification-repository.js';
 export { PrismaNotificationPreferencesRepository } from './notifications/prisma-notification-preferences-repository.js';
+export { PrismaJobQueue } from './jobs/prisma-job-queue.js';
