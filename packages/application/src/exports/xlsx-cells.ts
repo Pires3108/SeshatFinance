@@ -81,12 +81,16 @@ export class XlsxStyles {
   }
 }
 
+/** Most cells are ids, dates and codes, which need no escape. */
+const NEEDS_ESCAPE = /[&<>"_\p{Cc}\p{Cs}\uFFFE\uFFFF]/u;
+
 /**
  * XML text of a value. What XML 1.0 forbids, plus the carriage return that a
  * parser would drop, uses the `_xHHHH_` form of ECMA-376; a literal text of
  * that form has its underscore escaped, so nothing is lost.
  */
 export function escapeXml(value: string): string {
+  if (!NEEDS_ESCAPE.test(value)) return value;
   return value
     .replace(/_(?=x[0-9a-f]{4}_)/giu, '_x005F_')
     .replace(/[\p{Cc}\p{Cs}\uFFFE\uFFFF]/gu, (character) =>
