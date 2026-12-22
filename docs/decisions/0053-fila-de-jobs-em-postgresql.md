@@ -55,5 +55,5 @@ Restrições do projeto: migrações do Prisma como único dono do schema, reló
 
 - ADR-007, ADR-012 (doc 11), ADR-030, ADR-031, ADR-035, ADR-051, ADR-052 e ADR-054; docs 09 (§9) e 10 (§9, §10 e §13).
 - Histórias que dependem da fila: US-078, US-081, US-085, US-086, US-087 e US-090.
-- Código: `packages/application/src/jobs`, `packages/database/src/jobs`, `apps/worker/src/jobs` e migração `20261222100000_create_background_jobs`.
+- Código: `packages/application/src/jobs`, `packages/database/src/jobs`, `apps/worker/src/jobs` e migração `20261222155000_create_background_jobs`.
 - Verificação: `jobs.spec.ts` (regras), `prisma-job-queue.integration.spec.ts` (concorrência, lease, backoff, deduplicação, outbox e retenção em PostgreSQL) e `job-worker.spec.ts` (execução e encerramento).
