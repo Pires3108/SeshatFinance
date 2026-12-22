@@ -17,7 +17,7 @@ As versões exatas devem ser as versões estáveis compatíveis no início da im
 - ORM e migrações: Prisma ORM.
 - Autenticação: Supabase Auth por adaptador próprio.
 - Arquivos: armazenamento compatível com S3, inicialmente Supabase Storage.
-- Filas: pg-boss sobre PostgreSQL.
+- Filas: tabela própria no PostgreSQL (ADR-053; substitui o pg-boss previsto originalmente).
 - Validação: Zod nas fronteiras e objetos de valor no domínio.
 - Interface: Tailwind CSS, Radix UI e componentes próprios.
 - Gráficos: Recharts, sempre acompanhados de resumo textual acessível.
@@ -184,7 +184,7 @@ A API valida tokens, resolve o usuário e executa autorização em cada caso de 
 
 ## 9. Filas e processamento assíncrono
 
-pg-boss usa o próprio PostgreSQL e evita Redis adicional no MVP.
+A fila é uma tabela própria no PostgreSQL, com `FOR UPDATE SKIP LOCKED`, e evita Redis adicional no MVP. A [ADR-053](../decisions/0053-fila-de-jobs-em-postgresql.md) registra por que ela substitui o pg-boss previsto originalmente.
 
 Filas iniciais:
 
@@ -261,6 +261,5 @@ O provedor de web, API e worker será escolhido antes do primeiro deploy após c
 - [Prisma Transactions](https://www.prisma.io/docs/orm/fundamentals/transactions)
 - [Supabase Auth](https://supabase.com/docs/guides/auth)
 - [Supabase MFA](https://supabase.com/docs/guides/auth/auth-mfa)
-- [pg-boss](https://github.com/timgit/pg-boss)
 - [Playwright](https://playwright.dev/docs/best-practices)
 - [OpenTelemetry JavaScript](https://opentelemetry.io/docs/languages/js/)
