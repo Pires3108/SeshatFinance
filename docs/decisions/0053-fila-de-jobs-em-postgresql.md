@@ -44,7 +44,7 @@ Restrições do projeto: migrações do Prisma como único dono do schema, reló
 
 **Requisitos para as histórias consumidoras.**
 
-- **Isolamento:** jobs demorados usam outra instância de `JobWorker`, com registro próprio, para que exportações não atrasem e-mail nem OCR. Instâncias no mesmo processo são encerradas juntas quando uma delas tem um handler travado.
+- **Isolamento:** jobs demorados usam outra instância de `JobWorker`, com registro próprio, para que exportações não atrasem e-mail nem OCR. Instâncias no mesmo processo são encerradas juntas quando uma delas tem um handler travado. A saída forçada também consome uma tentativa de cada job em execução nas outras instâncias desse processo: a tentativa é contada na reserva, e o lease vence sem devolução. Se era a última, o job vai para `dead`.
 - **CPU:** trabalho intenso, como o OCR, roda fora da thread principal (`worker_threads` ou processo filho). Se bloquear a thread, o lease não é renovado, e os limites de tempo e o encerramento não funcionam. Isso também permite terminar o trabalho no aborto.
 - **Serialização:** `enqueueBackgroundJob` não repete a transação. Quem usa isolamento `REPEATABLE READ` ou `SERIALIZABLE` repete a transação inteira em erro de serialização.
 - **Agendamento recorrente:** ainda não existe. A limpeza dos bytes do OCR (ADR-052) precisa de temporizador próprio, na API e no worker.
