@@ -112,7 +112,7 @@ A primeira versão será uma aplicação web responsiva e instalável como PWA, 
 - **RF-058 — Fontes:** usar somente recorrências, parcelas, metas e eventos futuros explicitamente cadastrados, sem inferir hábitos pelo histórico.
 - **RF-059 — Evento futuro:** cadastrar possível receita ou despesa com os mesmos campos essenciais de um registro efetivado.
 - **RF-060 — Confirmação organizacional:** após o usuário declarar que o evento aconteceu fora da plataforma, convertê-lo em registro efetivado por formulário pré-preenchido e editável, sem duplicidade.
-- **RF-061 — Vencimento:** retirar da lista ativa eventos opcionais 48 horas após o vencimento e arquivá-los; manter obrigações vencidas visíveis em vermelho, com rótulo textual, até resolução. As notificações dependem do RII-023 (ADR-045).
+- **RF-061 — Vencimento:** retirar da lista ativa eventos opcionais 48 horas após o vencimento e arquivá-los; manter obrigações vencidas visíveis em vermelho, com rótulo textual, até resolução. As notificações seguem a ADR-054.
 - **RF-062 — Cenários:** criar cenários como cópias independentes da projeção e permitir alternar entre eles sem alterar dados reais.
 - **RF-063 — Gerenciamento:** permitir restaurar, reagendar, descartar e consultar eventos futuros arquivados.
 
@@ -136,7 +136,7 @@ A primeira versão será uma aplicação web responsiva e instalável como PWA, 
 - **RF-076 — Mapeamento:** permitir mapear colunas e campos não reconhecidos e salvar modelos de mapeamento.
 - **RF-077 — Prévia:** validar e permitir edição de todas as linhas antes da confirmação.
 - **RF-078 — Duplicidades:** detectar por combinação de identificador externo, conta, data, valor, descrição e entidade; em caso de dúvida, pedir decisão entre manter existente, importar nova ou manter ambas.
-- **RF-079 — Lote:** vincular cada movimentação criada ao lote e registrar nome do arquivo, formato, data, autor, totais, erros e identificadores, sem conservar o arquivo original.
+- **RF-079 — Lote:** vincular cada movimentação criada ao lote e registrar nome do arquivo, formato, data, autor, totais, erros e identificadores, sem conservar o arquivo original. Só o PDF escaneado que precisa de OCR fica cifrado por no máximo 1 hora, até o fim do processamento (ADR-052).
 - **RF-080 — Reversão:** reverter atomicamente um lote quando suas movimentações não tiverem dependências posteriores; caso existam, listar os bloqueios.
 
 ### 4.12 Exportação
@@ -148,9 +148,9 @@ A primeira versão será uma aplicação web responsiva e instalável como PWA, 
 
 ### 4.13 Notificações, auditoria e recuperação
 
-- **RF-085 — Central interna:** apresentar notificações somente dentro da aplicação, com ligação para a página e o registro relacionados.
-- **RF-086 — Gatilhos:** notificar saldo negativo, fechamento e vencimento de fatura, obrigação futura vencida e meta com prazo próximo.
-- **RF-087 — Preferências:** permitir ativar ou desativar tipos de notificação, sem desativar avisos críticos de segurança.
+- **RF-085 — Central interna:** apresentar notificações somente dentro da aplicação, com ligação para a página e o registro relacionados, estados não lida e lida, retenção de 90 dias e texto sem valores financeiros (ADR-054).
+- **RF-086 — Gatilhos:** notificar saldo negativo, fechamento e vencimento de fatura, obrigação futura próxima ou vencida e meta com prazo próximo. "Próximo" significa que faltam até 3 dias. As condições exatas de cada gatilho são definição técnica da ADR-054, não decidida pelo product owner.
+- **RF-087 — Preferências:** permitir ativar ou desativar os tipos organizacionais (saldo negativo, fatura de cartão, obrigação e meta). Avisos de segurança ficam sempre ativos (ADR-054).
 - **RF-088 — Auditoria:** registrar autenticação, alterações financeiras, importações, exportações, permissões e exclusões com autor, data, ação e valores relevantes.
 - **RF-089 — Histórico:** permitir ao usuário consultar o histórico de seus dados e, em grupo, permitir consulta conforme papel.
 - **RF-090 — Lixeira:** permitir consultar, restaurar ou eliminar definitivamente itens elegíveis após confirmação reforçada.

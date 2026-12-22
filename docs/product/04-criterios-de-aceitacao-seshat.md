@@ -44,7 +44,8 @@ Os critérios validam as jornadas críticas sem repetir cada requisito funcional
 **Dado** uma entidade própria vinculada a um lançamento, **quando** ela for desativada ou mesclada, **então** o identificador histórico do vínculo permanecerá; apenas novos vínculos poderão apontar à principal ativa. Uma entidade de outro titular será recusada, e um lançamento poderá ter somente texto livre sem criar entidade.
 **Dado** uma entidade sem vínculos nem retenção impeditiva, **quando** o titular consultar o impacto e confirmar a eliminação, **então** ela ficará restaurável por 30 dias e terá os campos identificadores anonimizados depois do prazo. Com qualquer vínculo financeiro ou relação de mesclagem, a eliminação será recusada sem alterar o histórico.
 **Dado** lançamentos próximos aos limites de dia, semana e mês, **quando** o titular consultar as visões temporais, **então** cada lançamento aparecerá uma vez no período civil correspondente ao fuso IANA registrado para ele, com semana iniciada no domingo e intervalos de instantes `[início, fim)`; ao mudar de fuso, o titular escolherá explicitamente entre reinterpretar os itens existentes no novo fuso ou aplicá-lo somente aos novos, e a escolha será persistida e auditável, sem alterar instantes armazenados. Os totais serão calculados com precisão Decimal e apresentados separadamente por moeda, sem acesso a dados de outro titular.
-**Referências:** RF-021 a RF-025, RF-026, RF-027, RF-030, RF-067 a RF-069; RN-006, RN-007, RN-013, RN-014, RN-046, RN-047; RII-010 a RII-012.
+**Dado** um lançamento arquivado, **quando** o titular consultar o dia, a semana ou o mês correspondente, **então** ele aparecerá na lista e nos totais do período, como no diário, nas séries e no saldo; um lançamento na lixeira não aparecerá (ADR-034, adendo de 22/12/2026; implementação pendente).
+**Referências:** RF-021 a RF-025, RF-026, RF-027, RF-030, RF-067 a RF-069; RN-006, RN-007, RN-013, RN-014, RN-046, RN-047; RII-010 a RII-012; INV-009, INV-010; ADR-034.
 
 ### CA-005 — Transferência
 
@@ -88,8 +89,8 @@ Os critérios validam as jornadas críticas sem repetir cada requisito funcional
 
 ### CA-011 — Obrigação vencida
 
-**Dado** evento futuro obrigatório, **quando** vencer sem confirmação, **então** permanecerá ativo, vermelho com rótulo textual e notificável; evento opcional seguirá arquivamento.  
-**Referências:** RF-061, RF-063, RF-086; RN-028; RNF-044.
+**Dado** evento futuro obrigatório, **quando** vencer sem confirmação, **então** permanecerá ativo, vermelho com rótulo textual e notificável; evento opcional seguirá arquivamento. A notificação segue o CA-026.  
+**Referências:** RF-061, RF-063, RF-086; RN-028; RNF-044; ADR-054.
 
 ### CA-012 — Cenários
 
@@ -109,7 +110,9 @@ Os critérios validam as jornadas críticas sem repetir cada requisito funcional
 ### CA-015 — Importação
 
 **Dado** arquivo suportado, **quando** for processado, **então** nenhuma linha afetará saldos antes da confirmação; erros, mapeamentos e duplicidades serão exibidos.  
-**Referências:** RF-074 a RF-079; RN-038 a RN-040.
+**Dado** um PDF com qualquer texto extraível, **quando** for importado, **então** será tratado como digital, seus bytes não serão armazenados e o usuário será informado, antes da confirmação, das páginas não lidas ou possivelmente incompletas: toda página sem linhas de movimentação reconhecidas, mesmo que tenha algum texto, e toda página com linhas reconhecidas em que imagens cobrem uma parte relevante (definição técnica da ADR-052; limiar definido e testado na US-077).  
+**Dado** um PDF escaneado em que nenhuma página tem texto extraível, **quando** for enviado, **então** seus bytes ficarão somente cifrados e serão apagados ao fim do processamento, com sucesso ou falha, e em no máximo 1 hora.  
+**Referências:** RF-074 a RF-079; RN-038 a RN-040, RN-044; ADR-051, ADR-052.
 
 ### CA-016 — Reversão
 
@@ -161,3 +164,11 @@ Os critérios validam as jornadas críticas sem repetir cada requisito funcional
 **Dada** despesa própria, **quando** registrar um ou mais reembolsos na mesma moeda e em conta ativa, **então** cada receita e vínculo surgirão atomicamente e a soma líquida não superará a despesa, mesmo com pedidos simultâneos ou repetidos. **Quando** corrigir um reembolso, **então** será criado lançamento compensatório com motivo e auditoria, sem apagar o lançamento anterior. **Quando** arquivar, enviar à lixeira ou restaurar lançamento vinculado, **então** o valor líquido e os efeitos de saldo serão recalculados sem perder o vínculo. A apresentação como receita separada ou compensação visual produzirá o mesmo valor líquido.
 
 **Referências:** RF-026, RF-032, RF-034; RN-005, RN-011, RN-058, RN-059; INV-046.
+
+### CA-026 — Notificações internas
+
+**Dado** o tipo correspondente ativo, **quando** uma conta ficar com saldo negativo, faltarem até 3 dias para o fechamento ou o vencimento de uma fatura, para uma obrigação pendente ou para o prazo de uma meta, ou uma obrigação vencer sem resolução, **então** a central interna apresentará uma notificação não lida, com ligação para o registro e sem valores financeiros no texto. As condições exatas são definição técnica da ADR-054, não decidida pelo product owner.
+**Dado** uma notificação não lida, **quando** o titular a marcar como lida, **então** ela permanecerá na central como lida até completar 90 dias.
+**Dado** um tipo organizacional desativado, **quando** seu gatilho ocorrer, **então** nenhuma notificação será criada, e o estado no próprio registro continuará visível. Avisos de segurança não terão opção de desativação.
+
+**Referências:** RF-085 a RF-087; RN-054 a RN-056; INV-036, INV-044; RII-023; ADR-054.

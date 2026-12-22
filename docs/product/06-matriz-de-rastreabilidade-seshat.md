@@ -19,7 +19,7 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 | Painéis        | RF-064 a RF-073       | RN-003 a RN-005                                  | CA-018, CA-021, CA-022                 | RNF-006 a RNF-012, RNF-041 a RNF-046 |
 | Importação     | RF-074 a RF-080       | RN-038 a RN-044                                  | CA-015, CA-016                         | RNF-010, RNF-030, RNF-049            |
 | Exportação     | RF-081 a RF-084       | RN-045, RN-076 a RN-079                          | CA-017                                 | RNF-011, RNF-035, RNF-039            |
-| Notificações   | RF-085 a RF-090       | RN-046 a RN-057                                  | CA-007, CA-011, CA-020                 | RNF-019, RNF-032, RNF-055 a RNF-058  |
+| Notificações   | RF-085 a RF-090       | RN-046 a RN-057                                  | CA-007, CA-011, CA-020, CA-026         | RNF-019, RNF-032, RNF-055 a RNF-058  |
 | Acessibilidade | RF-001 a RF-090       | RN-024, RN-054                                   | CA-021                                 | RNF-041 a RNF-046                    |
 | Continuidade   | Todos                 | RN-001 a RN-059                                  | CA-023                                 | RNF-013 a RNF-020                    |
 
@@ -40,6 +40,9 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 | Semana inicia no domingo e fuso por movimentação       | Mantém períodos civis estáveis e torna auditável a escolha ao mudar de fuso            | RF-067 a RF-069; CA-004; RII-012; ADR-034; US-030                                           |
 | Idempotency-Key UUID v4 com repetição por 24 horas     | Evita par ou ajuste duplicado quando a resposta se perde, sem deduplicar por valores   | RF-028, RF-029; CA-005, CA-006; RNF-049; INV-007, INV-008; RII-017; ADR-035; US-032, US-033 |
 | Baselines mensuráveis                                  | Substitui itens indefinidos                                                            | RNF-006 a RNF-012                                                                           |
+| PDF escaneado cifrado por no máximo 1 hora             | Permite o OCR no worker sem conservar o arquivo original                               | RF-074, RF-079; RN-044; CA-015; INV-044; ADR-052; US-077, US-078                            |
+| Notificações internas com quatro tipos e 90 dias       | Fecha o RII-023 sem expor valores financeiros                                          | RF-085 a RF-087; RN-054; CA-011, CA-026; INV-044; ADR-054; US-063, US-086, US-087           |
+| Visão do período inclui movimentações arquivadas       | Alinha as visões ao diário, às séries e ao saldo; implementação pendente               | RF-067 a RF-069; CA-004; INV-010; RII-012; ADR-034; US-030                                  |
 
 ## 3. Gestão de mudanças
 

@@ -60,7 +60,7 @@
 - **RN-041:** reversão de lote é integral e atômica.
 - **RN-042:** edição descritiva não bloqueia reversão; vínculo financeiro, conciliação, transferência, reembolso, parcela, meta ou referência externa bloqueia.
 - **RN-043:** reversão retira movimentações dos saldos e preserva auditoria.
-- **RN-044:** o arquivo original não é retido; metadados e resultados do lote são.
+- **RN-044:** o arquivo original não é retido; metadados e resultados do lote são. Exceção temporária: o PDF escaneado que precisa de OCR fica cifrado por no máximo 1 hora e é apagado assim que o processamento termina. Um PDF com qualquer texto extraível é digital e nunca é armazenado; o OCR só se aplica quando nenhuma página tem texto extraível. No PDF digital, são informadas ao usuário como não lidas ou possivelmente incompletas toda página sem linhas de movimentação reconhecidas, mesmo que tenha algum texto, e toda página com linhas reconhecidas em que imagens cobrem uma parte relevante (definição técnica da ADR-052; limiar definido e testado na US-077).
 - **RN-045:** exportações incluem somente dados autorizados ao solicitante.
 - **RN-076:** a exportação em JSON é versionada e preserva identificadores, relações, estados, valores decimais exatos com moeda, datas civis, instantes UTC e nulos. O CSV é derivado dela e traz as datas também no padrão brasileiro.
 - **RN-077:** os filtros usados ficam registrados na exportação. Todo registro referenciado por outro está no mesmo arquivo; o que foi incluído só como referência é identificado. Um filtro sem resultado gera um arquivo válido e vazio.
@@ -80,7 +80,7 @@
 
 ## 8. Notificações e segurança
 
-- **RN-054:** notificações financeiras são configuráveis; avisos de segurança não podem ser totalmente desativados.
+- **RN-054:** notificações organizacionais (saldo negativo, fatura de cartão, obrigação e meta) são configuráveis por tipo; avisos de segurança ficam sempre ativos. O texto não traz valores financeiros e a retenção é de 90 dias (ADR-054).
 - **RN-055:** a central interna não envia alertas do sistema operacional na primeira versão.
 - **RN-056:** dados sensíveis permanecem mascarados por padrão.
 - **RN-057:** ações destrutivas exigem confirmação proporcional; eliminação de conta exige reautenticação.
