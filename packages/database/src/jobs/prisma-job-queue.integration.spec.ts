@@ -96,7 +96,10 @@ describe('PostgreSQL job queue (ADR-053)', () => {
 
   function queues(): readonly [PrismaJobQueue, PrismaJobQueue] {
     if (otherClient === undefined) throw new Error('PostgreSQL unavailable.');
-    return [new PrismaJobQueue(prisma()), new PrismaJobQueue(otherClient)];
+    return [
+      new PrismaJobQueue(prisma(), clock),
+      new PrismaJobQueue(otherClient, clock),
+    ];
   }
 
   function advance(milliseconds: number): void {
@@ -119,8 +122,7 @@ describe('PostgreSQL job queue (ADR-053)', () => {
     return queue.claimNext({
       kinds,
       leaseToken: randomUUID(),
-      now,
-      leaseExpiresAt: new Date(now.getTime() + leaseMs),
+      leaseMs,
     });
   }
 
@@ -138,7 +140,7 @@ describe('PostgreSQL job queue (ADR-053)', () => {
     const [queue] = queues();
     await queue.enqueue(newJob(owner));
     const job = await claimed(queue);
-    expect(await queue.bury(job, now, 'permanent_failure')).toBe(true);
+    expect(await queue.bury(job, 'permanent_failure')).toBe(true);
     return job.jobId;
   }
 
@@ -159,7 +161,7 @@ describe('PostgreSQL job queue (ADR-053)', () => {
       attempt: 1,
       maxAttempts: 3,
     });
-    await expect(queue.complete(running, now)).resolves.toBe(true);
+    await expect(queue.complete(running)).resolves.toBe(true);
     await expect(stored(job.id)).resolves.toMatchObject({
       status: 'succeeded',
       finishedAt: now,
@@ -198,7 +200,7 @@ describe('PostgreSQL job queue (ADR-053)', () => {
     await first.enqueue(newJob());
     await prisma().$transaction(async (transaction): Promise<void> => {
       await expect(
-        claim(new PrismaJobQueue(transaction)),
+        claim(new PrismaJobQueue(transaction, clock)),
       ).resolves.not.toBeNull();
       await expect(claim(second)).resolves.toBeNull();
     });
@@ -222,11 +224,11 @@ describe('PostgreSQL job queue (ADR-053)', () => {
     await crashed.enqueue(newJob());
     const stale = await claimed(crashed);
     advance(leaseMs - 1);
-    await expect(healthy.recoverExpired(now)).resolves.toEqual([]);
+    await expect(healthy.recoverExpired()).resolves.toEqual([]);
     advance(1);
     // Expired but not recovered yet: already too late for the old worker.
-    await expect(crashed.complete(stale, now)).resolves.toBe(false);
-    await expect(healthy.recoverExpired(now)).resolves.toEqual([
+    await expect(crashed.complete(stale)).resolves.toBe(false);
+    await expect(healthy.recoverExpired()).resolves.toEqual([
       {
         kind: 'synthetic.run',
         attempt: 1,
@@ -237,20 +239,19 @@ describe('PostgreSQL job queue (ADR-053)', () => {
     const fresh = await claimed(healthy);
     expect(fresh).toMatchObject({ jobId: stale.jobId, attempt: 2 });
 
-    const later = new Date(now.getTime() + leaseMs);
-    await expect(crashed.renew(stale, now, later)).resolves.toBe(false);
-    await expect(crashed.complete(stale, now)).resolves.toBe(false);
-    await expect(crashed.bury(stale, now, 'stale')).resolves.toBe(false);
-    await expect(crashed.release(stale, now)).resolves.toBe(false);
+    await expect(crashed.renew(stale, leaseMs)).resolves.toBe(false);
+    await expect(crashed.complete(stale)).resolves.toBe(false);
+    await expect(crashed.bury(stale, 'stale')).resolves.toBe(false);
+    await expect(crashed.release(stale)).resolves.toBe(false);
     await expect(
-      crashed.retryLater(stale, now, { errorCode: 'stale', availableAt: now }),
+      crashed.retryLater(stale, { errorCode: 'stale', delayMs: 0 }),
     ).resolves.toBe(false);
     await expect(stored(stale.jobId)).resolves.toMatchObject({
       status: 'running',
       leaseToken: fresh.leaseToken,
       lastErrorCode: 'lease_expired',
     });
-    await expect(healthy.complete(fresh, now)).resolves.toBe(true);
+    await expect(healthy.complete(fresh)).resolves.toBe(true);
   });
 
   it('keeps a renewed lease beyond its first expiry', async () => {
@@ -258,12 +259,10 @@ describe('PostgreSQL job queue (ADR-053)', () => {
     await queue.enqueue(newJob());
     const job = await claimed(queue);
     advance(leaseMs - 1);
-    await expect(
-      queue.renew(job, now, new Date(now.getTime() + leaseMs)),
-    ).resolves.toBe(true);
+    await expect(queue.renew(job, leaseMs)).resolves.toBe(true);
     advance(leaseMs - 1);
-    await expect(other.recoverExpired(now)).resolves.toEqual([]);
-    await expect(queue.complete(job, now)).resolves.toBe(true);
+    await expect(other.recoverExpired()).resolves.toEqual([]);
+    await expect(queue.complete(job)).resolves.toBe(true);
   });
 
   it('recovers one expired job once under concurrent workers', async () => {
@@ -272,8 +271,8 @@ describe('PostgreSQL job queue (ADR-053)', () => {
     await claimed(first);
     advance(leaseMs);
     const recovered = await Promise.all([
-      first.recoverExpired(now),
-      second.recoverExpired(now),
+      first.recoverExpired(),
+      second.recoverExpired(),
     ]);
     expect(recovered.flat()).toHaveLength(1);
   });
@@ -285,9 +284,7 @@ describe('PostgreSQL job queue (ADR-053)', () => {
     for (const dead of [false, false, true]) {
       ({ jobId } = await claimed(queue));
       advance(leaseMs);
-      await expect(queue.recoverExpired(now)).resolves.toMatchObject([
-        { dead },
-      ]);
+      await expect(queue.recoverExpired()).resolves.toMatchObject([{ dead }]);
     }
     await expect(claim(queue)).resolves.toBeNull();
     await expect(stored(jobId)).resolves.toMatchObject({
@@ -304,7 +301,7 @@ describe('PostgreSQL job queue (ADR-053)', () => {
       const job = await claimed(queue);
       const decision = decideJobFailure(synthetic, job, new Error('x'), now);
       if (decision.outcome !== 'retry') throw new Error('Expected a retry.');
-      await expect(queue.retryLater(job, now, decision)).resolves.toBe(true);
+      await expect(queue.retryLater(job, decision)).resolves.toBe(true);
       advance(delay - 1);
       await expect(claim(queue)).resolves.toBeNull();
       advance(1);
@@ -331,7 +328,7 @@ describe('PostgreSQL job queue (ADR-053)', () => {
     });
     advance(1);
     await expect(claim(queue)).resolves.toBeNull();
-    await expect(queue.recoverExpired(now)).resolves.toEqual([
+    await expect(queue.recoverExpired()).resolves.toEqual([
       {
         kind: 'synthetic.run',
         attempt: 0,
@@ -340,7 +337,7 @@ describe('PostgreSQL job queue (ADR-053)', () => {
       },
     ]);
     advance(leaseMs);
-    await expect(queue.recoverExpired(now)).resolves.toMatchObject([
+    await expect(queue.recoverExpired()).resolves.toMatchObject([
       { attempt: 1, dead: true, errorCode: 'deadline_exceeded' },
     ]);
     await expect(
@@ -354,7 +351,7 @@ describe('PostgreSQL job queue (ADR-053)', () => {
   it('gives back an interrupted attempt without counting it', async () => {
     const [queue] = queues();
     await queue.enqueue(newJob());
-    await expect(queue.release(await claimed(queue), now)).resolves.toBe(true);
+    await expect(queue.release(await claimed(queue))).resolves.toBe(true);
     await expect(claimed(queue)).resolves.toMatchObject({ attempt: 1 });
   });
 
@@ -473,7 +470,7 @@ describe('PostgreSQL job queue (ADR-053)', () => {
     const purge = new PurgeFinishedJobsUseCase(queue, clock);
     const succeeded = newJob();
     await queue.enqueue(succeeded);
-    await queue.complete(await claimed(queue), now);
+    await queue.complete(await claimed(queue));
     const deadId = await killed();
     const pending = newJob();
     await queue.enqueue(pending);
@@ -496,6 +493,23 @@ describe('PostgreSQL job queue (ADR-053)', () => {
     ).resolves.toBe(2);
   });
 
+  it('stores a versioned kind apart from the previous one', async () => {
+    const [queue] = queues();
+    const job = newJob();
+    await queue.enqueue(job);
+    const next = defineJob({ kind: 'synthetic.run.v2', fields: {} });
+    await expect(
+      queue.enqueue(
+        factory.create(next, { payload: {}, ownerId, dedupe: ['next'] }),
+      ),
+    ).resolves.toMatchObject({ created: true });
+    await expect(claimed(queue)).resolves.toMatchObject({ jobId: job.id });
+    await expect(claim(queue)).resolves.toBeNull();
+    await expect(claim(queue, [next.kind])).resolves.toMatchObject({
+      kind: 'synthetic.run.v2',
+    });
+  });
+
   it('rejects unsafe content and inconsistent states in the schema', async () => {
     const [queue] = queues();
     await expect(
@@ -509,6 +523,7 @@ describe('PostgreSQL job queue (ADR-053)', () => {
       { status: 'unknown' },
       { lastErrorCode: 'Free text 12.34' },
       { attempts: 4 },
+      { kind: 'synthetic.run.v0' },
     ]) {
       await expect(
         prisma().backgroundJob.update({ where: { id: job.id }, data }),

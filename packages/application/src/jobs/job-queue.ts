@@ -1,4 +1,6 @@
-/** Validated job ready to be stored; build it with JobFactory. */
+declare const validatedJob: unique symbol;
+
+/** Validated job ready to be stored; only JobFactory creates it. */
 export type NewJob = Readonly<{
   id: string;
   kind: string;
@@ -12,6 +14,7 @@ export type NewJob = Readonly<{
   /** After this instant the job never runs again; null for no deadline. */
   expiresAt: Date | null;
   createdAt: Date;
+  readonly [validatedJob]: true;
 }>;
 
 export type EnqueuedJob = Readonly<{
@@ -63,6 +66,8 @@ export type RecoveredJob = Readonly<{
 /**
  * Worker side. Every write that takes a lease returns false, without
  * changing anything, when the lease expired or belongs to another claim.
+ * The queue measures leases and delays with its own clock, the same for all
+ * workers, so callers pass durations instead of instants.
  */
 export interface JobConsumer {
   /**
@@ -70,25 +75,23 @@ export interface JobConsumer {
    * attempts or deadline are exhausted. Also buries waiting jobs past their
    * deadline.
    */
-  recoverExpired(now: Date): Promise<readonly RecoveredJob[]>;
+  recoverExpired(): Promise<readonly RecoveredJob[]>;
   claimNext(
     claim: Readonly<{
       kinds: readonly string[];
       leaseToken: string;
-      now: Date;
-      leaseExpiresAt: Date;
+      leaseMs: number;
     }>,
   ): Promise<ClaimedJob | null>;
-  renew(lease: JobLease, now: Date, leaseExpiresAt: Date): Promise<boolean>;
-  complete(lease: JobLease, now: Date): Promise<boolean>;
+  renew(lease: JobLease, leaseMs: number): Promise<boolean>;
+  complete(lease: JobLease): Promise<boolean>;
   retryLater(
     lease: JobLease,
-    now: Date,
-    failure: Readonly<{ errorCode: string; availableAt: Date }>,
+    failure: Readonly<{ errorCode: string; delayMs: number }>,
   ): Promise<boolean>;
-  bury(lease: JobLease, now: Date, errorCode: string): Promise<boolean>;
+  bury(lease: JobLease, errorCode: string): Promise<boolean>;
   /** Gives back an interrupted attempt without counting it. */
-  release(lease: JobLease, now: Date): Promise<boolean>;
+  release(lease: JobLease): Promise<boolean>;
 }
 
 export type DeadJob = Readonly<{

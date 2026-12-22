@@ -61,7 +61,7 @@ export class JobFactory {
     ) {
       throw new InvalidJobRequestError();
     }
-    return {
+    const job: Omit<NewJob, keyof NewJob & symbol> = {
       id: this.identifiers.generate(),
       kind: definition.kind,
       ownerId: request.ownerId,
@@ -76,5 +76,6 @@ export class JobFactory {
           : new Date(createdAt.getTime() + definition.deadlineMs),
       createdAt,
     };
+    return job as NewJob;
   }
 }

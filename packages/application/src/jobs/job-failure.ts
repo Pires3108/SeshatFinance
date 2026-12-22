@@ -26,7 +26,7 @@ export class JobFailedError extends Error {
 }
 
 export type JobFailureDecision =
-  | Readonly<{ outcome: 'retry'; errorCode: string; availableAt: Date }>
+  | Readonly<{ outcome: 'retry'; errorCode: string; delayMs: number }>
   | Readonly<{ outcome: 'dead'; errorCode: string }>;
 
 /** Decides between a bounded, delayed retry and the dead-letter state. */
@@ -40,20 +40,20 @@ export function decideJobFailure(
   error: unknown,
   now: Date,
 ): JobFailureDecision {
-  if (error instanceof InvalidJobPayloadError) {
-    return { outcome: 'dead', errorCode: 'invalid_payload' };
-  }
-  const errorCode =
-    error instanceof JobFailedError ? error.code : 'unexpected_error';
+  let errorCode = 'unexpected_error';
+  if (error instanceof JobFailedError) errorCode = error.code;
+  // Retried: during a rolling deploy another worker may know the payload.
+  if (error instanceof InvalidJobPayloadError) errorCode = 'invalid_payload';
   const retryable = !(error instanceof JobFailedError) || error.retryable;
   if (!retryable || job.attempt >= job.maxAttempts) {
     return { outcome: 'dead', errorCode };
   }
-  const availableAt = new Date(
-    now.getTime() + jobBackoffMs(definition, job.attempt),
-  );
-  if (job.expiresAt !== null && availableAt >= job.expiresAt) {
-    return { outcome: 'dead', errorCode };
+  const delayMs = jobBackoffMs(definition, job.attempt);
+  if (
+    job.expiresAt !== null &&
+    now.getTime() + delayMs >= job.expiresAt.getTime()
+  ) {
+    return { outcome: 'dead', errorCode: 'deadline_exceeded' };
   }
-  return { outcome: 'retry', errorCode, availableAt };
+  return { outcome: 'retry', errorCode, delayMs };
 }

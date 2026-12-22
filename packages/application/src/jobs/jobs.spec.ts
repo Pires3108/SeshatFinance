@@ -47,6 +47,15 @@ describe('job definition', () => {
     { kind: 'synthetic.run', fields: {}, timeoutMs: 0 },
     { kind: 'synthetic.run', fields: {}, timeoutMs: 86_400_001 },
     { kind: 'synthetic.run', fields: {}, deadlineMs: 0 },
+    { kind: 'synthetic.run', fields: {}, timeoutMs: 7_000 },
+    {
+      kind: 'synthetic.run',
+      fields: {},
+      timeoutMs: 30_000,
+      transactionTimeoutMs: 30_000,
+    },
+    { kind: 'synthetic.v2', fields: {} },
+    { kind: 'synthetic.run.v0', fields: {} },
     {
       kind: 'synthetic.run',
       fields: {},
@@ -55,6 +64,12 @@ describe('job definition', () => {
     },
   ])('rejects an invalid definition %#', (input) => {
     expect(() => defineJob(input)).toThrow(InvalidJobDefinitionError);
+  });
+
+  it('accepts a version suffix for a changed payload', () => {
+    expect(defineJob({ kind: 'import.ocr.v2', fields: {} }).kind).toBe(
+      'import.ocr.v2',
+    );
   });
 
   it('accepts exactly the declared identifiers and codes', () => {
@@ -186,7 +201,7 @@ describe('decideJobFailure', () => {
     const deadline = (ms: number): Date => new Date(now.getTime() + ms);
     expect(
       decideJobFailure(synthetic, at(1, deadline(1_000)), error, now),
-    ).toEqual({ outcome: 'dead', errorCode: 'busy' });
+    ).toEqual({ outcome: 'dead', errorCode: 'deadline_exceeded' });
     expect(
       decideJobFailure(synthetic, at(1, deadline(1_001)), error, now).outcome,
     ).toBe('retry');
@@ -198,7 +213,7 @@ describe('decideJobFailure', () => {
     ).toEqual({
       outcome: 'retry',
       errorCode: 'unexpected_error',
-      availableAt: new Date(now.getTime() + 2_000),
+      delayMs: 2_000,
     });
   });
 
@@ -208,10 +223,20 @@ describe('decideJobFailure', () => {
     ).toEqual({ outcome: 'dead', errorCode: 'busy' });
   });
 
-  it('never retries an invalid payload or a permanent failure', () => {
-    expect(
-      decideJobFailure(synthetic, at(1), new InvalidJobPayloadError(), now),
-    ).toEqual({ outcome: 'dead', errorCode: 'invalid_payload' });
+  it('retries an invalid payload within the attempt limit', () => {
+    const error = new InvalidJobPayloadError();
+    expect(decideJobFailure(synthetic, at(1), error, now)).toEqual({
+      outcome: 'retry',
+      errorCode: 'invalid_payload',
+      delayMs: 1_000,
+    });
+    expect(decideJobFailure(synthetic, at(3), error, now)).toEqual({
+      outcome: 'dead',
+      errorCode: 'invalid_payload',
+    });
+  });
+
+  it('never retries a permanent failure', () => {
     expect(
       decideJobFailure(
         synthetic,

@@ -24,7 +24,7 @@ CREATE TABLE "background_jobs" (
 
     CONSTRAINT "background_jobs_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "background_jobs_status_check" CHECK ("status" IN ('pending', 'running', 'succeeded', 'dead')),
-    CONSTRAINT "background_jobs_kind_check" CHECK ("kind" ~ '^[a-z]+([.][a-z]+(-[a-z]+)*)+$'),
+    CONSTRAINT "background_jobs_kind_check" CHECK ("kind" ~ '^[a-z]+([.][a-z]+(-[a-z]+)*)+([.]v[1-9][0-9]*)?$'),
     CONSTRAINT "background_jobs_dedupe_key_check" CHECK ("dedupe_key" ~ '^[a-z0-9:-]+$'),
     CONSTRAINT "background_jobs_payload_check" CHECK (jsonb_typeof("payload") = 'object' AND octet_length("payload"::text) <= 2048),
     CONSTRAINT "background_jobs_attempts_check" CHECK ("max_attempts" > 0 AND "attempts" BETWEEN 0 AND "max_attempts"),

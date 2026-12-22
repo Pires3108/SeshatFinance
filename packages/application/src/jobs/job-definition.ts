@@ -24,6 +24,11 @@ export type JobDefinition<Fields extends JobPayloadFields = JobPayloadFields> =
     /** Longest run before the worker aborts the handler and fails the attempt. */
     timeoutMs: number;
     /**
+     * Longest database transaction of the handler, waiting time included. It
+     * must fit in `timeoutMs`, so that an abort never races a healthy commit.
+     */
+    transactionTimeoutMs: number;
+    /**
      * Absolute life of a job, counted from its creation across every wait and
      * retry; null when it never expires.
      */
@@ -34,10 +39,13 @@ export const DEFAULT_JOB_MAX_ATTEMPTS = 5;
 export const DEFAULT_JOB_BACKOFF_BASE_MS = 30_000;
 export const DEFAULT_JOB_BACKOFF_MAX_MS = 60 * 60 * 1000;
 export const DEFAULT_JOB_TIMEOUT_MS = 10 * 60 * 1000;
+/** Prisma defaults for an interactive transaction: 2 s waiting, 5 s running. */
+export const DEFAULT_JOB_TRANSACTION_TIMEOUT_MS = 7_000;
 export const MAX_JOB_ATTEMPTS = 20;
 export const MAX_JOB_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 
-const kindPattern = /^[a-z]+(?:\.[a-z]+(?:-[a-z]+)*)+$/u;
+/** `import.ocr`, or `import.ocr.v2` after a payload change. */
+const kindPattern = /^[a-z]+(?:\.[a-z]+(?:-[a-z]+)*)+(?:\.v[1-9]\d*)?$/u;
 const codePattern = /^[a-z][a-z0-9_-]{0,63}$/u;
 const fieldNamePattern = /^[a-z][A-Za-z0-9]{0,39}$/u;
 const identifierPattern =
@@ -86,6 +94,7 @@ export function defineJob<const Fields extends JobPayloadFields>(
         | 'backoffBaseMs'
         | 'backoffMaxMs'
         | 'timeoutMs'
+        | 'transactionTimeoutMs'
         | 'deadlineMs'
       >
     >,
@@ -97,12 +106,15 @@ export function defineJob<const Fields extends JobPayloadFields>(
     backoffBaseMs: input.backoffBaseMs ?? DEFAULT_JOB_BACKOFF_BASE_MS,
     backoffMaxMs: input.backoffMaxMs ?? DEFAULT_JOB_BACKOFF_MAX_MS,
     timeoutMs: input.timeoutMs ?? DEFAULT_JOB_TIMEOUT_MS,
+    transactionTimeoutMs:
+      input.transactionTimeoutMs ?? DEFAULT_JOB_TRANSACTION_TIMEOUT_MS,
     deadlineMs: input.deadlineMs ?? null,
   };
   const durations = [
     definition.backoffBaseMs,
     definition.backoffMaxMs,
     definition.timeoutMs,
+    definition.transactionTimeoutMs,
     definition.deadlineMs ?? 1,
   ];
   const valid =
@@ -114,6 +126,7 @@ export function defineJob<const Fields extends JobPayloadFields>(
     durations.every((value) => Number.isInteger(value) && value > 0) &&
     definition.backoffMaxMs >= definition.backoffBaseMs &&
     definition.timeoutMs <= MAX_JOB_TIMEOUT_MS &&
+    definition.timeoutMs > definition.transactionTimeoutMs &&
     Object.keys(definition.fields).length <= 10 &&
     Object.entries<JobPayloadField>(definition.fields).every(
       ([name, field]) =>
