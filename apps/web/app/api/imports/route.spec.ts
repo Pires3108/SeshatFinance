@@ -11,7 +11,7 @@ import { POST as includeRow } from './[batchId]/rows/[rowId]/include/route';
 import { PUT as editRow } from './[batchId]/rows/[rowId]/route';
 import { GET as getBatch } from './[batchId]/route';
 import { POST as inspect } from './inspect/route';
-import { POST as upload } from './route';
+import { GET as listBatches, POST as upload } from './route';
 import {
   GET as listTemplates,
   POST as createTemplate,
@@ -835,5 +835,35 @@ describe('import reversal proxies (US-080)', () => {
     expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual({ error: 'not_found' });
     expect((await reverse(reverseRequest(), params)).status).toBe(503);
+  });
+});
+
+describe('import history proxy (US-080)', () => {
+  const list = (query: string, withSession = true): Request =>
+    new Request(`http://localhost:3000/api/imports${query}`, {
+      headers: withSession ? { cookie: `theme=dark; ${session}` } : {},
+    });
+
+  it('forwards one page with only the session cookie and no caching', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ items: [], totalCount: 0 }));
+    vi.stubGlobal('fetch', fetch);
+    const response = await listBatches(list('?offset=10&limit=10'));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const [url, init] = fetch.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/api/v1/imports');
+    expect(url.search).toBe('?offset=10&limit=10');
+    expect(init.headers).toEqual({ Cookie: session });
+  });
+
+  it('refuses other queries and a missing session', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    for (const query of ['?limit=201', '?offset=-1', '?status=confirmed'])
+      expect((await listBatches(list(query))).status, query).toBe(400);
+    expect((await listBatches(list('', false))).status).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

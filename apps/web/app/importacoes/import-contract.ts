@@ -12,6 +12,8 @@ export type ImportBatch =
 export type ImportBatchDetails = Json<
   paths['/api/v1/imports/{batchId}']['get']
 >;
+/** One page of the import history (US-080). */
+export type ImportBatchPage = Json<paths['/api/v1/imports']['get']>;
 export type ImportRow = ImportBatchDetails['rows']['items'][number];
 export type ImportSummary = ImportBatchDetails['summary'];
 export type ImportEffect = ImportSummary['effects'][number];
@@ -187,7 +189,9 @@ export function isBatch(value: unknown): value is ImportBatch {
     typeof value.version === 'number' &&
     (value.confirmedAt === null || typeof value.confirmedAt === 'string') &&
     (value.reversedAt === null || typeof value.reversedAt === 'string') &&
-    typeof value.accountId === 'string'
+    typeof value.accountId === 'string' &&
+    typeof value.createdAt === 'string' &&
+    isNullableString(value.discardedAt)
   );
 }
 
@@ -270,6 +274,15 @@ export function isConfirmation(value: unknown): value is ImportConfirmation {
     isBatch(value.batch) &&
     isCount(value.importedCount) &&
     isCount(value.skippedCount)
+  );
+}
+
+export function isBatchPage(value: unknown): value is ImportBatchPage {
+  return (
+    isRecord(value) &&
+    isCount(value.totalCount) &&
+    Array.isArray(value.items) &&
+    value.items.every(isBatch)
   );
 }
 

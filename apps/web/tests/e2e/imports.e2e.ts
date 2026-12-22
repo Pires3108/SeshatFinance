@@ -1234,35 +1234,16 @@ async function changeLifecycle(
   expect(response.ok()).toBe(true);
 }
 
-/** No horizontal page scroll at the supported widths. */
-async function expectNoOverflow(page: Page): Promise<void> {
-  const original = page.viewportSize();
-  for (const width of [390, 1024, 1366]) {
-    await page.setViewportSize({ height: 900, width });
-    const overflow = await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth -
-        document.documentElement.clientWidth,
-    );
-    expect(overflow, `overflow at ${String(width)}px`).toBeLessThanOrEqual(0);
-  }
-  if (original !== null) await page.setViewportSize(original);
-}
-
-test('a confirmed import shows its impact, is blocked by a refund and is reversed once even when the response is lost', async ({
-  page,
-  context,
-  request,
-}) => {
-  test.setTimeout(120_000);
-  const accountId = await createAccount(request, 'Conta de reversão');
-  await signIn(context);
-
-  // Confirm through the screen to reach the reversal from the outcome.
+/** Uploads the synthetic statement through the screen, up to the preview. */
+async function uploadThroughScreen(
+  page: Page,
+  accountId: string,
+  fileName: string,
+): Promise<{ id: string; version: number }> {
   await page.goto('/importacoes');
   await page.getByLabel('Conta', { exact: true }).selectOption(accountId);
   await page.getByLabel('Arquivo do extrato').setInputFiles({
-    name: 'extrato-reversao.csv',
+    name: fileName,
     mimeType: 'text/csv',
     buffer: Buffer.from(reversalCsv, 'utf8'),
   });
@@ -1288,7 +1269,39 @@ test('a confirmed import shows its impact, is blocked by a refund and is reverse
       response.request().method() === 'POST',
   );
   await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
-  const { id: batchId } = (await (await uploaded).json()) as { id: string };
+  return (await (await uploaded).json()) as { id: string; version: number };
+}
+
+/** No horizontal page scroll at the supported widths. */
+async function expectNoOverflow(page: Page): Promise<void> {
+  const original = page.viewportSize();
+  for (const width of [390, 1024, 1366]) {
+    await page.setViewportSize({ height: 900, width });
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow, `overflow at ${String(width)}px`).toBeLessThanOrEqual(0);
+  }
+  if (original !== null) await page.setViewportSize(original);
+}
+
+test('a confirmed import shows its impact, is blocked by a refund and is reversed once even when the response is lost', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta de reversão');
+  await signIn(context);
+
+  // Confirm through the screen to reach the reversal from the outcome.
+  const { id: batchId } = await uploadThroughScreen(
+    page,
+    accountId,
+    'extrato-reversao.csv',
+  );
   await page.getByRole('button', { name: 'Revisar e confirmar' }).click();
   await page.getByRole('button', { name: 'Confirmar importação' }).click();
   await expect(
@@ -1564,33 +1577,11 @@ test('a preview whose batch was reversed elsewhere no longer says that nothing w
   test.setTimeout(120_000);
   const accountId = await createAccount(request, 'Conta de outra aba');
   await signIn(context);
-  await page.goto('/importacoes');
-  await page.getByLabel('Conta', { exact: true }).selectOption(accountId);
-  await page.getByLabel('Arquivo do extrato').setInputFiles({
-    name: 'extrato-reversao.csv',
-    mimeType: 'text/csv',
-    buffer: Buffer.from(reversalCsv, 'utf8'),
-  });
-  await page.getByRole('button', { name: 'Analisar arquivo' }).click();
-  await page
-    .getByLabel('Data (obrigatório)')
-    .selectOption({ label: 'Coluna A – Quando' });
-  await page
-    .getByLabel('Descrição (obrigatório)')
-    .selectOption({ label: 'Coluna B – O que' });
-  await page
-    .getByLabel('Valor (obrigatório)')
-    .selectOption({ label: 'Coluna C – Quanto' });
-  const uploaded = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === '/api/imports' &&
-      response.request().method() === 'POST',
+  const batch = await uploadThroughScreen(
+    page,
+    accountId,
+    'extrato-reversao.csv',
   );
-  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
-  const batch = (await (await uploaded).json()) as {
-    id: string;
-    version: number;
-  };
   const exclude = page
     .getByRole('button', { name: /^Excluir a linha \d+ da importação$/u })
     .first();
@@ -1832,4 +1823,140 @@ test('a goal contribution and the refund of a trashed expense prevent the revers
   ).toHaveCount(0);
   await expectNoOverflow(page);
   expect(await balanceOf(request, accountId)).toBe(before);
+});
+
+test('an import left in preview is found in the history, resumed, confirmed and reversed, and the list follows its status', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(180_000);
+  const accountId = await createAccount(request, 'Conta do histórico');
+  await signIn(context);
+  const { id: batchId } = await uploadThroughScreen(
+    page,
+    accountId,
+    'extrato-historico.csv',
+  );
+  await expect(
+    page.getByRole('heading', { name: '3. Prévia da importação' }),
+  ).toBeVisible();
+
+  // Leave and come back: the preview is in the list and can be resumed.
+  await page.goto('/contas');
+  await page.goto('/importacoes');
+  const row = page
+    .getByRole('table', { name: 'Histórico de importações' })
+    .getByRole('row')
+    .filter({ hasText: 'extrato-historico.csv' });
+  await expect(row).toContainText('Prévia pronta', { timeout: 30_000 });
+  await expect(row).toContainText('Conta do histórico');
+  await expect(row).toContainText('3 linhas: 3 válidas');
+  await expect(row).toContainText('Enviada em');
+  await expectNoOverflow(page);
+  await row.getByRole('button', { name: /^Continuar revisão/u }).click();
+  await expect(
+    page.getByRole('heading', { name: '3. Prévia da importação' }),
+  ).toBeFocused();
+  await expect(page.getByText('Conta: Conta do histórico')).toBeVisible();
+  await expect(
+    page.getByRole('table', { name: /Linhas da prévia/u }).getByRole('row'),
+  ).toHaveCount(4);
+  await expect(
+    page.getByRole('button', { name: 'Alterar mapeamento' }),
+  ).toHaveCount(0);
+
+  // Leaving the resumed preview keeps it; resume again and confirm.
+  await page.getByRole('button', { name: 'Voltar às importações' }).click();
+  await expect(row).toContainText('Prévia pronta');
+  await row.getByRole('button', { name: /^Continuar revisão/u }).click();
+  await page.getByRole('button', { name: 'Revisar e confirmar' }).click();
+  await page.getByRole('button', { name: 'Confirmar importação' }).click();
+  await expect(
+    page.getByRole('heading', { name: '4. Importação confirmada' }),
+  ).toBeFocused();
+  expect(await balanceOf(request, accountId)).toBe('3942.10');
+
+  // Leave again: the confirmed batch leads to its reversal.
+  await page.goto('/contas');
+  await page.goto('/importacoes');
+  await expect(row).toContainText('Confirmada em');
+  const reversal = row.getByRole('link', { name: /^Ver impacto e reverter/u });
+  await expect(reversal).toHaveAttribute(
+    'href',
+    `/importacoes/${batchId}/reverter`,
+  );
+  await reversal.click();
+  await page
+    .getByRole('button', { name: 'Continuar para a confirmação' })
+    .click({ timeout: 30_000 });
+  await page
+    .getByRole('checkbox', { name: /^Entendo que a reversão é definitiva/u })
+    .check();
+  await page.getByRole('button', { name: 'Reverter importação' }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Importação revertida' }),
+  ).toBeFocused({ timeout: 30_000 });
+  expect(await balanceOf(request, accountId)).toBe('1000.00');
+
+  await page.getByRole('link', { name: 'Importar um arquivo' }).click();
+  await expect(row).toContainText('Revertida em', { timeout: 30_000 });
+  await expect(row.getByRole('link')).toHaveCount(0);
+  await expect(row.getByRole('button')).toHaveCount(0);
+});
+
+test('the import history is paged by keyboard and explains empty, failed and expired states', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta de páginas');
+  for (let index = 0; index < 11; index += 1)
+    await stageBatch(request, accountId);
+  await signIn(context);
+  await page.goto('/importacoes');
+  const heading = page.getByRole('heading', {
+    name: 'Histórico de importações',
+  });
+  const rows = page
+    .getByRole('table', { name: 'Histórico de importações' })
+    .getByRole('row');
+  await expect(rows).toHaveCount(11, { timeout: 30_000 });
+  const newer = page.getByRole('button', { name: 'Mais recentes' });
+  const older = page.getByRole('button', { name: 'Mais antigas' });
+  await expect(newer).toBeDisabled();
+  await older.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/^Mostrando 11–/u)).toBeVisible();
+  await expect(heading).toBeFocused();
+
+  // A failed page keeps the list and can be tried again.
+  const pattern = /\/api\/imports\?/u;
+  await page.route(pattern, (route) =>
+    route.fulfill({ json: { error: 'unavailable' }, status: 503 }),
+  );
+  await newer.click();
+  const failure = page.getByText(
+    'Não foi possível carregar o histórico de importações.',
+  );
+  await expect(failure).toBeVisible();
+  await expect(rows.nth(1)).toBeVisible();
+  await page.unroute(pattern);
+  await failure.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(page.getByText(/^Mostrando 1–10 de/u)).toBeVisible();
+  await expect(failure).toHaveCount(0);
+
+  await page.route(pattern, (route) =>
+    route.fulfill({ json: { items: [], limit: 10, offset: 0, totalCount: 0 } }),
+  );
+  await page.reload();
+  await expect(page.getByText('Nenhuma importação ainda.')).toBeVisible();
+
+  await page.unroute(pattern);
+  await page.route(pattern, (route) =>
+    route.fulfill({ json: { error: 'unauthorized' }, status: 401 }),
+  );
+  await page.reload();
+  await expect(page.getByText('Seu acesso expirou.')).toBeFocused();
 });

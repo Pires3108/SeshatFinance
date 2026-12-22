@@ -1243,3 +1243,14 @@ li[tabindex='-1']:focus {
   display: inline-block;
   padding: 0.35rem 0;
 }
+/* Import history (US-080): one date per line; long file names wrap. */
+.import-history td[data-label='Datas'] > span {
+  display: block;
+}
+.forecast-page .import-history th[scope='row'] {
+  overflow-wrap: anywhere;
+}
+.import-history a {
+  display: inline-block;
+  padding: 0.35rem 0;
+}

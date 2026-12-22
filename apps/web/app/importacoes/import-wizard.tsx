@@ -21,6 +21,7 @@ import {
   type ReviewFeedback,
 } from './batch-preview';
 import { ConfirmStep } from './confirm-step';
+import { ImportHistoryList } from './import-history-list';
 import {
   isBatch,
   isBatchDetails,
@@ -868,6 +869,23 @@ export function ImportWizard(): ReactNode {
     headingRef.current?.focus();
   }
 
+  /** Back to a preview left open; its file is gone, so no remapping. */
+  function resume(batch: ImportBatch): void {
+    resetReview();
+    chooseFile(null);
+    if (fileInputRef.current !== null) fileInputRef.current.value = '';
+    replacedBatchRef.current = null;
+    setPreviewError(null);
+    setAccountId(batch.accountId);
+    setDetails({
+      batch,
+      rows: { items: [], limit: ROWS_PAGE_SIZE, offset: 0, totalCount: 0 },
+      summary: pendingSummary(batch),
+    });
+    setPhase('preview');
+    void loadRows(batch.id, 0);
+  }
+
   function accountName(accountIdToName: string): string {
     return (
       accounts.find((item) => item.account.id === accountIdToName)?.account
@@ -1042,6 +1060,15 @@ export function ImportWizard(): ReactNode {
               </form>
             )}
           </section>
+        )}
+
+        {access === 'ok' && phase === 'choose' && (
+          <ImportHistoryList
+            accounts={accounts}
+            accountsReady={accountsState === 'ready'}
+            onExpire={expire}
+            onResume={resume}
+          />
         )}
 
         {access === 'ok' && phase === 'mapping' && inspection !== null && (
@@ -1224,6 +1251,15 @@ export function ImportWizard(): ReactNode {
                   type="button"
                 >
                   {discarding ? 'Descartando…' : 'Descartar'}
+                </button>
+              )}
+              {inspection === null && details.batch.status !== 'reversed' && (
+                <button
+                  disabled={discarding || confirming || reviewBusy}
+                  onClick={startOver}
+                  type="button"
+                >
+                  Voltar às importações
                 </button>
               )}
               {details.batch.status === 'reversed' && (
