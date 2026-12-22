@@ -17,7 +17,11 @@ export function investmentEventDependencies(
         WHERE "owner_id" = ${ownerId}::uuid
           AND "transaction_id" = ANY(${[...transactionIds]}::uuid[])
         ORDER BY "created_at", "id"`;
-      return rows.map((row) => ({ ...row, kind: 'investment-event' }));
+      return rows.map((row) => ({
+        ...row,
+        dependentEntry: null,
+        kind: 'investment-event',
+      }));
     },
   };
 }

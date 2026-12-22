@@ -21,6 +21,15 @@ export type TransactionDependency = Readonly<{
   resourceId: string;
   /** The entry it rests on; null when it rests on the account balance. */
   transactionId: string | null;
+  /**
+   * The entry the dependent record wrote for itself, which the owner handles
+   * to resolve it: of a balance adjustment or a refund; null for the others.
+   */
+  dependentEntry: Readonly<{
+    id: string;
+    /** Civil date in the entry's own time zone. */
+    occurredOn: string;
+  }> | null;
 }>;
 
 /** Entries of one account, all of the same owner. */

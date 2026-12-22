@@ -8969,6 +8969,13 @@ export interface operations {
                         };
                         readonly dependencies: {
                             readonly items: readonly {
+                                /** @description The entry written by the balance adjustment or refund, to be handled to resolve it; null for the other kinds. */
+                                readonly dependentEntry: {
+                                    /** Format: uuid */
+                                    readonly id: string;
+                                    /** Format: date */
+                                    readonly occurredOn: string;
+                                } | null;
                                 /** @description The entry of the batch it rests on; null when it rests on the account balance. */
                                 readonly entry: {
                                     readonly description: string | null;

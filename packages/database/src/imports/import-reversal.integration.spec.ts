@@ -371,6 +371,12 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
       sourceTransactionId: batch.entry(2),
     });
 
+  /** The entries of these tests are in the default time zone. */
+  const civilDate = (at: Date): string =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(
+      at,
+    );
+
   /** Everything a refused or failed reversal must leave as it was. */
   async function state(batch: Confirmed): Promise<unknown> {
     return {
@@ -711,6 +717,9 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
       { kind: 'refund', resourceId: link.id, transactionId: batch.entry(1) },
     ]);
     const { id: refundEntry } = link.entry.toSnapshot();
+    expect((await impact(batch)).dependencies.items).toMatchObject([
+      { dependentEntry: { id: refundEntry, occurredOn: civilDate(now) } },
+    ]);
     await change(refundEntry, 'move-to-trash');
     expect(await reverse(batch)).toMatchObject({ reversedCount: 2 });
     await expect(
@@ -732,6 +741,15 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
         kind: 'reconciliation',
         resourceId: adjustment.id,
         transactionId: null,
+      },
+    ]);
+    expect((await impact(batch)).dependencies.items).toMatchObject([
+      {
+        dependentEntry: {
+          id: adjustment.transactionId,
+          occurredOn: civilDate(now),
+        },
+        entry: null,
       },
     ]);
     // An adjustment of another account says nothing about this batch.

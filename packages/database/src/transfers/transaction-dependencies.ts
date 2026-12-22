@@ -20,7 +20,11 @@ export function transferDependencies(
           AND ("source_transaction_id" = ANY(${[...transactionIds]}::uuid[])
             OR "destination_transaction_id" = ANY(${[...transactionIds]}::uuid[]))
         ORDER BY "created_at", "id"`;
-      return rows.map((row) => ({ ...row, kind: 'transfer' }));
+      return rows.map((row) => ({
+        ...row,
+        dependentEntry: null,
+        kind: 'transfer',
+      }));
     },
   };
 }

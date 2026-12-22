@@ -28,6 +28,7 @@ const accountA = '7c2c7a54-73fe-49a3-b0ea-19034bf22baf';
 const batchId = '3a7c1e2d-3b4f-4a6e-8d9c-0e1f2a3b4c5d';
 const entryId = '4a7c1e2d-3b4f-4a6e-8d9c-0e1f2a3b4c5d';
 const refundId = '8a7c1e2d-3b4f-4a6e-8d9c-0e1f2a3b4c5d';
+const refundEntryId = '9a7c1e2d-3b4f-4a6e-8d9c-0e1f2a3b4c5d';
 const key = '0f1d8b5e-8a3c-4d1e-9c4b-2b0b6b3f9a10';
 const otherKey = '6b8d2f3e-4c5a-4b7f-9e0d-1f2a3b4c5d6e';
 
@@ -220,12 +221,18 @@ describe('US-080 import batch reversal (HTTP)', () => {
 
   it('lists the blocking links and refuses the reversal without exposing them in the error', async () => {
     store.dependencies = [
-      { kind: 'refund', resourceId: refundId, transactionId: entryId },
+      {
+        dependentEntry: { id: refundEntryId, occurredOn: '2026-12-02' },
+        kind: 'refund',
+        resourceId: refundId,
+        transactionId: entryId,
+      },
     ];
     expect((await impact()).json()).toMatchObject({
       dependencies: {
         items: [
           {
+            dependentEntry: { id: refundEntryId, occurredOn: '2026-12-02' },
             entry: {
               description: 'Synthetic market',
               id: entryId,

@@ -184,13 +184,24 @@ describe('import batch reversal (US-080, RF-080)', () => {
 
   it('lists each dependency with its entry, or none for the account balance', async () => {
     store.dependencies = [
-      { kind: 'refund', resourceId: 'refund-1', transactionId: 't-1' },
-      { kind: 'reconciliation', resourceId: 'adj-1', transactionId: null },
+      {
+        dependentEntry: { id: 't-9', occurredOn: '2026-12-01' },
+        kind: 'refund',
+        resourceId: 'refund-1',
+        transactionId: 't-1',
+      },
+      {
+        dependentEntry: { id: 't-8', occurredOn: '2026-12-02' },
+        kind: 'reconciliation',
+        resourceId: 'adj-1',
+        transactionId: null,
+      },
     ];
     expect(await impact()).toMatchObject({
       dependencies: {
         items: [
           {
+            dependentEntry: { id: 't-9', occurredOn: '2026-12-01' },
             entry: {
               description: 'Synthetic t-1',
               id: 't-1',
@@ -199,7 +210,12 @@ describe('import batch reversal (US-080, RF-080)', () => {
             kind: 'refund',
             resourceId: 'refund-1',
           },
-          { entry: null, kind: 'reconciliation', resourceId: 'adj-1' },
+          {
+            dependentEntry: { id: 't-8', occurredOn: '2026-12-02' },
+            entry: null,
+            kind: 'reconciliation',
+            resourceId: 'adj-1',
+          },
         ],
         totalCount: 2,
       },
@@ -209,6 +225,7 @@ describe('import batch reversal (US-080, RF-080)', () => {
 
   it('bounds the list and keeps the exact total', async () => {
     store.dependencies = Array.from({ length: 130 }, (_, index) => ({
+      dependentEntry: null,
       kind: 'refund' as const,
       resourceId: `refund-${String(index)}`,
       transactionId: 't-1',
@@ -279,7 +296,12 @@ describe('import batch reversal (US-080, RF-080)', () => {
       ImportBatchNotFoundError,
     );
     store.dependencies = [
-      { kind: 'transfer', resourceId: 'transfer-1', transactionId: 't-1' },
+      {
+        dependentEntry: null,
+        kind: 'transfer',
+        resourceId: 'transfer-1',
+        transactionId: 't-1',
+      },
     ];
     await expect(reverse()).rejects.toMatchObject({
       dependencies: store.dependencies,

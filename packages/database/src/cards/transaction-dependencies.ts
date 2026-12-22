@@ -17,7 +17,11 @@ export function cardSettlementDependencies(
         WHERE "owner_id" = ${ownerId}::uuid
           AND "transaction_id" = ANY(${[...transactionIds]}::uuid[])
         ORDER BY "created_at", "id"`;
-      return rows.map((row) => ({ ...row, kind: 'card-settlement' }));
+      return rows.map((row) => ({
+        ...row,
+        dependentEntry: null,
+        kind: 'card-settlement',
+      }));
     },
   };
 }

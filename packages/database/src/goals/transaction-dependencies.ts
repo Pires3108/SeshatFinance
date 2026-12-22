@@ -24,7 +24,11 @@ export function goalContributionDependencies(
           AND line."owner_id" = ${ownerId}::uuid
           AND line."source_transaction_id" = ANY(${[...transactionIds]}::uuid[])
         ORDER BY line."source_transaction_id", line."position"`;
-      return rows.map((row) => ({ ...row, kind: 'goal-contribution' }));
+      return rows.map((row) => ({
+        ...row,
+        dependentEntry: null,
+        kind: 'goal-contribution',
+      }));
     },
   };
 }
