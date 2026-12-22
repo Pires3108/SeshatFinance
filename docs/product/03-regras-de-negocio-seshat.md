@@ -60,7 +60,7 @@
 - **RN-041:** reversão de lote é integral e atômica.
 - **RN-042:** edição descritiva não bloqueia reversão; vínculo financeiro, conciliação, transferência, reembolso, parcela, meta ou referência externa bloqueia.
 - **RN-043:** reversão retira movimentações dos saldos e preserva auditoria.
-- **RN-044:** o arquivo original não é retido; metadados e resultados do lote são.
+- **RN-044:** o arquivo original não é retido; metadados e resultados do lote são. Exceção temporária: o PDF escaneado que precisa de OCR fica cifrado por no máximo 1 hora e é apagado assim que o processamento termina (ADR-052).
 - **RN-045:** exportações incluem somente dados autorizados ao solicitante.
 
 ## 7. Exclusão, retenção e grupos
@@ -76,7 +76,7 @@
 
 ## 8. Notificações e segurança
 
-- **RN-054:** notificações financeiras são configuráveis; avisos de segurança não podem ser totalmente desativados.
+- **RN-054:** notificações organizacionais (saldo negativo, fatura de cartão, obrigação e meta) são configuráveis por tipo; avisos de segurança ficam sempre ativos. O texto não traz valores financeiros e a retenção é de 90 dias (ADR-054).
 - **RN-055:** a central interna não envia alertas do sistema operacional na primeira versão.
 - **RN-056:** dados sensíveis permanecem mascarados por padrão.
 - **RN-057:** ações destrutivas exigem confirmação proporcional; eliminação de conta exige reautenticação.

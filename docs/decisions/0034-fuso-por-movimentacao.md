@@ -22,3 +22,15 @@ As visões temporais agrupam cada movimentação pelo próprio fuso. Instantes e
 - `from` e `to` da resposta continuam descrevendo o período no fuso atual do perfil.
 - Em uma mesma visão podem coexistir horários em fusos diferentes; a interface indica o fuso quando ele difere do atual.
 - O registro de movimentações pela web ainda converte o horário informado pelo fuso do navegador. Esse comportamento é anterior e não faz parte desta decisão.
+
+## Adendo de 22/12/2026 — movimentações arquivadas na visão do período
+
+**Status:** decisão do product owner (D4), aceita em 22/12/2026. Implementação pendente. Resolve a pendência aberta na Sprint 11 sobre a INV-010.
+
+**Regra.** As visões diária, semanal e mensal (RF-067 a RF-069) incluem as movimentações arquivadas, na lista e nos totais do período, como já fazem o diário (ADR-049), as séries (ADR-050) e o saldo. A lixeira continua fora (RN-005, INV-009).
+
+**O que não muda.** O fuso por movimentação, os limites do período e a separação por moeda. O pagamento de fatura e a perna em conta de aporte ou resgate continuam listados e fora de receitas e despesas (INV-015, ADR-044).
+
+**Situação do código.** `PrismaTransactionRepository.listWithTimeZoneForOwnerBetween` ainda lê só `lifecycle = 'active'`. Até a correção, uma movimentação arquivada some da visão do período. A correção precisa de um teste de regressão que arquive uma movimentação e confira a lista e os totais do período.
+
+**Referências:** RF-067 a RF-069; RN-005; CA-004; INV-009, INV-010; RII-012; ADR-049, ADR-050; US-030.

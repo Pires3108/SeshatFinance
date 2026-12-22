@@ -82,7 +82,9 @@ Registro enviado à lixeira deixa de afetar saldo, patrimônio, orçamento e gr�
 
 Arquivar conta ou movimentação não remove seu efeito dos períodos em que esteve válida.
 
-**Referências:** RF-017; RN-005; RNF-055.
+**Verificação:** a movimentação arquivada compõe o saldo, o diário, as séries e as visões diária, semanal e mensal. A inclusão nas visões do período foi decidida em 22/12/2026 e está pendente de implementação (ADR-034).
+
+**Referências:** RF-017, RF-067 a RF-069; RN-005; RNF-055; ADR-034.
 
 ### INV-011 — Ajuste fecha a diferença
 
@@ -314,9 +316,9 @@ Após confirmação da eliminação da conta, nenhuma nova sessão ou operação
 
 ### INV-044 — Retenção segue o estado
 
-Histórico arquivado permanece enquanto a conta existir; lixeira comum retém por 30 dias; projeção opcional vencida segue 14 dias para arquivo e três meses de retenção.
+Histórico arquivado permanece enquanto a conta existir; lixeira comum retém por 30 dias; projeção opcional vencida segue 14 dias para arquivo e três meses de retenção. Notificação interna é retida por 90 dias. PDF escaneado que precisa de OCR é retido cifrado até o fim do processamento, por no máximo 1 hora.
 
-**Referências:** RNF-055 a RNF-058.
+**Referências:** RF-079, RF-085; RN-044, RN-054; RNF-055 a RNF-058; ADR-052, ADR-054.
 
 ### INV-045 — Backup restaurado é consistente
 

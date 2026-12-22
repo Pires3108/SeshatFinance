@@ -119,6 +119,7 @@ Este registro preserva decisões que não podem ser inferidas com segurança dur
 - **Risco:** as visões diária, semanal e mensal não definem qual fuso converte o instante da movimentação em data civil, qual dia inicia a semana nem a convenção dos limites do período. Inferir esses pontos pode omitir ou duplicar movimentações próximas à meia-noite, à mudança de mês ou a transições de horário de verão.
 - **Decisão:** usar o fuso IANA configurado no perfil do titular, com padrão `America/Sao_Paulo`, para converter instantes em datas civis. A semana começa no domingo. Cada período é convertido em intervalo semiaberto de instantes `[início, fim)`, com o fim calculado como o início civil do período seguinte no mesmo fuso. Ao mudar de fuso, o titular escolhe explicitamente entre reinterpretar os itens existentes no novo fuso ou aplicar o novo fuso somente aos novos itens; a escolha é persistida e auditável. Instantes permanecem em UTC e datas civis preservam sua natureza. Totais permanecem separados por moeda e usam aritmética Decimal. Decisão registrada em 27/09/2026 em SESHAT-46 e confirmada pelo usuário em 04/11/2026; substitui a regra provisória de semana iniciada na segunda-feira e de reagrupamento sem escolha aplicada na integração do PR #172.
 - **Verificação:** cobrir períodos adjacentes, início de semana no domingo, viradas de mês, transições de horário de verão, validação IANA, as duas opções de mudança de fuso com persistência e auditoria, e ausência de soma entre moedas.
+- **Complemento de 22/12/2026:** por decisão do product owner, as visões do período incluem as movimentações arquivadas, como o diário, as séries e o saldo (INV-010). A regra está no adendo da [ADR-034](../decisions/0034-fuso-por-movimentacao.md); a mudança no código está pendente.
 
 ### RII-013 — Conteúdo sensível e expiração da auditoria
 
@@ -188,13 +189,13 @@ Este registro preserva decisões que não podem ser inferidas com segurança dur
 
 ### RII-020 — Semântica civil das recorrências e dos eventos futuros
 
-- **Estado:** decidido em 30/11/2026 e registrado no [ADR-045](../decisions/0045-recorrencias-e-eventos-futuros.md); aplicado nas US-059 a US-064. As notificações de vencimento seguem abertas no RII-023.
+- **Estado:** decidido em 30/11/2026 e registrado no [ADR-045](../decisions/0045-recorrencias-e-eventos-futuros.md); aplicado nas US-059 a US-064. As notificações de vencimento foram decididas em 22/12/2026 (RII-023, [ADR-054](../decisions/0054-notificacoes-internas.md)), com implementação pendente.
 - **Referências:** RF-036, RF-037, RF-057 a RF-063; RN-027 a RN-030; US-059 a US-064; INV-020, INV-021, INV-023 e INV-024.
 - **Risco:** as regras não definem o fuso horário autoritativo, a ancoragem de uma recorrência mensal em meses curtos, o primeiro dia da semana, a interpretação de recorrências personalizadas nem os limites inclusivos de início, fim e quantidade de ocorrências. Também não determinam se o prazo de 14 dias para arquivamento de evento opcional usa data civil ou instante. Inferir essas regras pode gerar, omitir ou arquivar projeções em datas diferentes das declaradas pelo usuário.
 - **Decisão necessária:** aprovar o modelo de tempo civil, as regras de ajuste de dia inexistente, a semântica de cada frequência e recorrência personalizada, os limites de início/fim/contagem e o critério temporal para vencimento e arquivamento. A confirmação de um evento também depende da política de idempotência do RII-017.
 - **Decisão:** fuso IANA do perfil copiado para a regra ou o evento no cadastro; ocorrências calculadas a partir da âncora; dia inexistente usa o último dia válido, com opção de omitir; semana começa no domingo; "personalizada" é a cada N dias, semanas, meses ou anos; início, fim e quantidade inclusivos; projeção calculada na leitura no horizonte `[hoje, hoje + 12 meses)`; opcional vencido sai da lista ativa após 48 horas e tem o arquivo persistido após 14 dias; obrigação vencida permanece pendente; confirmação declarada segue a idempotência do ADR-035.
-- **Evidência da Sprint 10:** [matriz 19](../quality/19-matriz-de-rastreabilidade-s10-recorrencias.md), PRs #217 a #220, #222 e #223; propriedades 8/8, integração PostgreSQL 15/15 e 51/51 mutantes eliminados na US-064. A linha RF-086/CA-011 permanece bloqueada pelo RII-023.
-- **Limite atual:** não materializar ocorrências; parcelas e metas não entram na projeção até os RII-015 e RII-019; não persistir notificações de vencimento até o RII-023; a purga após três meses fica para a US-101.
+- **Evidência da Sprint 10:** [matriz 19](../quality/19-matriz-de-rastreabilidade-s10-recorrencias.md), PRs #217 a #220, #222 e #223; propriedades 8/8, integração PostgreSQL 15/15 e 51/51 mutantes eliminados na US-064. A linha RF-086/CA-011 ficou bloqueada pelo RII-023 na sprint; a decisão de 22/12/2026 a libera para as US-086 e US-087.
+- **Limite atual:** não materializar ocorrências; parcelas e metas não entram na projeção até os RII-015 e RII-019; notificações de vencimento seguem a ADR-054 e ainda não estão implementadas; a purga após três meses fica para a US-101.
 - **Decisão de escopo da US-020 (18/10/2026):** o aceite do saldo contábil nesta história cobre saldo inicial e lançamentos efetivos elegíveis, sem criar um modelo provisório de projeções. A prova de que eventos projetados não alteram o saldo efetivo fica na US-059, quando o modelo de projeções existir; esta decisão não fecha a RII-020.
 
 ### RII-021 — Contrato de portabilidade e datas da exportação
@@ -215,11 +216,12 @@ Este registro preserva decisões que não podem ser inferidas com segurança dur
 
 ### RII-023 — Semântica e ciclo de vida das notificações internas
 
-- **Estado:** aberto.
+- **Estado:** decidido em 22/12/2026 e registrado no [ADR-054](../decisions/0054-notificacoes-internas.md); implementação pendente nas US-086 e US-087 e na parte notificável da US-063 (SESHAT-79).
 - **Referências:** RF-085 a RF-087; RN-054 a RN-056; US-086; US-087.
 - **Risco:** os requisitos pedem uma central e preferências de notificações, mas não definem o catálogo e o versionamento dos tipos de alerta, seus estados de leitura, ocultação ou arquivamento, os padrões de preferência, quais avisos financeiros ou de segurança são críticos e não podem ser desativados, nem as regras de deduplicação, reemissão, retenção, mascaramento e vínculo com o evento de origem. Inferir essas regras pode silenciar um aviso crítico, duplicar alertas, reter conteúdo financeiro sensível ou apontar para um recurso que a pessoa não pode mais acessar.
 - **Decisão necessária:** aprovar tipos e severidades, estados e transições, padrões de preferência, avisos obrigatórios, deduplicação e reemissão, prazo de retenção, conteúdo permitido e mascaramento, autorização para o recurso vinculado e comportamento depois de arquivar, restaurar ou remover a origem.
-- **Limite atual:** não persistir central, preferências, gatilhos, contadores ou links de notificação até a decisão. A auditoria financeira append-only existente permanece independente e não deve ser usada como central de notificações por inferência.
+- **Decisão:** quatro tipos (saldo negativo, fatura de cartão, obrigação e meta); "próximo" significa 3 dias antes; estados não lida e lida; retenção de 90 dias; texto sem valores financeiros; avisos de segurança sempre ligados e tipos organizacionais desligáveis. Deduplicação, reemissão, padrões, mascaramento e comportamento da origem estão no ADR-054 como definição técnica, não decidida pelo product owner.
+- **Limite atual:** a lista de eventos que geram aviso de segurança ainda não foi aprovada; não criar avisos desse tipo por inferência. A auditoria financeira append-only existente permanece independente e não deve ser usada como central de notificações por inferência.
 
 ### RII-024 — Vulnerabilidades transitivas da linha atual do Prisma
 
