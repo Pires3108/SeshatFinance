@@ -125,4 +125,59 @@ describe('web session proxy', () => {
       expect.objectContaining({ headers: { Cookie: cookie } }),
     );
   });
+
+  it('forwards a bounded browser User-Agent on login and nothing else', async () => {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response(null, {
+          status: 204,
+          headers: { 'Set-Cookie': cookie },
+        }),
+      ),
+    );
+    globalThis.fetch = fetchMock;
+    const login = async (userAgent: string): Promise<unknown> => {
+      const input = request('POST', credentials);
+      input.headers.set('User-Agent', userAgent);
+      input.headers.set('X-Unrelated', 'synthetic');
+      expect((await POST(input)).status).toBe(204);
+      const call = fetchMock.mock.lastCall as [URL, RequestInit];
+      return call[1].headers;
+    };
+    const json = { 'Content-Type': 'application/json' };
+    expect(await login('Synthetic/1.0 (Windows NT 10.0)')).toEqual({
+      ...json,
+      'User-Agent': 'Synthetic/1.0 (Windows NT 10.0)',
+    });
+    expect(await login('a'.repeat(2000))).toEqual({
+      ...json,
+      'User-Agent': 'a'.repeat(512),
+    });
+    expect(await login('Synthetic\u00e9')).toEqual(json);
+  });
+
+  it.each([
+    ['POST', POST, credentials],
+    ['DELETE', DELETE, undefined],
+  ])('refuses a %s from another origin', async (method, handler, body) => {
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock;
+    const input = request(method, body, cookie);
+    input.headers.set('Origin', 'https://attacker.example.test');
+    const response = await handler(input);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'forbidden' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('accepts a login from the own origin', async () => {
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(null, { status: 204, headers: { 'Set-Cookie': cookie } }),
+      );
+    const input = request('POST', credentials);
+    input.headers.set('Origin', 'http://localhost:3000');
+    expect((await POST(input)).status).toBe(204);
+  });
 });

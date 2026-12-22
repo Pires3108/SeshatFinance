@@ -234,12 +234,34 @@ export {
 export {
   InvalidOpaqueSessionError,
   OpaqueSessionService,
+  OwnedSessionNotFoundError,
+  SESSION_ABSOLUTE_LIMIT_MS,
+  SESSION_CLOCK_SKEW_TOLERANCE_MS,
+  SESSION_INACTIVITY_LIMIT_MS,
   isSessionActive,
+  isWithinSessionLimits,
+  type ActiveSession,
   type IssuedOpaqueSession,
+  type ListedOpaqueSession,
   type OpaqueSession,
   type OpaqueSessionRepository,
   type OpaqueSessionTokenService,
 } from './auth/opaque-session.js';
+export {
+  securityEventActions,
+  type SecurityEvent,
+  type SecurityEventAction,
+  type SecurityEventCorrelation,
+} from './auth/security-event.js';
+export {
+  identifySessionDevice,
+  sessionBrowsers,
+  sessionOperatingSystems,
+  unidentifiedSessionDevice,
+  type SessionBrowser,
+  type SessionDevice,
+  type SessionOperatingSystem,
+} from './auth/session-device.js';
 export {
   RegisterUserUseCase,
   type IdentityRegistrationGateway,

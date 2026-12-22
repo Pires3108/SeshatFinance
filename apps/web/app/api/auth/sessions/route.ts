@@ -1,32 +1,14 @@
 import { NextResponse } from 'next/server';
 
-const API_PATH = '/api/v1/auth/sessions';
+import { errorResponse } from '../../../../lib/forward-to-api';
+import {
+  isForeignOrigin,
+  isSafeSessionCookie,
+  sessionsApiUrl,
+  userAgentHeader,
+} from './session-proxy';
 
 type Credentials = Readonly<{ email: string; password: string }>;
-
-function isSafeSessionCookie(
-  cookie: string | null,
-  operation: 'login' | 'logout',
-): cookie is string {
-  if (cookie === null || /[\r\n,]/u.test(cookie)) return false;
-  const parts = cookie.split(';').map((part) => part.trim());
-  const expectedValue = operation === 'login' ? '[A-Za-z0-9_-]{43}' : '';
-  if (
-    !new RegExp(`^__Host-seshat_session=${expectedValue}$`, 'u').test(
-      parts[0] ?? '',
-    )
-  )
-    return false;
-  const attributes = parts.slice(1).map((part) => part.toLowerCase());
-  const expectedAge = operation === 'login' ? 'max-age=43200' : 'max-age=0';
-  return (
-    attributes.length === 5 &&
-    new Set(attributes).size === 5 &&
-    ['httponly', 'secure', 'samesite=lax', 'path=/', expectedAge].every(
-      (attribute) => attributes.includes(attribute),
-    )
-  );
-}
 
 function isCredentials(value: unknown): value is Credentials {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
@@ -42,14 +24,8 @@ function isCredentials(value: unknown): value is Credentials {
   );
 }
 
-function apiUrl(): URL {
-  return new URL(
-    API_PATH,
-    process.env.SESHAT_API_URL ?? 'http://localhost:3001',
-  );
-}
-
 export async function POST(request: Request): Promise<NextResponse> {
+  if (isForeignOrigin(request)) return errorResponse('forbidden');
   let input: unknown;
   try {
     input = await request.json();
@@ -60,9 +36,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'invalid_input' }, { status: 400 });
   }
   try {
-    const upstream = await fetch(apiUrl(), {
+    const upstream = await fetch(sessionsApiUrl(), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...userAgentHeader(request),
+      },
       body: JSON.stringify(input),
       cache: 'no-store',
     });
@@ -87,7 +66,7 @@ export async function POST(request: Request): Promise<NextResponse> {
 
 export async function GET(request: Request): Promise<NextResponse> {
   try {
-    const upstream = await fetch(apiUrl(), {
+    const upstream = await fetch(sessionsApiUrl(), {
       method: 'GET',
       headers: { Cookie: request.headers.get('cookie') ?? '' },
       cache: 'no-store',
@@ -102,8 +81,9 @@ export async function GET(request: Request): Promise<NextResponse> {
 }
 
 export async function DELETE(request: Request): Promise<NextResponse> {
+  if (isForeignOrigin(request)) return errorResponse('forbidden');
   try {
-    const upstream = await fetch(apiUrl(), {
+    const upstream = await fetch(sessionsApiUrl(), {
       method: 'DELETE',
       headers: { Cookie: request.headers.get('cookie') ?? '' },
       cache: 'no-store',
