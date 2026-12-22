@@ -121,6 +121,12 @@ export const navigationCatalog: readonly NavigationEntry[] = [
     description: 'Fuso horário, feriados e apresentação de reembolsos.',
     keywords: ['configurações', 'fuso horário', 'feriados', 'reembolso'],
   },
+  {
+    route: '/seguranca',
+    label: 'Segurança',
+    description: 'Sessões ativas e encerramento de acesso.',
+    keywords: ['sessões', 'sessão', 'dispositivos', 'acesso', 'sair'],
+  },
 ];
 
 /**

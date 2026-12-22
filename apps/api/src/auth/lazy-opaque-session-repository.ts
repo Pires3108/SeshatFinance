@@ -17,9 +17,9 @@ export class LazyOpaqueSessionRepository implements OpaqueSessionRepository {
   }
 
   public create(
-    session: Parameters<OpaqueSessionRepository['create']>[0],
+    ...args: Parameters<OpaqueSessionRepository['create']>
   ): Promise<void> {
-    return this.repository.create(session);
+    return this.repository.create(...args);
   }
 
   public findByTokenHash(
@@ -32,19 +32,34 @@ export class LazyOpaqueSessionRepository implements OpaqueSessionRepository {
     return this.repository.touchIfActive(id, seenAt);
   }
 
-  public revoke(id: string, revokedAt: Date): Promise<void> {
-    return this.repository.revoke(id, revokedAt);
+  public listActiveForUser(
+    userId: string,
+    at: Date,
+  ): ReturnType<OpaqueSessionRepository['listActiveForUser']> {
+    return this.repository.listActiveForUser(userId, at);
+  }
+
+  public revokeCurrent(
+    ...args: Parameters<OpaqueSessionRepository['revokeCurrent']>
+  ): Promise<void> {
+    return this.repository.revokeCurrent(...args);
+  }
+
+  public revokeOwned(
+    ...args: Parameters<OpaqueSessionRepository['revokeOwned']>
+  ): Promise<boolean> {
+    return this.repository.revokeOwned(...args);
   }
 
   public revokeOthers(
-    userId: string,
-    exceptId: string,
-    revokedAt: Date,
+    ...args: Parameters<OpaqueSessionRepository['revokeOthers']>
   ): Promise<void> {
-    return this.repository.revokeOthers(userId, exceptId, revokedAt);
+    return this.repository.revokeOthers(...args);
   }
 
-  public revokeAll(userId: string, revokedAt: Date): Promise<void> {
-    return this.repository.revokeAll(userId, revokedAt);
+  public revokeAll(
+    ...args: Parameters<OpaqueSessionRepository['revokeAll']>
+  ): Promise<void> {
+    return this.repository.revokeAll(...args);
   }
 }
