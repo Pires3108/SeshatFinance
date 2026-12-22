@@ -149,7 +149,7 @@ A primeira versão será uma aplicação web responsiva e instalável como PWA, 
 ### 4.13 Notificações, auditoria e recuperação
 
 - **RF-085 — Central interna:** apresentar notificações somente dentro da aplicação, com ligação para a página e o registro relacionados, estados não lida e lida, retenção de 90 dias e texto sem valores financeiros (ADR-054).
-- **RF-086 — Gatilhos:** notificar saldo negativo, fechamento e vencimento de fatura, obrigação futura próxima ou vencida e meta com prazo próximo. "Próximo" significa 3 dias antes (ADR-054).
+- **RF-086 — Gatilhos:** notificar saldo negativo, fechamento e vencimento de fatura, obrigação futura próxima ou vencida e meta com prazo próximo. "Próximo" significa que faltam até 3 dias. As condições exatas de cada gatilho são definição técnica da ADR-054, não decidida pelo product owner.
 - **RF-087 — Preferências:** permitir ativar ou desativar os tipos organizacionais (saldo negativo, fatura de cartão, obrigação e meta). Avisos de segurança ficam sempre ativos (ADR-054).
 - **RF-088 — Auditoria:** registrar autenticação, alterações financeiras, importações, exportações, permissões e exclusões com autor, data, ação e valores relevantes.
 - **RF-089 — Histórico:** permitir ao usuário consultar o histórico de seus dados e, em grupo, permitir consulta conforme papel.

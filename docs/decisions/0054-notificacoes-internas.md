@@ -28,21 +28,25 @@ Os eventos vêm do RF-086 e do CA-011. As condições exatas são **definição 
 | Saldo negativo   | O saldo contábil de uma conta ativa passa a ser menor que zero.                                                                                 |
 | Fatura de cartão | Faltam até 3 dias para o fechamento previsto de uma fatura aberta, ou para o vencimento efetivo de uma fatura com obrigação remanescente.       |
 | Obrigação        | Faltam até 3 dias para o vencimento de uma obrigação pendente e, de novo, quando ela vence sem resolução. Evento opcional não gera notificação. |
-| Meta             | Faltam até 3 dias para o prazo de uma meta que não está concluída, pausada nem arquivada.                                                       |
+| Meta             | Faltam até 3 dias para o prazo de uma meta em andamento, com situação disponível.                                                               |
 
 ### Definição técnica, não decidida pelo product owner
 
 Os itens abaixo preenchem detalhes que a decisão deixou abertos, com a opção mais conservadora compatível com os requisitos existentes. Podem ser revistos sem mudar a decisão acima.
 
 - **Contagem dos 3 dias.** São dias civis corridos, no fuso já usado pelo registro de origem: o do perfil para fatura (ADR-041) e meta (ADR-043), e o da regra ou do evento para obrigação (ADR-045). O aviso é criado na primeira verificação entre o terceiro dia anterior e o próprio dia, inclusive. Um registro criado já dentro da janela também gera aviso.
+- **Meta sem cotação válida.** A situação da meta fica indisponível (RN-070), então não há aviso. Se a cotação passar a existir ainda dentro da janela, o aviso é criado.
+- **Obrigação já vencida no cadastro.** Uma ocorrência com vencimento anterior ao cadastro da regra ou do evento não gera aviso. Assim, uma regra com início no passado não cria vários avisos de uma vez. Essas ocorrências continuam na lista de pendências como vencidas (INV-024).
 - **Fatura e `attention_days`.** Os 3 dias valem só para a notificação. O estado de atenção da fatura mantém sua antecedência própria, de 5 dias por padrão e configurável por cartão (ADR-041).
 - **Deduplicação.** Há no máximo uma notificação por titular, tipo, gatilho, registro de origem e data de referência, garantida por restrição única no banco. Mudar a data de referência permite um novo aviso.
 - **Avisos repetidos.** Não há lembrete periódico. O saldo negativo gera um aviso por episódio, e um novo só é possível depois que o saldo volta a zero ou mais. Marcar como lida não provoca outro aviso.
-- **Deduplicação depois da retenção.** Enquanto a condição persistir, fica uma marca mínima, sem texto, com a chave de deduplicação. Assim, uma obrigação vencida há mais de 90 dias não volta a notificar.
-- **Preferências.** Os quatro tipos começam ligados. Desligar um tipo impede novos avisos e preserva os existentes. Religar não recria avisos de condições já encerradas. A preferência nunca esconde o estado no próprio registro (ADR-041) nem impede uma ação, como o fechamento manual da fatura (RN-022).
+- **Deduplicação depois da retenção.** Enquanto a condição persistir, fica uma marca mínima, sem texto, com a chave de deduplicação. Assim, uma obrigação vencida há mais de 90 dias não volta a notificar. A marca guarda só tipo, gatilho, id da origem e data de referência.
+- **Exclusão da marca.** Vencida a notificação, a marca é apagada quando a condição termina (obrigação resolvida, fatura quitada ou fechada, saldo de volta a zero ou mais, meta concluída ou com novo prazo). Ela também é apagada quando a origem é eliminada ou a conta do usuário é eliminada. Com a origem na lixeira, a marca fica até a restauração ou a eliminação.
+- **Preferências.** Os quatro tipos começam ligados. Desligar um tipo impede novos avisos e preserva os existentes. Religar não gera aviso para um gatilho ocorrido enquanto o tipo estava desligado, mesmo que a condição persista; só os gatilhos seguintes notificam. A mesma regra vale para condições que já existiam quando a funcionalidade entrar em operação. A preferência nunca esconde o estado no próprio registro (ADR-041) nem impede uma ação, como o fechamento manual da fatura (RN-022).
 - **Leitura.** A única transição é de não lida para lida, por ação do titular, e repeti-la não tem efeito. Listar não marca como lida. Não há ocultação, arquivamento nem exclusão manual.
 - **Prazo de retenção.** Os 90 dias contam da criação, para lidas e não lidas. Depois disso, o worker exclui a notificação. A eliminação da conta exclui tudo, conforme a RN-048.
 - **Texto.** É um modelo fixo por gatilho, com a data de referência. Não inclui descrição, nome de conta, cartão, entidade ou meta, nem número de conta. O detalhe só aparece no registro vinculado. A data é absoluta, para que o texto não envelheça.
+- **Privacidade operacional.** Logs, erros, métricas e mensagens da fila não carregam saldos, texto de notificação nem descrição da origem. Levam só identificadores opacos, tipo, gatilho, resultado e correlação.
 - **Vínculo e autorização.** A notificação guarda o tipo e o id do registro, nunca uma cópia dele. O acesso é conferido de novo na abertura, e a notificação de outro titular retorna 404.
 - **Origem na lixeira, eliminada ou resolvida.** Um registro na lixeira ou eliminado não gera avisos. Os avisos existentes ficam até o fim da retenção e indicam que o registro está indisponível, sem dizer o que ele era. Restaurar a origem reativa o vínculo, sem novo aviso para a mesma chave. Resolver a origem não apaga nem altera o aviso.
 - **Avisos de segurança.** São uma categoria à parte, sem opção de desligar, com os mesmos estados, retenção e restrição de conteúdo. A lista de eventos de segurança que geram aviso não foi aprovada e não é definida aqui.
@@ -64,6 +68,6 @@ Os itens abaixo preenchem detalhes que a decisão deixou abertos, com a opção 
 
 ## Referências e rastreabilidade
 
-RF-061, RF-085 a RF-087; RN-001, RN-022, RN-028, RN-048, RN-054 a RN-056; CA-011, CA-026; INV-001, INV-024, INV-036, INV-044; RII-023; ADR-036, ADR-037, ADR-039, ADR-041, ADR-043, ADR-045; US-063 (SESHAT-79), US-086, US-087, US-101.
+RF-061, RF-085 a RF-087; RN-001, RN-022, RN-028, RN-048, RN-054 a RN-056, RN-070; RNF-019; CA-011, CA-026; INV-001, INV-024, INV-036, INV-044; RII-023; ADR-036, ADR-037, ADR-039, ADR-041, ADR-043, ADR-045; US-063 (SESHAT-79), US-086, US-087, US-101.
 
-A implementação deve comprovar, com relógio injetado, os limites de 3 e de 90 dias, a deduplicação sob concorrência e depois da retenção, o isolamento entre titulares, a ausência de valores no texto e a impossibilidade de desligar avisos de segurança.
+A implementação deve comprovar, com relógio injetado, os limites de 3 e de 90 dias, a deduplicação sob concorrência e depois da retenção, o isolamento entre titulares, a ausência de valores no texto, a ausência de saldos, textos de notificação e descrições da origem em logs, erros, métricas e mensagens da fila, a ausência de rajada para obrigações já vencidas no cadastro, a exclusão das marcas de deduplicação e a impossibilidade de desligar avisos de segurança.

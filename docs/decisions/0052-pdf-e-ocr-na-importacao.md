@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceita em 22/12/2026 por decisão do product owner (D1), para as US-077 e US-078. Implementação pendente. Altera a [ADR-051](0051-importacao-estruturada.md) somente para o PDF escaneado que precisa de OCR; todo o resto da ADR-051 continua valendo.
+Aceita em 22/12/2026 por decisão do product owner (D1), para as US-077 e US-078. Implementação pendente. A entrada da US-078 em produção está bloqueada por uma decisão em aberto do product owner (ver "Decisão em aberto"). Altera a [ADR-051](0051-importacao-estruturada.md) somente para o PDF escaneado que precisa de OCR; todo o resto da ADR-051 continua valendo.
 
 ## Contexto
 
@@ -19,23 +19,50 @@ O RF-074 pede a importação de PDF digital e de PDF escaneado com OCR. A ADR-05
 
 Os itens abaixo preenchem detalhes que a decisão deixou abertos, com a opção mais conservadora compatível com os requisitos existentes. Podem ser revistos sem mudar a decisão acima.
 
-- **Quando o PDF precisa de OCR.** A API tenta primeiro ler o texto em memória. Só há gravação quando alguma página com conteúdo não tem texto extraível. Um PDF misto segue inteiro para o OCR: nenhuma página é ignorada em silêncio. Arquivo recusado na validação (RNF-030) nunca é gravado.
-- **Limites.** Continuam os 5 MiB e as 10 000 linhas da ADR-051.
+- **Quando o PDF precisa de OCR.** A API tenta primeiro ler o texto em memória. Um PDF com qualquer texto extraível é digital e nunca é armazenado. O OCR só se aplica quando nenhuma página tem texto extraível. Esta regra fica dentro da aprovação, porque guarda o menor número possível de arquivos.
+- **PDF misto.** Segue a regra do digital. As páginas que só têm imagem não são lidas, e o usuário é informado de quais são antes da confirmação. Nenhuma página é ignorada em silêncio.
+- **Limites.** Continuam os 5 MiB e as 10 000 linhas da ADR-051 (ver "Desvio do RNF-010"). Arquivo recusado na validação (RNF-030) nunca é gravado.
 - **Cifra.** A API cifra em memória, antes da gravação, com AES-256-GCM e nonce aleatório por arquivo. O id do lote e o do titular entram como dados autenticados, para que um conteúdo não possa ser trocado entre lotes.
-- **Chave.** É um segredo próprio, fornecido por ambiente à API e ao worker, fora do código e do banco (RNF-031). O identificador da chave acompanha os bytes cifrados, para permitir rotação. Sem chave válida, o PDF escaneado é recusado: nunca há gravação em claro. Os outros formatos continuam funcionando.
-- **Prazo.** A hora conta a partir da gravação dos bytes. A validade é de 50 minutos e a limpeza roda ao menos a cada 5 minutos, na API e no worker, para que a exclusão ocorra dentro da hora. Bytes vencidos nunca são decifrados. O prazo vale também para um lote na fila, em execução ou à espera de nova tentativa.
+- **Chave.** É um segredo próprio, fornecido por ambiente à API e ao worker, fora do código e do banco (RNF-031). O identificador da chave acompanha os bytes cifrados, para permitir rotação. A chave antiga é destruída depois da rotação, assim que não houver bytes cifrados com ela. Sem chave válida, o PDF escaneado é recusado: nunca há gravação em claro. Os outros formatos continuam funcionando.
+- **Prazo.** A hora conta a partir da gravação dos bytes. A validade é de 50 minutos e a limpeza roda ao menos a cada 5 minutos, na API e no worker, além de uma vez na partida de cada processo. Bytes vencidos nunca são decifrados. O prazo vale também para um lote na fila, em execução ou à espera de nova tentativa. Uma linha ainda presente depois de 1 hora gera alerta operacional, só com a contagem e o atraso (RNF-019).
+- **Job de OCR no prazo.** O job é interrompido quando a validade termina e não grava nenhuma linha de staging depois disso. A transação final confere a validade pelo relógio do banco. Durante o OCR, o job não mantém transação aberta nem trava de linha que impeça a limpeza.
 - **Fim do processamento.** A transação que grava o staging, ou a falha definitiva, também apaga os bytes. Uma falha temporária com nova tentativa pendente ainda não é o fim, mas não estende o prazo.
-- **Prazo esgotado.** O lote passa a `failed` com um código próprio, e o titular precisa reenviar o arquivo.
+- **Prazo esgotado.** O lote passa a `failed` com um código próprio, e o titular precisa reenviar o arquivo com uma nova `Idempotency-Key`. Repetir a chave anterior, enquanto ela valer, devolve o lote que falhou (ADR-035).
 - **Descarte e eliminação.** Descartar o lote ou eliminar a conta apaga os bytes na mesma transação.
-- **Onde os bytes podem estar.** Só na memória dos processos e numa tabela exclusiva, separada do lote. A tabela é `UNLOGGED`, para não passar pelo WAL, e seus dados ficam fora do backup lógico. Uma queda do banco pode esvaziá-la; nesse caso, o lote falha e o arquivo é reenviado. A mensagem da fila e a dead-letter levam só o id do lote. O OCR não grava arquivos temporários: PDF decifrado, imagens das páginas e texto integral ficam só em memória. Persistem apenas as linhas normalizadas do staging e os metadados do lote.
+- **Onde os bytes podem estar.** Só na memória dos processos e numa tabela exclusiva, separada do lote. A tabela é `UNLOGGED`, para não passar pelo WAL. Uma queda do banco a esvazia; nesse caso, o lote falha e o arquivo é reenviado. Um desligamento normal do PostgreSQL não a esvazia. A mensagem da fila e a dead-letter levam só o id do lote. O OCR não grava arquivos temporários: PDF decifrado, imagens das páginas e texto integral ficam só em memória. Persistem apenas as linhas normalizadas do staging e os metadados do lote.
+- **Backup.** O `pg_dump` inclui por padrão os dados de tabelas `UNLOGGED`. Por isso, o backup lógico usa `--no-unlogged-table-data` ou `--exclude-table-data` para essa tabela, com um teste que comprove a ausência dos dados. A chave nunca fica num backup que contenha os bytes.
 - **Acesso.** Nenhum endpoint devolve os bytes. Logs, erros e auditoria não contêm conteúdo, nome do arquivo nem material de chave.
+
+### Decisão em aberto
+
+O limite de 1 hora aprovado é absoluto. O desenho acima **não consegue garanti-lo** nestes casos:
+
+- a API e o worker estão parados ao mesmo tempo, o que é esperado em camadas gratuitas que adormecem (RNF-006);
+- o banco está parado ou inacessível;
+- a limpeza falha repetidamente.
+
+Nesses casos, os bytes continuam cifrados e não são mais decifrados pela aplicação, mas a exclusão pode passar de 1 hora. O product owner ainda precisa escolher entre:
+
+1. aceitar essa exceção ao limite; ou
+2. exigir uma limpeza independente dos dois processos. Uma limpeza externa cobre a API e o worker parados, mas não apaga nada enquanto o banco estiver inacessível. Esse caso restante também precisa de uma decisão.
+
+Nenhuma das opções foi aceita. **A US-078 não entra em produção até essa decisão.** A US-077 (PDF digital) não depende dela, porque não armazena bytes.
+
+### Desvio do RNF-010
+
+O RNF-010 pede lotes de até 10 mil linhas ou 20 MB em segundo plano, com progresso, em até 2 minutos. Esta parte também é **definição técnica, não decidida pelo product owner**.
+
+- **Tamanho:** o limite continua em 5 MiB, e não 20 MB. O motivo é que o arquivo inteiro fica na memória da API e, no OCR, também na do worker.
+- **Progresso:** o PDF digital é lido na própria requisição, sem progresso. No OCR, o usuário vê o estado do lote, mas não um percentual.
+- **Tempo:** a meta de 2 minutos não está comprovada para o OCR, porque o tempo depende do número de páginas e da infraestrutura, ainda não escolhida.
+- **Quando rever:** depois de medir memória e tempo de OCR com arquivos representativos na infraestrutura escolhida, e no máximo nos testes de desempenho da US-096.
 
 ## Consequências
 
 - O fluxo assíncrono torna visíveis os estados `received` e `validating` da ADR-051. A prévia, as duplicidades e a confirmação não mudam (RN-038, INV-030).
 - A RN-044 e o RF-079 passam a registrar a exceção temporária. A API e o worker precisam da mesma chave.
-- **Limite do prazo:** se a API e o worker estiverem parados ao mesmo tempo, a exclusão só ocorre quando um deles voltar. Até lá, os bytes continuam cifrados.
-- **Limite do armazenamento:** a exclusão da linha não sobrescreve de imediato as páginas físicas do PostgreSQL. O que restar está cifrado, e a chave não fica no banco.
+- **Risco residual em disco:** a exclusão da linha não sobrescreve de imediato as páginas físicas do PostgreSQL. Um snapshot de disco do provedor pode conter os bytes cifrados e guardá-los por mais de 1 hora, conforme a retenção do provedor. A proteção é a cifra, com a chave fora do snapshot e a destruição da chave antiga depois da rotação.
+- Um PDF escaneado que tenha algum texto, como um rodapé, é tratado como digital e não passa por OCR. O usuário vê as páginas não lidas e pode enviar outro arquivo.
 - A infraestrutura da fila (novas tentativas e dead-letter) é decidida em ADR própria.
 
 ## Alternativas consideradas
@@ -47,11 +74,14 @@ Os itens abaixo preenchem detalhes que a decisão deixou abertos, com a opção 
 
 ## Referências e rastreabilidade
 
-RF-074, RF-077, RF-079; RN-038, RN-044; RNF-010, RNF-030, RNF-031, RNF-034, RNF-037; CA-015; INV-030, INV-042, INV-044; ADR-012, ADR-051; US-077, US-078, US-081.
+RF-074, RF-077, RF-079; RN-038, RN-044; RNF-006, RNF-010, RNF-015, RNF-019, RNF-030, RNF-031, RNF-034, RNF-037; CA-015; INV-030, INV-042, INV-044; ADR-012, ADR-035, ADR-051; US-077, US-078, US-081, US-096.
 
 A implementação deve comprovar que:
 
-- o PDF digital não grava bytes;
+- o PDF digital e o misto não gravam bytes, e as páginas não lidas são informadas;
 - o PDF escaneado só é gravado cifrado, e é recusado sem chave;
-- os bytes somem no sucesso, na falha definitiva, no descarte e no prazo, inclusive com a fila parada;
+- os bytes somem no sucesso, na falha definitiva, no descarte e no prazo, inclusive com a fila parada e na partida de um processo;
+- o job para no prazo, não grava staging depois dele e não bloqueia a limpeza;
+- uma linha com mais de 1 hora gera alerta;
+- o backup lógico não contém os dados da tabela;
 - logs, fila e dead-letter não contêm conteúdo do arquivo.

@@ -23,4 +23,4 @@ A US-042 pede que a API derive, a partir do vencimento efetivo, da obrigação r
 
 ## Adendo de 22/12/2026 — antecedência da notificação
 
-A [ADR-054](0054-notificacoes-internas.md) fixa em 3 dias a antecedência das notificações, por decisão do product owner. A notificação de vencimento usa o vencimento efetivo e a obrigação remanescente desta ADR, mas não usa `attention_days`. O estado `attention` da fatura não muda: 5 dias por padrão, configurável por cartão.
+A [ADR-054](0054-notificacoes-internas.md) fixa em 3 dias a antecedência das notificações, por decisão do product owner. A notificação de vencimento usa o vencimento efetivo e a obrigação remanescente desta ADR, mas não usa `attention_days`. Quanto à antecedência, este adendo substitui a consequência acima, segundo a qual a central deve usar o mesmo estado derivado. O estado `attention` da fatura não muda: 5 dias por padrão, configurável por cartão.

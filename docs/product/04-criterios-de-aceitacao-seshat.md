@@ -110,7 +110,8 @@ Os critérios validam as jornadas críticas sem repetir cada requisito funcional
 ### CA-015 — Importação
 
 **Dado** arquivo suportado, **quando** for processado, **então** nenhuma linha afetará saldos antes da confirmação; erros, mapeamentos e duplicidades serão exibidos.  
-**Dado** um PDF digital, **quando** for importado, **então** seus bytes não serão armazenados. **Dado** um PDF escaneado que precisa de OCR, **quando** for enviado, **então** seus bytes ficarão somente cifrados e serão apagados ao fim do processamento, com sucesso ou falha, e em no máximo 1 hora.  
+**Dado** um PDF com qualquer texto extraível, **quando** for importado, **então** será tratado como digital, seus bytes não serão armazenados e as páginas que só têm imagem serão informadas ao usuário como não lidas (definição técnica da ADR-052).  
+**Dado** um PDF escaneado em que nenhuma página tem texto extraível, **quando** for enviado, **então** seus bytes ficarão somente cifrados e serão apagados ao fim do processamento, com sucesso ou falha, e em no máximo 1 hora.  
 **Referências:** RF-074 a RF-079; RN-038 a RN-040, RN-044; ADR-051, ADR-052.
 
 ### CA-016 — Reversão
@@ -166,7 +167,7 @@ Os critérios validam as jornadas críticas sem repetir cada requisito funcional
 
 ### CA-026 — Notificações internas
 
-**Dado** o tipo correspondente ativo, **quando** uma conta ficar com saldo negativo, faltarem 3 dias para o fechamento ou o vencimento de uma fatura, para uma obrigação pendente ou para o prazo de uma meta, ou uma obrigação vencer sem resolução, **então** a central interna apresentará uma notificação não lida, com ligação para o registro e sem valores financeiros no texto.
+**Dado** o tipo correspondente ativo, **quando** uma conta ficar com saldo negativo, faltarem até 3 dias para o fechamento ou o vencimento de uma fatura, para uma obrigação pendente ou para o prazo de uma meta, ou uma obrigação vencer sem resolução, **então** a central interna apresentará uma notificação não lida, com ligação para o registro e sem valores financeiros no texto. As condições exatas são definição técnica da ADR-054, não decidida pelo product owner.
 **Dado** uma notificação não lida, **quando** o titular a marcar como lida, **então** ela permanecerá na central como lida até completar 90 dias.
 **Dado** um tipo organizacional desativado, **quando** seu gatilho ocorrer, **então** nenhuma notificação será criada, e o estado no próprio registro continuará visível. Avisos de segurança não terão opção de desativação.
 

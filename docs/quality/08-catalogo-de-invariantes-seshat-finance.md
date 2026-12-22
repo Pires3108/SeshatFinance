@@ -316,7 +316,7 @@ Após confirmação da eliminação da conta, nenhuma nova sessão ou operação
 
 ### INV-044 — Retenção segue o estado
 
-Histórico arquivado permanece enquanto a conta existir; lixeira comum retém por 30 dias; projeção opcional vencida segue 14 dias para arquivo e três meses de retenção. Notificação interna é retida por 90 dias. PDF escaneado que precisa de OCR é retido cifrado até o fim do processamento, por no máximo 1 hora.
+Histórico arquivado permanece enquanto a conta existir; lixeira comum retém por 30 dias; projeção opcional vencida segue 14 dias para arquivo e três meses de retenção. Notificação interna é retida por 90 dias; depois disso, pode restar só uma marca de deduplicação sem texto, apagada quando a condição termina ou a origem é eliminada (ADR-054). PDF escaneado que precisa de OCR é retido cifrado até o fim do processamento, por no máximo 1 hora.
 
 **Referências:** RF-079, RF-085; RN-044, RN-054; RNF-055 a RNF-058; ADR-052, ADR-054.
 

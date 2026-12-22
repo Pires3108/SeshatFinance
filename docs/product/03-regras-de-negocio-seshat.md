@@ -60,7 +60,7 @@
 - **RN-041:** reversão de lote é integral e atômica.
 - **RN-042:** edição descritiva não bloqueia reversão; vínculo financeiro, conciliação, transferência, reembolso, parcela, meta ou referência externa bloqueia.
 - **RN-043:** reversão retira movimentações dos saldos e preserva auditoria.
-- **RN-044:** o arquivo original não é retido; metadados e resultados do lote são. Exceção temporária: o PDF escaneado que precisa de OCR fica cifrado por no máximo 1 hora e é apagado assim que o processamento termina (ADR-052).
+- **RN-044:** o arquivo original não é retido; metadados e resultados do lote são. Exceção temporária: o PDF escaneado que precisa de OCR fica cifrado por no máximo 1 hora e é apagado assim que o processamento termina. Um PDF com qualquer texto extraível é digital e nunca é armazenado; o OCR só se aplica quando nenhuma página tem texto extraível (definição técnica da ADR-052).
 - **RN-045:** exportações incluem somente dados autorizados ao solicitante.
 
 ## 7. Exclusão, retenção e grupos
