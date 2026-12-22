@@ -968,6 +968,8 @@ export {
   ExportContractViolationError,
   ExportFilterNotFoundError,
   ExportTooLargeError,
+  XlsxLimitError,
+  type XlsxLimit,
 } from './exports/export-errors.js';
 export type {
   ExportCriteria,
@@ -995,3 +997,9 @@ export {
   type ExportFile,
 } from './exports/serialize-export-csv.js';
 export { serializeExportJson } from './exports/serialize-export-json.js';
+export {
+  serializeExportXlsx,
+  xlsxLayouts,
+  type XlsxExportOptions,
+  type XlsxLayout,
+} from './exports/serialize-export-xlsx.js';

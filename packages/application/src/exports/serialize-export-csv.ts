@@ -1,5 +1,3 @@
-import { CivilDate } from '@seshat/domain';
-
 import type {
   ExportDocument,
   ExportDocumentSet,
@@ -11,6 +9,11 @@ import {
   type ExportField,
   type ExportSetName,
 } from './export-contract.js';
+import {
+  brazilianDate,
+  exportZoneOf,
+  localTimeAt,
+} from './export-local-time.js';
 import {
   isExportMoney,
   type ExportJson,
@@ -107,11 +110,14 @@ function cells(
       return isExportMoney(value) ? [value.amount, value.currency] : ['', ''];
     case 'date':
       return typeof value === 'string'
-        ? [value, brazilianDate(CivilDate.parse(value))]
+        ? [value, brazilianDate(value)]
         : ['', ''];
     case 'instant':
       return typeof value === 'string'
-        ? [value, brazilianInstant(value, zoneOf(field, values) ?? exportZone)]
+        ? [
+            value,
+            brazilianInstant(value, exportZoneOf(field, values, exportZone)),
+          ]
         : ['', ''];
     case 'text':
       return [typeof value === 'string' ? text(value) : ''];
@@ -135,43 +141,9 @@ function quoted(value: string): string {
   return /[",\r\n]/u.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
 }
 
-function zoneOf(
-  field: ExportField,
-  values: ExportRow['values'],
-): string | null {
-  const zone = field.zoneField === null ? null : values[field.zoneField];
-  return typeof zone === 'string' ? zone : null;
-}
-
-function brazilianDate(date: CivilDate): string {
-  const [year = '', month = '', day = ''] = date.toString().split('-');
-  return `${day}/${month}/${year}`;
-}
-
-const formatters = new Map<string, Intl.DateTimeFormat>();
-
 function brazilianInstant(instant: string, zone: string): string {
-  let formatter = formatters.get(zone);
-  if (formatter === undefined) {
-    if (formatters.size >= 64) formatters.clear();
-    formatter = new Intl.DateTimeFormat('en-US', {
-      calendar: 'iso8601',
-      day: '2-digit',
-      hour: '2-digit',
-      hourCycle: 'h23',
-      minute: '2-digit',
-      month: '2-digit',
-      numberingSystem: 'latn',
-      second: '2-digit',
-      timeZone: zone,
-      year: 'numeric',
-    });
-    formatters.set(zone, formatter);
-  }
-  const parts = formatter.formatToParts(new Date(instant));
-  const part = (type: Intl.DateTimeFormatPartTypes): string =>
-    parts.find((entry) => entry.type === type)?.value ?? '';
-  return `${part('day')}/${part('month')}/${part('year').padStart(4, '0')} ${part('hour')}:${part('minute')}:${part('second')}`;
+  const { date, time } = localTimeAt(instant, zone);
+  return `${brazilianDate(date)} ${time}`;
 }
 
 // eslint-disable-next-line @typescript-eslint/require-await -- one ready chunk
