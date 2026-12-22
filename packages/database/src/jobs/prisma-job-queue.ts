@@ -1,0 +1,242 @@
+import type {
+  ClaimedJob,
+  DeadJob,
+  EnqueuedJob,
+  JobAdministration,
+  JobConsumer,
+  JobLease,
+  JobProducer,
+  JobQueueSummary,
+  JobRequeueResult,
+  NewJob,
+  RecoveredJob,
+} from '@seshat/application';
+
+import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
+import { enqueueBackgroundJob } from './enqueue-background-job.js';
+
+const recoveryBatchSize = 100;
+
+/**
+ * PostgreSQL queue (ADR-053). Every state change is one conditional
+ * statement: its row count tells whether the caller still held the job.
+ */
+export class PrismaJobQueue
+  implements JobProducer, JobConsumer, JobAdministration
+{
+  public constructor(
+    private readonly client: PrismaClient | Prisma.TransactionClient,
+  ) {}
+
+  public async enqueue(job: NewJob): Promise<EnqueuedJob> {
+    return enqueueBackgroundJob(this.client, job);
+  }
+
+  public async recoverExpired(now: Date): Promise<readonly RecoveredJob[]> {
+    return this.client.$queryRaw<readonly RecoveredJob[]>`
+      UPDATE background_jobs SET
+        status = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'pending' END,
+        finished_at = CASE WHEN attempts >= max_attempts THEN ${now}::timestamptz END,
+        available_at = ${now}::timestamptz,
+        lease_token = NULL,
+        lease_expires_at = NULL,
+        last_error_code = 'lease_expired',
+        updated_at = ${now}::timestamptz
+      WHERE id IN (
+        SELECT id FROM background_jobs
+        WHERE status = 'running' AND lease_expires_at <= ${now}::timestamptz
+        ORDER BY lease_expires_at
+        LIMIT ${recoveryBatchSize}
+        FOR UPDATE SKIP LOCKED
+      )
+      RETURNING kind, attempts AS attempt, status = 'dead' AS dead
+    `;
+  }
+
+  public async claimNext(
+    claim: Parameters<JobConsumer['claimNext']>[0],
+  ): Promise<ClaimedJob | null> {
+    if (claim.kinds.length === 0) return null;
+    const rows = await this.client.$queryRaw<readonly ClaimedJob[]>`
+      UPDATE background_jobs SET
+        status = 'running',
+        attempts = attempts + 1,
+        lease_token = ${claim.leaseToken}::uuid,
+        lease_expires_at = ${claim.leaseExpiresAt}::timestamptz,
+        updated_at = ${claim.now}::timestamptz
+      WHERE id = (
+        SELECT id FROM background_jobs
+        WHERE status = 'pending'
+          AND available_at <= ${claim.now}::timestamptz
+          AND kind = ANY(${[...claim.kinds]}::text[])
+        ORDER BY available_at, created_at, id
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED
+      )
+      RETURNING
+        id AS "jobId", lease_token AS "leaseToken", kind,
+        owner_id AS "ownerId", payload, correlation_id AS "correlationId",
+        attempts AS attempt, max_attempts AS "maxAttempts"
+    `;
+    return rows[0] ?? null;
+  }
+
+  public async renew(
+    lease: JobLease,
+    now: Date,
+    leaseExpiresAt: Date,
+  ): Promise<boolean> {
+    const updated = await this.client.$executeRaw`
+      UPDATE background_jobs SET
+        lease_expires_at = ${leaseExpiresAt}::timestamptz,
+        updated_at = ${now}::timestamptz
+      WHERE id = ${lease.jobId}::uuid
+        AND lease_token = ${lease.leaseToken}::uuid
+        AND lease_expires_at > ${now}::timestamptz
+    `;
+    return updated === 1;
+  }
+
+  public async complete(lease: JobLease, now: Date): Promise<boolean> {
+    const updated = await this.client.$executeRaw`
+      UPDATE background_jobs SET
+        status = 'succeeded',
+        lease_token = NULL,
+        lease_expires_at = NULL,
+        finished_at = ${now}::timestamptz,
+        updated_at = ${now}::timestamptz
+      WHERE id = ${lease.jobId}::uuid
+        AND lease_token = ${lease.leaseToken}::uuid
+        AND lease_expires_at > ${now}::timestamptz
+    `;
+    return updated === 1;
+  }
+
+  public async retryLater(
+    lease: JobLease,
+    now: Date,
+    failure: Readonly<{ errorCode: string; availableAt: Date }>,
+  ): Promise<boolean> {
+    const updated = await this.client.$executeRaw`
+      UPDATE background_jobs SET
+        status = 'pending',
+        lease_token = NULL,
+        lease_expires_at = NULL,
+        available_at = ${failure.availableAt}::timestamptz,
+        last_error_code = ${failure.errorCode},
+        updated_at = ${now}::timestamptz
+      WHERE id = ${lease.jobId}::uuid
+        AND lease_token = ${lease.leaseToken}::uuid
+        AND lease_expires_at > ${now}::timestamptz
+    `;
+    return updated === 1;
+  }
+
+  public async bury(
+    lease: JobLease,
+    now: Date,
+    errorCode: string,
+  ): Promise<boolean> {
+    const updated = await this.client.$executeRaw`
+      UPDATE background_jobs SET
+        status = 'dead',
+        lease_token = NULL,
+        lease_expires_at = NULL,
+        finished_at = ${now}::timestamptz,
+        last_error_code = ${errorCode},
+        updated_at = ${now}::timestamptz
+      WHERE id = ${lease.jobId}::uuid
+        AND lease_token = ${lease.leaseToken}::uuid
+        AND lease_expires_at > ${now}::timestamptz
+    `;
+    return updated === 1;
+  }
+
+  public async release(lease: JobLease, now: Date): Promise<boolean> {
+    const updated = await this.client.$executeRaw`
+      UPDATE background_jobs SET
+        status = 'pending',
+        attempts = attempts - 1,
+        lease_token = NULL,
+        lease_expires_at = NULL,
+        available_at = ${now}::timestamptz,
+        updated_at = ${now}::timestamptz
+      WHERE id = ${lease.jobId}::uuid
+        AND lease_token = ${lease.leaseToken}::uuid
+        AND lease_expires_at > ${now}::timestamptz
+    `;
+    return updated === 1;
+  }
+
+  public async listDeadForOwner(
+    ownerId: string,
+    limit: number,
+  ): Promise<readonly DeadJob[]> {
+    return this.client.$queryRaw<readonly DeadJob[]>`
+      SELECT id, kind, attempts, last_error_code AS "errorCode",
+        requeue_count AS "requeueCount", created_at AS "createdAt",
+        finished_at AS "deadAt"
+      FROM background_jobs
+      WHERE owner_id = ${ownerId}::uuid AND status = 'dead'
+      ORDER BY finished_at DESC, id
+      LIMIT ${limit}
+    `;
+  }
+
+  public async requeueDeadForOwner(
+    jobId: string,
+    ownerId: string,
+    now: Date,
+  ): Promise<JobRequeueResult> {
+    const updated = await this.client.$executeRaw`
+      UPDATE background_jobs SET
+        status = 'pending',
+        attempts = 0,
+        available_at = ${now}::timestamptz,
+        finished_at = NULL,
+        requeue_count = requeue_count + 1,
+        requeued_at = ${now}::timestamptz,
+        updated_at = ${now}::timestamptz
+      WHERE id = ${jobId}::uuid
+        AND owner_id = ${ownerId}::uuid
+        AND status = 'dead'
+    `;
+    if (updated === 1) return 'requeued';
+    const owned = await this.client.backgroundJob.count({
+      where: { id: jobId, ownerId },
+    });
+    return owned === 0 ? 'not_found' : 'not_dead';
+  }
+
+  public async summarize(now: Date): Promise<readonly JobQueueSummary[]> {
+    return this.client.$queryRaw<readonly JobQueueSummary[]>`
+      SELECT kind,
+        (count(*) FILTER (WHERE status = 'pending'))::int AS pending,
+        (count(*) FILTER (WHERE status = 'running'))::int AS running,
+        (count(*) FILTER (WHERE status = 'dead'))::int AS dead,
+        min(available_at) FILTER (
+          WHERE status = 'pending' AND available_at <= ${now}::timestamptz
+        ) AS "oldestDueAt"
+      FROM background_jobs
+      WHERE status <> 'succeeded'
+      GROUP BY kind
+      ORDER BY kind
+    `;
+  }
+
+  public async purgeFinished(
+    cutoff: Readonly<{ succeededBefore: Date; deadBefore: Date }>,
+    limit: number,
+  ): Promise<number> {
+    return this.client.$executeRaw`
+      DELETE FROM background_jobs
+      WHERE id IN (
+        SELECT id FROM background_jobs
+        WHERE (status = 'succeeded' AND finished_at < ${cutoff.succeededBefore}::timestamptz)
+          OR (status = 'dead' AND finished_at < ${cutoff.deadBefore}::timestamptz)
+        LIMIT ${limit}
+        FOR UPDATE SKIP LOCKED
+      )
+    `;
+  }
+}
