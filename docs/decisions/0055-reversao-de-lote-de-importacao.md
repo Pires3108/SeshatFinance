@@ -57,7 +57,7 @@ Havendo dependência no passo 4 ou 5, tudo é desfeito e a chave continua livre.
 
 **Deadlock.** Quem trava vários lançamentos segue a ordem de id: a reversão, a confirmação de importação (candidatos a duplicidade) e a mudança de fuso que reinterpreta os lançamentos. Os lançamentos vêm sempre antes da auditoria. A ordem reduz o risco, mas não o elimina: outras combinações ainda são possíveis. Quando o PostgreSQL escolhe uma transação como vítima, a API responde 409, nada é gravado e o pedido pode ser repetido.
 
-**Espera de outros comandos.** Um lote de 10 000 lançamentos segura a auditoria do titular por @@HOLD@@ no CI (reversão inteira: @@TOTAL@@). O teste falha acima de 5 s, que é o limite das demais transações. Quem passar desse limite recebe 503 com `Retry-After`, sem nada gravado. A regra vale para toda a API e só para deadlock, falha de serialização e tempo esgotado; os demais erros continuam 500.
+**Espera de outros comandos.** A cabeça da cadeia era regravada a cada evento, e o tempo crescia com o quadrado do lote (5,7 s no CI para 10 000 lançamentos). Agora ela avança uma vez por comando `INSERT`, com a mesma sequência, os mesmos hashes e a mesma trava. Um lote de 10 000 lançamentos segura a auditoria do titular por @@HOLD@@ no CI (reversão inteira: @@TOTAL@@). O teste falha acima de 5 s, que é o limite das demais transações. Quem passar desse limite recebe 503 com `Retry-After`, sem nada gravado. A regra vale para toda a API e só para deadlock, falha de serialização e tempo esgotado; os demais erros continuam 500.
 
 **Reembolso de despesa eliminada.** Um reembolso na lixeira não pode ser restaurado depois que a despesa original foi eliminada: seria um efeito sem origem.
 

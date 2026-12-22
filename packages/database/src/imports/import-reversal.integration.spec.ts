@@ -1047,15 +1047,15 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
       })),
     });
     const startedAt = performance.now();
-    let settled = false;
+    const progress = { settled: false };
     const reversal = reverse(batch).finally(() => {
-      settled = true;
+      progress.settled = true;
     });
     // From the last free sample before the hold to the first one after it.
     let lastFree = startedAt;
     let heldFor = 0;
     let locked = false;
-    while (!settled) {
+    while (!progress.settled) {
       const free = await prisma().$queryRaw<
         unknown[]
       >`SELECT 1 AS free FROM financial_audit_chain_heads WHERE owner_id = ${ownerId}::uuid FOR UPDATE SKIP LOCKED`;
