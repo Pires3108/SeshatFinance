@@ -112,23 +112,29 @@ export function SessionManager(): ReactNode {
       window.location.replace('/entrar');
       return;
     }
-    if (outcome === 'failed')
+    if (outcome === 'failed') {
       setMessage({
         kind: 'error',
         text: 'Não foi possível encerrar. Tente novamente.',
       });
-    else if (outcome === 'expired' || (await load()) === 'unauthorized') {
-      setState('unauthorized');
-      // The button in use is gone: keep the focus next to the notice.
-      headingRef.current?.focus();
-    } else
-      setMessage({
-        kind: 'status',
-        text:
-          outcome === 'closed'
-            ? success
-            : 'Essa sessão não está mais ativa. Atualizamos a lista.',
-      });
+    } else {
+      const refreshed = outcome === 'expired' ? 'unauthorized' : await load();
+      if (refreshed === 'unauthorized') {
+        setState('unauthorized');
+        // The button in use is gone: keep the focus next to the notice.
+        headingRef.current?.focus();
+      } else if (outcome === 'closed') {
+        setMessage({ kind: 'status', text: success });
+      } else {
+        setMessage({
+          kind: 'status',
+          text:
+            refreshed === 'ready'
+              ? 'Essa sessão não está mais ativa. Atualizamos a lista.'
+              : 'Essa sessão não está mais ativa.',
+        });
+      }
+    }
     setConfirming(false);
     setPending(null);
     busyRef.current = false;
@@ -157,8 +163,8 @@ export function SessionManager(): ReactNode {
       {state === 'loading' && <p role="status">Carregando sessões…</p>}
       {state === 'unauthorized' && (
         <p role="alert">
-          Sua sessão expirou. <Link href="/entrar">Entre novamente</Link> para
-          ver suas sessões.
+          Sua sessão terminou ou foi encerrada.{' '}
+          <Link href="/entrar">Entre novamente</Link> para ver suas sessões.
         </p>
       )}
       {state === 'unavailable' && (

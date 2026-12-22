@@ -41,10 +41,15 @@ export function isSafeSessionCookie(
   );
 }
 
+/** Drops a default port: a proxy may add it, but browsers leave it out. */
+function withoutDefaultPort(host: string): string {
+  return host.toLowerCase().replace(/:(?:80|443)$/u, '');
+}
+
 /**
  * CSRF check (ADR-065). True when the browser says the request comes from
- * another origin. A request without Origin is accepted: browsers always send
- * it on POST and DELETE.
+ * another origin. A request without Origin is accepted unless Sec-Fetch-Site
+ * refuses it: browsers always send Origin on POST and DELETE.
  *
  * Page scripts cannot set Sec-Fetch-Site, Host or, across origins without
  * CORS, X-Forwarded-Host. Sec-Fetch-Site comes first because it stays right
@@ -52,14 +57,13 @@ export function isSafeSessionCookie(
  * the app may not know that the proxy ended TLS.
  */
 export function isForeignOrigin(request: Request): boolean {
-  const origin = request.headers.get('origin');
-  if (origin === null) return false;
   const site = request.headers.get('sec-fetch-site');
-  if (site === 'same-origin') return false;
   if (site === 'same-site' || site === 'cross-site') return true;
+  const origin = request.headers.get('origin');
+  if (origin === null || site === 'same-origin') return false;
   let originHost: string;
   try {
-    originHost = new URL(origin).host;
+    originHost = withoutDefaultPort(new URL(origin).host);
   } catch {
     return true;
   }
@@ -69,7 +73,9 @@ export function isForeignOrigin(request: Request): boolean {
   ];
   return (
     originHost === '' ||
-    !ownHosts.some((host) => host?.toLowerCase() === originHost)
+    !ownHosts.some(
+      (host) => host !== undefined && withoutDefaultPort(host) === originHost,
+    )
   );
 }
 

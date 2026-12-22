@@ -12,6 +12,24 @@ function request(headers: Record<string, string>): Request {
 describe('session origin check', () => {
   it.each<[string, Record<string, string>]>([
     ['no Origin', {}],
+    ['no Origin from the own origin', { 'Sec-Fetch-Site': 'same-origin' }],
+    ['no Origin on a direct request', { 'Sec-Fetch-Site': 'none' }],
+    [
+      'the Host with the default HTTPS port',
+      { Host: 'app.example.test:443', Origin: 'https://app.example.test' },
+    ],
+    [
+      'the Host with the default HTTP port',
+      { Host: 'app.example.test:80', Origin: 'http://app.example.test' },
+    ],
+    [
+      'the forwarded host with a default port',
+      {
+        Host: 'web:3000',
+        Origin: 'https://app.example.test',
+        'X-Forwarded-Host': 'app.example.test:443',
+      },
+    ],
     [
       'the Host',
       { Host: 'app.example.test', Origin: 'https://app.example.test' },
@@ -41,6 +59,8 @@ describe('session origin check', () => {
   });
 
   it.each<[string, Record<string, string>]>([
+    ['a cross-site request without Origin', { 'Sec-Fetch-Site': 'cross-site' }],
+    ['a same-site request without Origin', { 'Sec-Fetch-Site': 'same-site' }],
     ['another host', { Origin: 'https://attacker.example.test' }],
     ['another port', { Origin: 'https://app.example.test:8443' }],
     ['a host suffix', { Origin: 'https://app.example.test.attacker.test' }],
