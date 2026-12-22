@@ -81,6 +81,8 @@ export type ExportManifest = Readonly<{
 
 export type ExportDocumentSet = Readonly<{
   name: ExportSetName;
+  /** Sorted currency codes by money or document field that has any. */
+  currencies: Readonly<Record<string, readonly string[]>>;
   /** Rows in the canonical order, one bounded page at a time. */
   pages(): AsyncIterable<readonly ExportRow[]>;
 }>;
@@ -122,6 +124,7 @@ export class BuildExportUseCase {
       return consume({
         manifest: manifestOf(selection, plan, generatedAt),
         sets: plan.sets.map((planned) => ({
+          currencies: planned.currencies,
           name: planned.set,
           pages: () => readPages(source, plan, planned, selection, actorId),
         })),

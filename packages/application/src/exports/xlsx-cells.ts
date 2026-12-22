@@ -21,6 +21,8 @@ const MAX_CUSTOM_FORMATS = 200;
 const FIRST_CUSTOM_FORMAT = 164;
 /** Before 1 March 1900 Excel serials are off by one or do not exist. */
 const FIRST_SERIAL = 61;
+/** 31 December 9999, the last date of Excel. */
+const LAST_SERIAL = 2_958_465;
 const UNIX_EPOCH_SERIAL = 25_569;
 const DAY_IN_SECONDS = 86_400;
 
@@ -38,6 +40,12 @@ const FIXED_STYLES = 3;
 /** Cell styles in use; known only after the last sheet is written. */
 export class XlsxStyles {
   private readonly formats = new Map<string, number>();
+
+  /** Dates come first: without a format they would show as plain numbers. */
+  public constructor() {
+    for (const format of [DATE_FORMAT, MONTH_FORMAT, INSTANT_FORMAT])
+      this.of(format);
+  }
 
   /** Style of a number format; the general one when Excel's room is over. */
   public of(format: string): number {
@@ -86,13 +94,14 @@ const NEEDS_ESCAPE = /[&<>"_\p{Cc}\p{Cs}\uFFFE\uFFFF]/u;
 
 /**
  * XML text of a value. What XML 1.0 forbids, plus the carriage return that a
- * parser would drop, uses the `_xHHHH_` form of ECMA-376; a literal text of
- * that form has its underscore escaped, so nothing is lost.
+ * parser would drop, uses the `_xHHHH_` form of ECMA-376. A literal `_xHHHH`
+ * has its underscore escaped even without the last one, because the escape of
+ * the next character would complete the form.
  */
 export function escapeXml(value: string): string {
   if (!NEEDS_ESCAPE.test(value)) return value;
   return value
-    .replace(/_(?=x[0-9a-f]{4}_)/giu, '_x005F_')
+    .replace(/_(?=x[0-9a-f]{4})/giu, '_x005F_')
     .replace(/[\p{Cc}\p{Cs}\uFFFE\uFFFF]/gu, (character) =>
       character === '\t' || character === '\n'
         ? character
@@ -146,14 +155,23 @@ export function instantCell(
   );
 }
 
-/** Column titles of a field: the pt-BR form first, then the exact one. */
+/**
+ * Column titles of a field: the pt-BR form first, then the exact one. Money
+ * has a number column per currency, so a sum never mixes them; without a list
+ * of currencies its first column is text.
+ */
 export function fieldHeaders(
   kind: ExportFieldKind,
   label: string,
+  currencies: readonly string[] | null = null,
 ): readonly string[] {
   switch (kind) {
     case 'money':
-      return [label, `${label} (moeda)`, `${label} (valor exato)`];
+      return [
+        ...(currencies?.map((currency) => `${label} (${currency})`) ?? [label]),
+        `${label} (moeda)`,
+        `${label} (valor exato)`,
+      ];
     case 'decimal':
       return [label, `${label} (valor exato)`];
     case 'date':
@@ -174,6 +192,7 @@ export function fieldCells(
   values: ExportRow['values'],
   exportZone: string,
   styles: XlsxStyles,
+  currencies: readonly string[] | null = null,
 ): readonly XlsxCell[] {
   const value: ExportValue = values[field.name] ?? null;
   if (value === null) return NO_CELLS;
@@ -197,7 +216,11 @@ export function fieldCells(
     }
   if (field.kind === 'money' && isExportMoney(value))
     return [
-      decimalCell(value.amount, styles, value.currency),
+      ...(currencies?.map((currency) =>
+        currency === value.currency
+          ? decimalCell(value.amount, styles, currency)
+          : null,
+      ) ?? [textCell(brazilianDecimal(value.amount, value.currency))]),
       textCell(value.currency),
       textCell(value.amount),
     ];
@@ -258,6 +281,7 @@ function serialCell(
   const days =
     Date.parse(`${date}T00:00:00.000Z`) / (DAY_IN_SECONDS * 1000) +
     UNIX_EPOCH_SERIAL;
-  if (days < FIRST_SERIAL) return null;
+  // Not a number for a year of five digits, reached only by a time zone.
+  if (!(days >= FIRST_SERIAL && days < LAST_SERIAL + 1)) return null;
   return ` s="${String(styles.of(format))}"><v>${String(days + seconds / DAY_IN_SECONDS)}</v>`;
 }

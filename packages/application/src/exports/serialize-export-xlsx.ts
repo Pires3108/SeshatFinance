@@ -1,14 +1,8 @@
-import type {
-  ExportDocument,
-  ExportDocumentSet,
-  ExportManifest,
-} from './build-export.js';
+import type { ExportDocument, ExportManifest } from './build-export.js';
 import {
-  EXPORT_CONTRACT,
   EXPORT_INCLUSION_FIELD,
   type ExportField,
   type ExportFilterName,
-  type ExportSetName,
 } from './export-contract.js';
 import { XlsxLimitError } from './export-errors.js';
 import type { ExportRelationCount } from './export-plan.js';
@@ -27,6 +21,7 @@ import {
   type XlsxCell,
 } from './xlsx-cells.js';
 import { XLSX_SHEET_NAMES, xlsxFieldLabel } from './xlsx-labels.js';
+import { xlsxTables, type XlsxColumn, type XlsxTable } from './xlsx-tables.js';
 import { writeZip, type ZipPart } from './zip-writer.js';
 
 /** One sheet per set, or every set in one table (RF-084, ADR-061). */
@@ -60,24 +55,19 @@ export function serializeExportXlsx(
   assertRowsFit(document.manifest, layout);
   const styles = new XlsxStyles();
   const zone = document.manifest.time_zone;
-  const names = document.sets.map((set) => set.name);
+  const tables = xlsxTables(document.sets);
   const sheets: readonly Sheet[] = [
     {
       name: 'Resumo',
       rows: () => ready(summaryRows(document.manifest, layout, styles)),
     },
-    { name: 'Campos', rows: () => ready(dictionaryRows(names)) },
+    { name: 'Campos', rows: () => ready(dictionaryRows(tables)) },
     ...(layout === 'entities'
-      ? document.sets.map((set) => ({
-          name: XLSX_SHEET_NAMES[set.name],
-          rows: () => entityRows(set, zone, styles),
+      ? tables.map((table) => ({
+          name: table.name,
+          rows: () => entityRows(table, zone, styles),
         }))
-      : [
-          {
-            name: 'Dados',
-            rows: () => singleRows(document.sets, zone, styles),
-          },
-        ]),
+      : [{ name: 'Dados', rows: () => singleRows(tables, zone, styles) }]),
   ];
   return writeZip(
     workbookParts(sheets, styles),
@@ -85,7 +75,7 @@ export function serializeExportXlsx(
   );
 }
 
-/** Refuses before the first byte; every set has at most one row a record. */
+/** Refuses before the first byte; the rows of lists are counted later. */
 function assertRowsFit(manifest: ExportManifest, layout: XlsxLayout): void {
   const records = manifest.sets.map((set) => set.records);
   const largest =
@@ -96,78 +86,96 @@ function assertRowsFit(manifest: ExportManifest, layout: XlsxLayout): void {
 }
 
 async function* entityRows(
-  set: ExportDocumentSet,
+  table: XlsxTable,
   zone: string,
   styles: XlsxStyles,
 ): AsyncGenerator<readonly XlsxCell[]> {
-  const headers = setHeaders(set.name);
-  yield headers.map(headerCell);
-  yield* recordRows(set, headers, zone, styles);
+  const titles = [
+    ...table.columns.flatMap((column) => columnTitles(column, 'entities')),
+    xlsxFieldLabel(EXPORT_INCLUSION_FIELD),
+  ];
+  yield titles.map(headerCell);
+  yield* tableRows(table, titles, 'entities', zone, styles);
 }
 
-/** Every set in one table: the union of the columns, blank where unused. */
+/** Every table in one: the union of the columns, blank where unused. */
 async function* singleRows(
-  sets: readonly ExportDocumentSet[],
+  tables: readonly XlsxTable[],
   zone: string,
   styles: XlsxStyles,
 ): AsyncGenerator<readonly XlsxCell[]> {
-  const inclusion = xlsxFieldLabel(EXPORT_INCLUSION_FIELD);
-  const headers = new Set([
-    'Conjunto',
-    'Conjunto (código)',
-    ...sets.flatMap((set) => setHeaders(set.name)),
-  ]);
-  headers.delete(inclusion);
-  const columns = [...headers, inclusion];
-  yield columns.map(headerCell);
-  for (const set of sets)
-    for await (const row of recordRows(set, columns, zone, styles)) {
+  const titles = [
+    ...new Set([
+      'Conjunto',
+      'Conjunto (código)',
+      ...tables.flatMap(({ columns }) =>
+        columns.flatMap((column) => columnTitles(column, 'single')),
+      ),
+    ]),
+    xlsxFieldLabel(EXPORT_INCLUSION_FIELD),
+  ];
+  yield titles.map(headerCell);
+  for (const table of tables)
+    for await (const row of tableRows(table, titles, 'single', zone, styles)) {
       const cells = [...row];
-      cells[0] = textCell(XLSX_SHEET_NAMES[set.name]);
-      cells[1] = textCell(set.name);
+      cells[0] = textCell(table.name);
+      cells[1] = textCell(table.code);
       yield cells;
     }
 }
 
-/** Titles of a set: the contract fields in order and then the inclusion. */
-function setHeaders(set: ExportSetName): readonly string[] {
-  return [
-    ...EXPORT_CONTRACT[set].fields.flatMap(({ kind, name }) =>
-      fieldHeaders(kind, xlsxFieldLabel(name)),
-    ),
-    xlsxFieldLabel(EXPORT_INCLUSION_FIELD),
-  ];
+/**
+ * In one table the same money appears as an entry, a settlement and an
+ * instalment, so there its amounts are text and no sum happens by accident.
+ */
+function currenciesOf(
+  column: XlsxColumn,
+  layout: XlsxLayout,
+): readonly string[] | null {
+  return layout === 'single' ? null : column.currencies;
 }
 
-async function* recordRows(
-  set: ExportDocumentSet,
-  columns: readonly string[],
+function columnTitles(
+  column: XlsxColumn,
+  layout: XlsxLayout,
+): readonly string[] {
+  return fieldHeaders(
+    column.field.kind,
+    xlsxFieldLabel(column.field.name),
+    currenciesOf(column, layout),
+  );
+}
+
+async function* tableRows(
+  table: XlsxTable,
+  titles: readonly string[],
+  layout: XlsxLayout,
   zone: string,
   styles: XlsxStyles,
 ): AsyncGenerator<readonly XlsxCell[]> {
-  const position = new Map(columns.map((title, index) => [title, index]));
-  const fields = EXPORT_CONTRACT[set.name].fields.map((field) => ({
+  const position = new Map(titles.map((title, index) => [title, index]));
+  const columns = table.columns.map((column) => ({
+    currencies: currenciesOf(column, layout),
+    field: column.field,
     // The columns of one field are always side by side.
-    first: position.get(xlsxFieldLabel(field.name)) ?? 0,
-    field,
+    first: position.get(columnTitles(column, layout)[0] ?? '') ?? 0,
   }));
-  for await (const page of set.pages())
-    for (const { inclusion, values } of page) {
-      const row = new Array<XlsxCell>(columns.length).fill(null);
-      for (const { field, first } of fields)
-        checkedCells(set.name, field, () =>
-          fieldCells(field, values, zone, styles),
-        ).forEach((cell, index) => {
-          row[first + index] = cell;
-        });
-      row[columns.length - 1] = textCell(inclusion);
-      yield row;
-    }
+  for await (const { inclusion, values } of table.rows()) {
+    const row = new Array<XlsxCell>(titles.length).fill(null);
+    for (const { currencies, field, first } of columns)
+      checkedCells(table.code, field, () =>
+        fieldCells(field, values, zone, styles, currencies),
+      ).forEach((cell, index) => {
+        row[first + index] = cell;
+      });
+    row[titles.length - 1] = textCell(inclusion);
+    yield row;
+  }
 }
 
-/** Names the set and the field of a cell over the limit, never its text. */
+/** Names the table and the field of a cell over the limit, never its text. */
 function checkedCells(
-  set: ExportSetName,
+  table: string,
   field: ExportField,
   cells: () => readonly XlsxCell[],
 ): readonly XlsxCell[] {
@@ -175,7 +183,7 @@ function checkedCells(
     return cells();
   } catch (error) {
     if (error instanceof XlsxLimitError)
-      throw new XlsxLimitError(error.limit, set, field.name);
+      throw new XlsxLimitError(error.limit, table, field.name);
     throw error;
   }
 }
@@ -183,6 +191,12 @@ function checkedCells(
 const layoutLabels: Readonly<Record<XlsxLayout, string>> = {
   entities: 'Abas por conjunto',
   single: 'Tabela única',
+};
+const moneyNotes: Readonly<Record<XlsxLayout, string>> = {
+  entities:
+    'A coluna "valor exato" é a referência. Cada moeda tem a própria coluna numérica. Antes de somar, filtre "Inclusão" por selected e separe os tipos de registro, como receita e despesa. Acima de 15 dígitos o valor é texto e não entra em somas.',
+  single:
+    'Os valores são texto, para que uma soma não misture moedas nem conte o mesmo dinheiro mais de uma vez: uma quitação também aparece como movimentação. Para somar, filtre um só "Conjunto", uma só moeda e "Inclusão" por selected, e converta o "valor exato" em número. As abas por conjunto já trazem colunas numéricas por moeda.',
 };
 const stateLabels: Readonly<Record<ExportRecordState, string>> = {
   active: 'ativos',
@@ -242,10 +256,11 @@ function summaryRows(
       textCell(filters.states.map((state) => stateLabels[state]).join(', ')),
       textCell(filters.states.join(', ')),
     ],
+    [textCell('Valores'), textCell(moneyNotes[layout])],
     [
-      textCell('Valores'),
+      textCell('Listas'),
       textCell(
-        'A coluna "valor exato" é a referência. A coluna de valor é um número do Excel, para leitura e soma; acima de 15 dígitos ela é texto e não entra em somas.',
+        'As hipóteses e os totais de um cenário e os valores declarados de um empréstimo têm uma linha por item. O registro principal indica a quantidade e onde estão.',
       ),
     ],
     [
@@ -296,7 +311,7 @@ function relationCounts(counts: readonly ExportRelationCount[]): string {
 
 /** Ties every column to its contract field, type and related set. */
 function dictionaryRows(
-  sets: readonly ExportSetName[],
+  tables: readonly XlsxTable[],
 ): readonly (readonly XlsxCell[])[] {
   return [
     [
@@ -308,17 +323,15 @@ function dictionaryRows(
       'Aceita vazio',
       'Aponta para',
     ].map(headerCell),
-    ...sets.flatMap((set) =>
-      EXPORT_CONTRACT[set].fields.map((field) => [
-        textCell(XLSX_SHEET_NAMES[set]),
+    ...tables.flatMap(({ code, columns, name }) =>
+      columns.map(({ field, kind, target }) => [
+        textCell(name),
         textCell(xlsxFieldLabel(field.name)),
-        textCell(set),
+        textCell(code),
         textCell(field.name),
-        textCell(field.kind),
+        textCell(kind),
         booleanCell(field.nullable),
-        field.references === null
-          ? null
-          : textCell(XLSX_SHEET_NAMES[field.references]),
+        target === null ? null : textCell(target),
       ]),
     ),
   ];
@@ -391,6 +404,7 @@ async function* sheetXml(sheet: Sheet): AsyncGenerator<string> {
   let number = 0;
   for await (const cells of sheet.rows()) {
     number += 1;
+    if (number > XLSX_MAX_ROWS) throw new XlsxLimitError('rows');
     const row = String(number);
     chunk += `<row r="${row}">`;
     cells.forEach((cell, index) => {

@@ -7,9 +7,13 @@ import {
   EXPORT_CONTRACT,
   EXPORT_INCLUSION_FIELD,
   EXPORT_SETS,
+  type ExportField,
   type ExportSetName,
 } from './export-contract.js';
-import { XlsxLimitError } from './export-errors.js';
+import {
+  ExportContractViolationError,
+  XlsxLimitError,
+} from './export-errors.js';
 import type { ExportRecord, ExportSource } from './export-ports.js';
 import type { ExportFieldKind, ExportValue } from './export-values.js';
 import { serializeExportJson } from './serialize-export-json.js';
@@ -20,6 +24,7 @@ import {
 } from './serialize-export-xlsx.js';
 import { fieldHeaders, XlsxStyles } from './xlsx-cells.js';
 import { XLSX_SHEET_NAMES, xlsxFieldLabel } from './xlsx-labels.js';
+import { XLSX_ITEM_TABLES } from './xlsx-tables.js';
 import { writeZip } from './zip-writer.js';
 
 const owner = '11111111-1111-4111-8111-111111111111';
@@ -62,13 +67,55 @@ function record(
       ...Object.fromEntries(
         fields.map(({ kind, name, nullable }) => [
           name,
-          name === 'id' ? key : nullable ? null : samples[kind],
+          name === 'id'
+            ? key
+            : nullable
+              ? null
+              : (lists[name] ?? samples[kind]),
         ]),
       ),
       ...values,
     },
   };
 }
+
+const money = (amount: string, currency = 'BRL'): ExportValue => ({
+  amount,
+  currency,
+});
+
+const hypothesis = (index: number, currency = 'BRL'): Values => ({
+  account_id: null,
+  amount: money(`${String(index)}.10`, currency),
+  category_id: id(70),
+  cost_center_id: null,
+  counterparty_id: null,
+  counterparty_name: null,
+  description: `=Conta ${String(index)}`,
+  due_at: null,
+  event_id: null,
+  kind: 'expense',
+  mandatory: true,
+  occurrence_id: `occurrence-${String(index)}`,
+  present: true,
+  recurrence: 'none',
+  rule_id: id(71),
+  rule_version: 1,
+  scheduled_on: '2026-10-06',
+  source: 'recurrence',
+  subcategory_id: null,
+  subscription: false,
+  time_zone: 'America/Sao_Paulo',
+});
+const hypotheses = (count: number): readonly Values[] =>
+  Array.from({ length: count }, (_, index) => hypothesis(index + 1));
+
+/** The lists the XLSX writes as rows; the JSON keeps them in the record. */
+const lists: Values = {
+  base_totals: [{ expense: money('5.00'), income: money('7.00') }],
+  declared_amounts: [money('1.00'), money('2.00')],
+  hypotheses: hypotheses(2),
+};
 
 const account = (n: number, values: Values = {}, by = owner): ExportRecord =>
   record('accounts', id(n), values, by);
@@ -168,8 +215,10 @@ function expectWellFormed(xml: string): void {
     position = token.lastIndex;
     const [, closing, name, , empty] = match;
     if (name === undefined) continue;
-    if (closing === '/') expect(open.pop()).toBe(name);
-    else if (empty !== '/') open.push(name);
+    // One `expect` per tag would take seconds in the larger files.
+    if (closing === '/') {
+      if (open.pop() !== name) throw new Error(`Unbalanced ${name}.`);
+    } else if (empty !== '/') open.push(name);
   }
   expect(open).toEqual([]);
   // eslint-disable-next-line no-control-regex -- what XML 1.0 forbids
@@ -231,7 +280,7 @@ class Workbook {
               /<c r="([A-Z]+)(\d+)"(?: t="(\w+)")?(?: s="(\d+)")?>(?:<v>(.*?)<\/v>|<is><t xml:space="preserve">(.*?)<\/t><\/is>)<\/c>/gsu,
             ),
           ].map((cell) => {
-            expect(cell[2]).toBe(row[1]);
+            if (cell[2] !== row[1]) throw new Error('Cell in another row.');
             return [
               cell[1] ?? '',
               {
@@ -299,7 +348,17 @@ function exactValues(
   set: ExportSetName,
   row: Readonly<Record<string, Cell>>,
 ): Values {
-  const values = EXPORT_CONTRACT[set].fields.map(({ kind, name }) => {
+  return {
+    ...exactFields(EXPORT_CONTRACT[set].fields, row),
+    [EXPORT_INCLUSION_FIELD]: row['Inclusão']?.value ?? null,
+  };
+}
+
+function exactFields(
+  fields: readonly ExportField[],
+  row: Readonly<Record<string, Cell>>,
+): Values {
+  const values = fields.map(({ kind, name }) => {
     const label = xlsxFieldLabel(name);
     const headers = fieldHeaders(kind, label);
     const exact = row[headers.at(-1) ?? '']?.value;
@@ -318,15 +377,15 @@ function exactValues(
       case 'code_list':
         return [name, exact === '' ? [] : exact.split(', ')];
       case 'document':
-        return [name, JSON.parse(exact) as ExportValue];
+        return [
+          name,
+          exact.startsWith('{') ? (JSON.parse(exact) as ExportValue) : exact,
+        ];
       default:
         return [name, exact];
     }
   });
-  return {
-    ...(Object.fromEntries(values) as Values),
-    [EXPORT_INCLUSION_FIELD]: row['Inclusão']?.value ?? null,
-  };
+  return Object.fromEntries(values) as Values;
 }
 
 /** One record in every set, with every field filled or every null kept. */
@@ -347,7 +406,7 @@ function everySet(): Store {
                   ? id(1)
                   : name === 'id'
                     ? id(filled ? 1 : 2)
-                    : samples[kind],
+                    : (lists[name] ?? samples[kind]),
               ]),
           ),
         }),
@@ -360,6 +419,7 @@ describe('XLSX labels', () => {
   it('names each sheet within the Excel rules', () => {
     const names = [
       ...Object.values(XLSX_SHEET_NAMES),
+      ...XLSX_ITEM_TABLES.map((items) => items.name),
       'Resumo',
       'Campos',
       'Dados',
@@ -380,6 +440,23 @@ describe('XLSX labels', () => {
       fieldHeaders(kind, xlsxFieldLabel(name)),
     );
     expect(new Set(headers).size).toBe(headers.length);
+  });
+});
+
+describe('list items', () => {
+  it('titles every column and has a table for every list of the contract', () => {
+    for (const { fields, keys } of XLSX_ITEM_TABLES) {
+      const names = [...keys, ...fields].map(({ name }) => name);
+      for (const name of names) expect(xlsxFieldLabel(name)).not.toBe(name);
+      expect(new Set(names.map(xlsxFieldLabel)).size).toBe(names.length);
+    }
+    for (const { parents } of XLSX_ITEM_TABLES)
+      for (const { field, keys, set } of parents) {
+        const known = EXPORT_CONTRACT[set].fields;
+        expect(known.find(({ name }) => name === field)?.kind).toBe('document');
+        for (const name of Object.values(keys))
+          expect(known.map((entry) => entry.name)).toContain(name);
+      }
   });
 });
 
@@ -475,8 +552,44 @@ describe('serializeExportXlsx', () => {
         const rows =
           single?.filter((row) => row['Conjunto (código)']?.value === set) ??
           book.table(XLSX_SHEET_NAMES[set]);
-        expect(rows.map((row) => exactValues(set, row))).toEqual(data[set]);
+        // A list is a pointer in the record and rows of its own below.
+        const pointers = Object.fromEntries(
+          XLSX_ITEM_TABLES.flatMap(({ name, parents }) =>
+            parents
+              .filter((parent) => parent.set === set)
+              .map(({ field }) => [field, name]),
+          ),
+        );
+        expect(rows.map((row) => exactValues(set, row))).toEqual(
+          data[set]?.map((row) =>
+            Object.fromEntries(
+              Object.entries(row).map(([name, value]) => [
+                name,
+                pointers[name] !== undefined && Array.isArray(value)
+                  ? `${String(value.length)} em "${pointers[name]}"`
+                  : value,
+              ]),
+            ),
+          ),
+        );
         expect(rows).toHaveLength(2);
+      }
+      for (const items of XLSX_ITEM_TABLES) {
+        const rows =
+          single?.filter(
+            (row) => row['Conjunto (código)']?.value === items.code,
+          ) ?? book.table(items.name);
+        const expected = items.parents.flatMap(({ field, set }) =>
+          (data[set] ?? []).flatMap((row) =>
+            Array.isArray(row[field]) ? (row[field] as Values[]) : [],
+          ),
+        );
+        expect(expected.length).toBeGreaterThan(0);
+        expect(rows.map((row) => exactFields(items.fields, row))).toEqual(
+          expected.map((item) =>
+            items.read === undefined ? item : items.read(item),
+          ),
+        );
       }
     },
   );
@@ -532,7 +645,7 @@ describe('serializeExportXlsx', () => {
       ['transactions'],
     );
     const [first, yen, huge] = book.table('Movimentações');
-    expect(first?.Valor).toEqual({
+    expect(first?.['Valor (BRL)']).toEqual({
       format: '[$R$-416]\\ #,##0.00',
       type: 'n',
       value: '-1234.50',
@@ -555,9 +668,9 @@ describe('serializeExportXlsx', () => {
     expect(first?.['Ocorrido em (UTC)']?.value).toBe(
       '2026-10-06T01:30:00.000Z',
     );
-    expect(yen?.Valor?.format).toBe('[$JPY]\\ #,##0');
+    expect(yen?.['Valor (JPY)']?.format).toBe('[$JPY]\\ #,##0');
     // What a double or an Excel date cannot hold is pt-BR text.
-    expect(huge?.Valor).toMatchObject({
+    expect(huge?.['Valor (BRL)']).toMatchObject({
       type: 'inlineStr',
       value: '-R$ 9.007.199.254.740.993,01',
     });
@@ -565,6 +678,157 @@ describe('serializeExportXlsx', () => {
       type: 'inlineStr',
       value: '31/12/1899',
     });
+  });
+
+  it('writes as text a local time after the last date of Excel', async () => {
+    const book = await open(
+      {
+        accounts: [account(1)],
+        transactions: [
+          entry(10, {
+            occurred_at: '9999-12-31T23:30:00.000Z',
+            time_zone: 'Pacific/Kiritimati',
+          }),
+        ],
+      },
+      ['transactions'],
+    );
+    expect(book.table('Movimentações')[0]?.['Ocorrido em']).toMatchObject({
+      type: 'inlineStr',
+      value: '01/01/10000 13:30:00',
+    });
+    for (const xml of book.parts.values()) expect(xml).not.toContain('NaN');
+  });
+
+  it('never puts two currencies in one number column', async () => {
+    const amounts = [
+      money('10.00'),
+      money('20.00', 'USD'),
+      money('30.50', 'EUR'),
+      money('40.00', 'USD'),
+    ];
+    const store: Store = {
+      accounts: [account(1)],
+      transactions: amounts.map((amount, index) =>
+        entry(10 + index, { amount }),
+      ),
+    };
+    const rows = (await open(store, ['transactions'])).table('Movimentações');
+    const numbers = (title: string): readonly (string | undefined)[] =>
+      rows.map((row) => row[title]?.value);
+    expect(numbers('Valor (BRL)')).toEqual([
+      '10.00',
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(numbers('Valor (EUR)')).toEqual([
+      undefined,
+      undefined,
+      '30.50',
+      undefined,
+    ]);
+    expect(numbers('Valor (USD)')).toEqual([
+      undefined,
+      '20.00',
+      undefined,
+      '40.00',
+    ]);
+    expect(rows[0]?.Valor).toBeUndefined();
+    // One table also repeats money between sets, so no amount is a number.
+    const single = (await open(store, ['transactions'], 'single')).table(
+      'Dados',
+    );
+    expect(single.at(-1)?.Valor).toMatchObject({
+      type: 'inlineStr',
+      value: 'USD 40,00',
+    });
+    for (const row of single)
+      for (const [title, cell] of Object.entries(row))
+        if (/^(?:Valor|Saldo)/u.test(title))
+          expect(cell.type).toBe('inlineStr');
+  });
+
+  it.each([
+    [60, 'entities'],
+    [60, 'single'],
+    [700, 'entities'],
+    [700, 'single'],
+  ] as const)(
+    'writes a scenario of %i hypotheses as rows in the %s layout',
+    async (count, layout) => {
+      const items = hypotheses(count);
+      const book = await open(
+        {
+          forecast_scenario_revisions: [
+            record('forecast_scenario_revisions', `${id(1)}:1`, {
+              hypotheses: items,
+              scenario_id: id(1),
+              scenario_version: 1,
+            }),
+          ],
+          forecast_scenarios: [
+            record('forecast_scenarios', id(1), {
+              hypotheses: items,
+              scenario_version: 2,
+            }),
+          ],
+        },
+        ['forecast_scenario_revisions'],
+        layout,
+      );
+      const table = (name: string): Table =>
+        layout === 'entities'
+          ? book.table(name)
+          : book.table('Dados').filter((row) => row.Conjunto?.value === name);
+      const rows = table('Hipóteses de cenários');
+      expect(rows).toHaveLength(2 * count);
+      expect(
+        rows.map((row) => [
+          row['ID do cenário']?.value,
+          row['Versão do cenário']?.value,
+          row['Conjunto de origem (código)']?.value,
+          row['Posição']?.value,
+          row['Valor (valor exato)']?.value,
+          row['Inclusão']?.value,
+        ]),
+      ).toEqual(
+        [
+          ['2', 'forecast_scenarios', 'reference'],
+          ['1', 'forecast_scenario_revisions', 'selected'],
+        ].flatMap(([version, set, inclusion]) =>
+          items.map((_, index) => [
+            id(1),
+            version,
+            set,
+            String(index + 1),
+            `${String(index + 1)}.10`,
+            inclusion,
+          ]),
+        ),
+      );
+      expect(table('Revisões de cenários')[0]?.['Hipóteses']?.value).toBe(
+        `${String(count)} em "Hipóteses de cenários"`,
+      );
+    },
+  );
+
+  it('refuses a list item outside its known fields', async () => {
+    for (const item of [
+      { ...hypothesis(1), token: 'secret' },
+      { ...hypothesis(1), amount: '1.00' },
+      'text',
+    ])
+      await expect(
+        open(
+          {
+            forecast_scenarios: [
+              record('forecast_scenarios', id(1), { hypotheses: [item] }),
+            ],
+          },
+          ['forecast_scenarios'],
+        ),
+      ).rejects.toThrow(ExportContractViolationError);
   });
 
   it.each([
@@ -584,6 +848,8 @@ describe('serializeExportXlsx', () => {
     'a\r\nb\nc',
     'a\u0000b\u0008\u001f\uffff\ud800c',
     '_x0041_ and _x005F_',
+    '_x0041\r',
+    '_x0041\u0000_x0041',
   ])('keeps the text %j inert and unchanged', async (name) => {
     const book = await open(tag(name), ['tags']);
     expect(book.table('Tags')[0]?.Nome).toEqual({
@@ -668,10 +934,12 @@ describe('serializeExportXlsx', () => {
 
   it('falls back to the general format when Excel has no room for more', () => {
     const styles = new XlsxStyles();
-    for (let index = 0; index < 200; index += 1)
-      expect(styles.of(`0.${'0'.repeat(index)}`)).toBe(index + 3);
+    for (let index = 0; index < 197; index += 1)
+      expect(styles.of(`0.${'0'.repeat(index)}`)).toBe(index + 6);
     expect(styles.of('one more')).toBe(0);
-    expect(styles.of('0.')).toBe(3);
+    expect(styles.of('0.')).toBe(6);
+    // The dates have their formats even when nothing else fits.
+    expect(styles.of('dd\\/mm\\/yyyy')).toBe(3);
   });
 
   it('is reproducible for the same document', async () => {
@@ -693,7 +961,7 @@ describe('streaming', () => {
     return {
       ...document,
       sets: document.sets.map((set) => ({
-        name: set.name,
+        ...set,
         async *pages() {
           for (let page = 0; page < pages; page += 1) {
             read(page);

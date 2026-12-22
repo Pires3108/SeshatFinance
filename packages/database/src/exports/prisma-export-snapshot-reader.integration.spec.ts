@@ -420,6 +420,9 @@ describe('authorized export in PostgreSQL (US-082, INV-035)', () => {
       // Exact text, as the JSON has it; the formula is an inert string.
       expect(sheets).toContain('>1234567890123456789012345678901.01</t>');
       expect(sheets).toContain('>=HYPERLINK(&quot;http://example.invalid');
+      // The lists of a scenario and of a loan are rows of their own.
+      expect(sheets).toContain('>synthetic-occurrence</t>');
+      expect(sheets).toContain('>loan_declared_amounts</t>');
       expect(sheets).not.toMatch(/<f[ >]/u);
       for (const hidden of [
         foreign,
