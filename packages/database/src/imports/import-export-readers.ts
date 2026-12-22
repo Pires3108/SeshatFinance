@@ -34,7 +34,7 @@ const importBatches: ExportSetReader = async (client, query) => {
       currency: row.currencyCode,
       discarded_at: optionalInstant(row.discardedAt),
       failure_code: row.failureCode,
-      file_name: row.fileName,
+      file_name: maskFileName(row.fileName),
       format: row.format,
       id: row.id,
       invalid_rows: row.invalidRows,
@@ -66,6 +66,20 @@ const importMappingTemplates: ExportSetReader = async (client, query) => {
     },
   }));
 };
+
+const DIGIT_RUN = /\d(?:[-._ ]?\d){4,}/gu;
+const CALENDAR_DATE =
+  /^(?:\d{4}[-._](?:0[1-9]|1[0-2])[-._](?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])[-._](?:0[1-9]|1[0-2])[-._]\d{4})$/u;
+
+/**
+ * Banks put account and card numbers in the name of a statement, so a run of
+ * five digits or more becomes `***`. Only a date with separators is kept.
+ */
+export function maskFileName(name: string): string {
+  return name.replaceAll(DIGIT_RUN, (digits) =>
+    CALENDAR_DATE.test(digits) ? digits : '***',
+  );
+}
 
 /** Column positions and reading conventions, never statement values. */
 function mappingDocument(value: unknown): ExportJson {
