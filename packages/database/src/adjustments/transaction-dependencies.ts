@@ -19,21 +19,26 @@ export function reconciliationDependencies(
       transactionIds,
     }) => {
       if (transactionIds.length === 0) return [];
-      const rows = await client.balanceAdjustment.findMany({
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        select: { id: true, transactionId: true },
-        where: {
-          accountId,
-          createdAt: { gte: recordedSince },
-          ownerId,
-          transaction: { lifecycle: { not: 'trashed' } },
-        },
-      });
+      const rows = await client.$queryRaw<
+        { id: string; entryId: string; occurredOn: string }[]
+      >`
+        SELECT adjustment."id"::text AS "id",
+          entry."id"::text AS "entryId",
+          to_char((entry."occurred_at" AT TIME ZONE entry."time_zone")::date, 'YYYY-MM-DD')
+            AS "occurredOn"
+        FROM "balance_adjustments" AS adjustment
+        JOIN "transactions" AS entry ON entry."id" = adjustment."transaction_id"
+        WHERE adjustment."owner_id" = ${ownerId}::uuid
+          AND adjustment."account_id" = ${accountId}::uuid
+          AND adjustment."created_at" >= ${recordedSince}
+          AND entry."lifecycle" <> 'trashed'
+        ORDER BY adjustment."created_at", adjustment."id"`;
       const own = new Set(transactionIds);
       return rows.map((row) => ({
+        dependentEntry: { id: row.entryId, occurredOn: row.occurredOn },
         kind: 'reconciliation',
         resourceId: row.id,
-        transactionId: own.has(row.transactionId) ? row.transactionId : null,
+        transactionId: own.has(row.entryId) ? row.entryId : null,
       }));
     },
   };

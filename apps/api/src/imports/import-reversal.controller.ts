@@ -77,6 +77,17 @@ const impactProperties: Record<string, SchemaObject> = {
       items: {
         items: {
           properties: {
+            dependentEntry: {
+              description:
+                'The entry written by the balance adjustment or refund, to be handled to resolve it; null for the other kinds.',
+              nullable: true,
+              properties: {
+                id: { format: 'uuid', type: 'string' },
+                occurredOn: { format: 'date', type: 'string' },
+              },
+              required: ['id', 'occurredOn'],
+              type: 'object',
+            },
             entry: {
               description:
                 'The entry of the batch it rests on; null when it rests on the account balance.',
@@ -97,7 +108,7 @@ const impactProperties: Record<string, SchemaObject> = {
               type: 'string',
             },
           },
-          required: ['kind', 'resourceId', 'entry'],
+          required: ['kind', 'resourceId', 'entry', 'dependentEntry'],
           type: 'object',
         },
         maxItems: IMPORT_REVERSAL_DEPENDENCY_LIMIT,
@@ -148,6 +159,7 @@ export type ImportReversalImpactResponse = Readonly<{
         description: string | null;
         occurredOn: string;
       }> | null;
+      dependentEntry: Readonly<{ id: string; occurredOn: string }> | null;
     }>[];
   }>;
 }>;

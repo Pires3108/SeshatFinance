@@ -137,7 +137,7 @@ A primeira versão será uma aplicação web responsiva e instalável como PWA, 
 - **RF-077 — Prévia:** validar e permitir edição de todas as linhas antes da confirmação.
 - **RF-078 — Duplicidades:** detectar por combinação de identificador externo, conta, data, valor, descrição e entidade; em caso de dúvida, pedir decisão entre manter existente, importar nova ou manter ambas.
 - **RF-079 — Lote:** vincular cada movimentação criada ao lote e registrar nome do arquivo, formato, data, autor, totais, erros e identificadores, sem conservar o arquivo original. Só o PDF escaneado que precisa de OCR fica cifrado por no máximo 1 hora, até o fim do processamento (ADR-052).
-- **RF-080 — Reversão:** reverter atomicamente um lote quando suas movimentações não tiverem dependências posteriores; caso existam, listar os bloqueios. Antes de decidir, o titular vê o total de registros e os bloqueios. A reversão não pode ser desfeita, mas o mesmo arquivo pode ser importado de novo (ADR-055).
+- **RF-080 — Reversão:** reverter atomicamente um lote quando suas movimentações não tiverem dependências posteriores; caso existam, listar os bloqueios. Antes de decidir, o titular vê o total de registros e os bloqueios. O mesmo arquivo pode ser importado de novo depois (ADR-055). _Pendente de confirmação do product owner: a reversão é definitiva, sem os 30 dias da RN-046._
 
 ### 4.12 Exportação
 

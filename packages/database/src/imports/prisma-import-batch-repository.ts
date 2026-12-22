@@ -673,7 +673,10 @@ async function duplicateCandidates(
   const to = new Date(
     (days.length === 0 ? 0 : Math.max(...days)) + 3 * DAY_MILLISECONDS,
   );
-  const lockClause = lock ? Prisma.sql`FOR SHARE OF t` : Prisma.empty;
+  // Every writer that locks several entries takes them by id (ADR-055).
+  const lockClause = lock
+    ? Prisma.sql`ORDER BY t.id FOR SHARE OF t`
+    : Prisma.empty;
   const found = await client.$queryRaw<
     {
       id: string;

@@ -21,7 +21,11 @@ export function forecastRealizationDependencies(
           AND "transaction_id" = ANY(${[...transactionIds]}::uuid[])
           AND "undone_at" IS NULL
         ORDER BY "created_at", "id"`;
-      return rows.map((row) => ({ ...row, kind: 'forecast-realization' }));
+      return rows.map((row) => ({
+        ...row,
+        dependentEntry: null,
+        kind: 'forecast-realization',
+      }));
     },
   };
 }

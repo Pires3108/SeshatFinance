@@ -90,6 +90,7 @@ export type ImportReversalDependency = Readonly<{
   kind: TransactionDependency['kind'];
   resourceId: string;
   entry: Omit<ImportedEntry, 'state'> | null;
+  dependentEntry: TransactionDependency['dependentEntry'];
 }>;
 
 export type ImportReversalImpact = Readonly<{
@@ -136,10 +137,11 @@ export class GetImportReversalImpactUseCase {
       dependencies: {
         items: dependencies
           .slice(0, IMPORT_REVERSAL_DEPENDENCY_LIMIT)
-          .map(({ kind, resourceId, transactionId }) => {
+          .map(({ dependentEntry, kind, resourceId, transactionId }) => {
             const entry =
               transactionId === null ? undefined : byId.get(transactionId);
             return {
+              dependentEntry,
               entry:
                 entry === undefined
                   ? null

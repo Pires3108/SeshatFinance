@@ -13,12 +13,20 @@ export function refundDependencies(
   return {
     listBlocking: async ({ ownerId, transactionIds }) => {
       const rows = await client.$queryRaw<
-        { resourceId: string; transactionId: string }[]
+        {
+          resourceId: string;
+          transactionId: string;
+          entryId: string;
+          occurredOn: string;
+        }[]
       >`
         SELECT link."id"::text AS "resourceId",
           CASE WHEN link."expense_transaction_id" = ANY(${[...transactionIds]}::uuid[])
             THEN link."expense_transaction_id" ELSE link."entry_transaction_id"
-          END::text AS "transactionId"
+          END::text AS "transactionId",
+          entry."id"::text AS "entryId",
+          to_char((entry."occurred_at" AT TIME ZONE entry."time_zone")::date, 'YYYY-MM-DD')
+            AS "occurredOn"
         FROM "refund_links" AS link
         JOIN "transactions" AS entry ON entry."id" = link."entry_transaction_id"
         WHERE entry."lifecycle" <> 'trashed'
@@ -26,7 +34,12 @@ export function refundDependencies(
           AND (link."expense_transaction_id" = ANY(${[...transactionIds]}::uuid[])
             OR link."entry_transaction_id" = ANY(${[...transactionIds]}::uuid[]))
         ORDER BY link."created_at", link."id"`;
-      return rows.map((row) => ({ ...row, kind: 'refund' }));
+      return rows.map(({ entryId, occurredOn, resourceId, transactionId }) => ({
+        dependentEntry: { id: entryId, occurredOn },
+        kind: 'refund',
+        resourceId,
+        transactionId,
+      }));
     },
   };
 }
