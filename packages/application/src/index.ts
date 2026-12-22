@@ -992,3 +992,102 @@ export type {
   StatementPreviewResult,
   StatementSheetPreview,
 } from './imports/import-ports.js';
+export {
+  defineJob,
+  InvalidJobDefinitionError,
+  InvalidJobPayloadError,
+  jobBackoffMs,
+  jobCode,
+  jobIdentifier,
+  parseJobPayload,
+  type JobDefinition,
+  type JobPayload,
+  type JobPayloadField,
+  type JobPayloadFields,
+} from './jobs/job-definition.js';
+export {
+  InvalidJobRequestError,
+  JobFactory,
+  type JobRequest,
+} from './jobs/job-factory.js';
+export {
+  decideJobFailure,
+  JobFailedError,
+  type JobFailureDecision,
+} from './jobs/job-failure.js';
+export {
+  JobDedupeConflictError,
+  type ClaimedJob,
+  type DeadJob,
+  type EnqueuedJob,
+  type JobAdministration,
+  type JobConsumer,
+  type JobLease,
+  type JobProducer,
+  type JobQueueSummary,
+  type JobRequeueResult,
+  type NewJob,
+  type RecoveredJob,
+} from './jobs/job-queue.js';
+export {
+  JobDeadlineExceededError,
+  JobNotDeadError,
+  JobNotFoundError,
+  ListOwnedDeadJobsUseCase,
+  PurgeFinishedJobsUseCase,
+  RequeueOwnedDeadJobUseCase,
+  SummarizeJobQueueUseCase,
+} from './jobs/manage-jobs.js';
+export {
+  BuildExportUseCase,
+  MAX_EXPORT_RECORDS,
+  type ExportDocument,
+  type ExportDocumentSet,
+  type ExportManifest,
+  type ExportRow,
+  type ExportSetSummary,
+} from './exports/build-export.js';
+export {
+  EXPORT_CONTRACT,
+  EXPORT_PERIOD_DATES,
+  EXPORT_SCHEMA,
+  EXPORT_SCHEMA_VERSION,
+  EXPORT_SETS,
+  type ExportField,
+  type ExportFilterName,
+  type ExportInclusion,
+  type ExportPeriodDate,
+  type ExportSetDefinition,
+  type ExportSetName,
+} from './exports/export-contract.js';
+export {
+  ExportContractViolationError,
+  ExportFilterNotFoundError,
+  ExportTooLargeError,
+} from './exports/export-errors.js';
+export type {
+  ExportCriteria,
+  ExportPage,
+  ExportRecord,
+  ExportSnapshotReader,
+  ExportSource,
+} from './exports/export-ports.js';
+export {
+  InvalidExportSelectionError,
+  MAX_EXPORT_FILTER_IDS,
+  parseExportSelection,
+  type ExportRecordState,
+  type ExportSelection,
+  type ExportSelectionInput,
+} from './exports/export-selection.js';
+export type {
+  ExportJson,
+  ExportMoney,
+  ExportValue,
+} from './exports/export-values.js';
+export {
+  exportCsvHeader,
+  serializeExportCsv,
+  type ExportFile,
+} from './exports/serialize-export-csv.js';
+export { serializeExportJson } from './exports/serialize-export-json.js';
