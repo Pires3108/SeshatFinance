@@ -26,6 +26,15 @@ import { reportJobQueue } from './jobs/job-queue-report.js';
 import { JobWorker } from './jobs/job-worker.js';
 
 const retentionCheckIntervalMs = 60 * 60 * 1000;
+/**
+ * Every queue statement is short. The sum stays below the 20 s between lease
+ * renewals, so a blocked renewal ends before the next one is due.
+ */
+const jobQueueWaitLimits = {
+  connectionTimeoutMs: 5_000,
+  responseTimeoutMs: 12_000,
+  statementTimeoutMs: 10_000,
+};
 
 export async function bootstrap(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
@@ -73,7 +82,9 @@ export async function bootstrap(): Promise<void> {
     new PrismaImportBatchRepository(prisma),
     clock,
   );
-  // ADR-053: job queue. Each asynchronous story registers its handler here.
+  // ADR-053: the claim loop must not hang on the database, so it has its own
+  // connections with short limits. The hourly work keeps the unlimited ones.
+  const queueClient = createPrismaClient(databaseUrl, jobQueueWaitLimits);
   const jobQueue = new PrismaJobQueue(prisma);
   const log = (entry: object): void => {
     process.stdout.write(
@@ -81,7 +92,8 @@ export async function bootstrap(): Promise<void> {
     );
   };
   const jobWorker = new JobWorker(
-    jobQueue,
+    new PrismaJobQueue(queueClient),
+    // Each asynchronous story registers its handler here.
     new JobHandlerRegistry(),
     clock,
     identifiers,
@@ -147,6 +159,7 @@ export async function bootstrap(): Promise<void> {
       if (!stopped) process.exit(1);
       server.close((error): void => {
         process.exitCode = error === undefined ? 0 : 1;
+        void queueClient.$disconnect();
         void prisma.$disconnect();
       });
     });
