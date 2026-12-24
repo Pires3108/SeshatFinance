@@ -145,7 +145,7 @@ export function ImportWizard(): ReactNode {
     new Map(),
   );
   const [inactiveState, setInactiveState] = useState<LoadState>('loading');
-  /** Remounts the history when a batch was created out of its sight. */
+  /** Reads the history again when a batch was created out of its sight. */
   const [historyRevision, setHistoryRevision] = useState(0);
   const [offset, setOffset] = useState(0);
   const [rowsState, setRowsState] = useState<LoadState>('ready');
@@ -186,6 +186,8 @@ export function ImportWizard(): ReactNode {
   const draftRevisionRef = useRef(0);
   /** Only the latest rows request of a visit may change the preview. */
   const rowsRequestRef = useRef(0);
+  /** Offset of the latest rows request: what a retry asks for again. */
+  const rowsOffsetRef = useRef(0);
   const inactiveRef = useRef<ReadonlyMap<string, Account>>(new Map());
   const inactiveBusyRef = useRef(false);
 
@@ -315,6 +317,7 @@ export function ImportWizard(): ReactNode {
   function beginVisit(): void {
     visitRef.current += 1;
     setInspecting(false);
+    setUploading(false);
   }
 
   function replaceDraft(next: MappingDraft | null): void {
@@ -520,6 +523,7 @@ export function ImportWizard(): ReactNode {
     ): Promise<boolean> => {
       rowsRequestRef.current += 1;
       const request = rowsRequestRef.current;
+      rowsOffsetRef.current = nextOffset;
       const visit = visitRef.current;
       const stale = (): boolean =>
         visit !== visitRef.current || request !== rowsRequestRef.current;
@@ -661,7 +665,7 @@ export function ImportWizard(): ReactNode {
     } catch {
       if (!left()) setSendError(importErrorMessage('upload', 503));
     } finally {
-      setUploading(false);
+      if (!left()) setUploading(false);
     }
   }
 
@@ -915,8 +919,12 @@ export function ImportWizard(): ReactNode {
       () => crypto.randomUUID(),
     );
     confirmKeyRef.current = key;
+    // A quiet read still on the way would report the batch as it was.
+    rowsRequestRef.current += 1;
     setConfirming(true);
     setConfirmError(null);
+    const visit = visitRef.current;
+    const left = (): boolean => visit !== visitRef.current;
     try {
       const response = await fetch(`/api/imports/${batch.id}/confirm`, {
         body: JSON.stringify({ version: key.version }),
@@ -927,16 +935,18 @@ export function ImportWizard(): ReactNode {
         },
         method: 'POST',
       });
-      if (expire(response.status)) return;
+      if (left() || expire(response.status)) return;
       if (!response.ok) {
         const message = reviewErrorMessage(
           'confirm',
           response.status,
           await publicErrorCode(response),
         );
+        if (left()) return;
         if (reloadsAfter(response.status)) {
           setConfirmOpen(false);
           await loadRows(batch.id, offset);
+          if (left()) return;
           setFeedback({ focus: true, kind: 'error', text: message });
           return;
         }
@@ -944,6 +954,7 @@ export function ImportWizard(): ReactNode {
         return;
       }
       const data: unknown = await response.json();
+      if (left()) return;
       if (!isConfirmation(data) || data.batch.id !== batch.id) {
         setConfirmError(reviewErrorMessage('confirm', 503));
         return;
@@ -964,7 +975,7 @@ export function ImportWizard(): ReactNode {
       });
       setPhase('done');
     } catch {
-      setConfirmError(reviewErrorMessage('confirm', 503));
+      if (!left()) setConfirmError(reviewErrorMessage('confirm', 503));
     } finally {
       setConfirming(false);
     }
@@ -1103,7 +1114,14 @@ export function ImportWizard(): ReactNode {
             {accountsState === 'unavailable' && (
               <p role="alert">
                 Não foi possível carregar as contas.{' '}
-                <button onClick={() => void loadAccounts()} type="button">
+                <button
+                  onClick={() => {
+                    // The button goes away while the accounts load.
+                    headingRef.current?.focus();
+                    void loadAccounts();
+                  }}
+                  type="button"
+                >
                   Tentar novamente
                 </button>
               </p>
@@ -1123,6 +1141,7 @@ export function ImportWizard(): ReactNode {
               >
                 <label htmlFor={`${id}-account`}>Conta</label>
                 <select
+                  disabled={uploading}
                   id={`${id}-account`}
                   onChange={(event) => {
                     newAttempt();
@@ -1161,7 +1180,7 @@ export function ImportWizard(): ReactNode {
                 <button
                   aria-busy={inspecting}
                   className="primary-action"
-                  disabled={inspecting}
+                  disabled={inspecting || uploading}
                   type="submit"
                 >
                   {inspecting ? 'Analisando arquivo…' : 'Analisar arquivo'}
@@ -1176,11 +1195,11 @@ export function ImportWizard(): ReactNode {
             accounts={accounts}
             accountsReady={accountsState === 'ready'}
             inactive={inactive}
-            key={historyRevision}
             namesState={namesState}
             onAccountsNeeded={needAccounts}
             onExpire={expire}
             onResume={resume}
+            revision={historyRevision}
           />
         )}
 
@@ -1198,7 +1217,10 @@ export function ImportWizard(): ReactNode {
                 issues={issues}
                 onApplyTemplate={applyTemplate}
                 onChange={changeDraft}
-                onRetryTemplates={() => void loadTemplates()}
+                onRetryTemplates={() => {
+                  mappingHeadingRef.current?.focus();
+                  void loadTemplates();
+                }}
                 onSaveTemplate={saveTemplate}
                 savingTemplate={savingTemplate}
                 templateFeedback={templateFeedback}
@@ -1240,7 +1262,13 @@ export function ImportWizard(): ReactNode {
                 inactiveState === 'unavailable' && (
                   <>
                     {' '}
-                    <button onClick={() => void loadInactive()} type="button">
+                    <button
+                      onClick={() => {
+                        previewHeadingRef.current?.focus();
+                        void loadInactive();
+                      }}
+                      type="button"
+                    >
                       Carregar o nome de novo
                     </button>
                   </>
@@ -1261,7 +1289,11 @@ export function ImportWizard(): ReactNode {
               <p role="alert">
                 Não foi possível carregar as linhas da prévia.{' '}
                 <button
-                  onClick={() => void loadRows(shownBatch.id, offset)}
+                  disabled={reviewBusy || confirming}
+                  onClick={() => {
+                    previewHeadingRef.current?.focus();
+                    void loadRows(shownBatch.id, rowsOffsetRef.current);
+                  }}
                   type="button"
                 >
                   Tentar novamente
@@ -1370,7 +1402,7 @@ export function ImportWizard(): ReactNode {
                 accountName={accountName}
                 batch={details.batch}
                 blocker={blocker}
-                busy={confirming || reviewBusy}
+                busy={confirming || reviewBusy || rowsState === 'loading'}
                 confirming={confirming}
                 error={confirmError}
                 ids={reviewIds}

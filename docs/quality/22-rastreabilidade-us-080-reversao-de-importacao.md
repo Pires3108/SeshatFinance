@@ -32,17 +32,20 @@ Integração: `packages/database/src/imports/import-reversal.integration.spec.ts
 
 Jornadas Playwright com a API real: `apps/web/tests/e2e/imports.e2e.ts`. Unidade: `apps/web/app/importacoes/import-reversal.spec.ts` (textos, links e recusas) e `apps/web/app/api/imports/route.spec.ts` (rotas do BFF).
 
-| Referência               | Cenário                                                                                              | Jornada (prefixo do nome)                                           |
-| ------------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| RF-080, INV-033, ADR-035 | Gherkin 1: impacto, confirmação, resposta perdida e repetição com a mesma chave; o saldo volta       | "a confirmed import shows its impact"                               |
-| RN-042, INV-034          | Gherkin 2: ajuste de saldo gravado durante a confirmação impede; o link chega ao lançamento          | "a balance adjustment recorded while"                               |
-| RN-042, INV-034          | Reembolso impede; o link chega ao lançamento                                                         | "a confirmed import shows its impact"                               |
-| RN-042, INV-034          | Contribuição a meta e reembolso, em outra conta, de despesa na lixeira impedem                       | "a goal contribution and the refund of a trashed expense"           |
-| ADR-055                  | Conflito de versão (resposta simulada), chave nova na versão seguinte e clique duplo com um só envio | "a stale version is explained"                                      |
-| RN-043                   | Lote revertido em outra sessão aparece como "Revertida"                                              | "a batch reversed elsewhere"; "a preview whose batch was reversed"  |
-| RF-080, RN-043           | O lote é achado no histórico, retomado, confirmado e revertido; a situação acompanha                 | "an import left in preview is found"; "the import history is paged" |
-| INV-030                  | Prévia retomada só pode ser confirmada depois de carregar linhas e resumo (503 simulado)             | "a resumed preview offers the confirmation"                         |
-| INV-030                  | Resposta atrasada de outro lote ou da análise do arquivo não troca a prévia nem o lote confirmado    | "late responses never replace"                                      |
-| RF-079                   | Lote com falha, lote descartado e conta arquivada no histórico                                       | "the history explains failed and discarded"                         |
+| Referência               | Cenário                                                                                              | Jornada (prefixo do nome)                                                                   |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| RF-080, INV-033, ADR-035 | Gherkin 1: impacto, confirmação, resposta perdida e repetição com a mesma chave; o saldo volta       | "a confirmed import shows its impact"                                                       |
+| RN-042, INV-034          | Gherkin 2: ajuste de saldo gravado durante a confirmação impede; o link chega ao lançamento          | "a balance adjustment recorded while"                                                       |
+| RN-042, INV-034          | Reembolso impede; o link chega ao lançamento                                                         | "a confirmed import shows its impact"                                                       |
+| RN-042, INV-034          | Contribuição a meta e reembolso, em outra conta, de despesa na lixeira impedem                       | "a goal contribution and the refund of a trashed expense"                                   |
+| ADR-055                  | Conflito de versão (resposta simulada), chave nova na versão seguinte e clique duplo com um só envio | "a stale version is explained"                                                              |
+| RN-043                   | Lote revertido em outra sessão aparece como "Revertida"                                              | "a batch reversed elsewhere"; "a preview whose batch was reversed"                          |
+| RF-080, RN-043           | O lote é achado no histórico, retomado, confirmado e revertido; a situação acompanha                 | "an import left in preview is found"; "the import history is paged"                         |
+| INV-030                  | Prévia retomada só pode ser confirmada depois de carregar linhas e resumo (503 simulado)             | "a resumed preview offers the confirmation"                                                 |
+| INV-030                  | Resposta atrasada de outro lote ou da análise do arquivo não troca a prévia nem o lote confirmado    | "late responses never replace"                                                              |
+| RF-076                   | Modelo salvo com atraso não troca o mapeamento já alterado nem o do arquivo novo                     | "a template saved before a column changed"; "a template saved for a file that was replaced" |
+| INV-030                  | Arquivo trocado durante o envio fica na tela; o histórico passa a mostrar o lote enviado             | "a file replaced while the previous one is being sent"                                      |
+| INV-030                  | A paginação espera a revisão e a confirmação; a nova tentativa repete a página que falhou            | "paging a preview repeats the page"                                                         |
+| RF-079                   | Lote com falha, lote descartado e conta arquivada no histórico                                       | "the history explains failed and discarded"                                                 |
 
 O Gherkin 3 (falha intermediária) é coberto só na integração. As jornadas não substituem a conferência visual.

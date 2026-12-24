@@ -69,7 +69,7 @@ type Props = Readonly<{
   accountName: (accountId: string) => string;
   /**
    * A review call (edit, exclude, include) or the confirmation is in flight:
-   * row actions wait for it.
+   * row actions and paging wait for it.
    */
   reviewBusy: boolean;
   feedback: ReviewFeedback | null;
@@ -546,7 +546,7 @@ export function BatchPreview({
           {rows.totalCount > ROWS_PAGE_SIZE && (
             <nav aria-label="Páginas da prévia" className="account-filters">
               <button
-                disabled={loadingRows || offset === 0}
+                disabled={loadingRows || reviewBusy || offset === 0}
                 onClick={() => {
                   onPage(Math.max(0, offset - ROWS_PAGE_SIZE));
                 }}
@@ -558,7 +558,7 @@ export function BatchPreview({
                 Página {page} de {pages}
               </span>
               <button
-                disabled={loadingRows || last >= rows.totalCount}
+                disabled={loadingRows || reviewBusy || last >= rows.totalCount}
                 onClick={() => {
                   onPage(offset + ROWS_PAGE_SIZE);
                 }}

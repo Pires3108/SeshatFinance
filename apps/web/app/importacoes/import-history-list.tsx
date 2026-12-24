@@ -41,6 +41,8 @@ type Props = Readonly<{
   /** Asks for accounts that are not among the active ones. */
   onAccountsNeeded: (accountIds: readonly string[]) => void;
   onResume: (batch: ImportBatch) => void;
+  /** A new value reads the page on screen again, keeping the focus. */
+  revision: number;
   /** Handles 401 and 403 for the whole page; true when it did. */
   onExpire: (status: number) => boolean;
 }>;
@@ -81,6 +83,7 @@ export function ImportHistoryList({
   namesState,
   onAccountsNeeded,
   onResume,
+  revision,
   onExpire,
 }: Props): ReactNode {
   const id = useId();
@@ -92,11 +95,17 @@ export function ImportHistoryList({
   const headingRef = useRef<HTMLHeadingElement>(null);
   /** Only the latest request may change the list. */
   const requestRef = useRef(0);
+  /** The page last asked for, and whether its answer must move the focus. */
+  const wantedRef = useRef({ focus: false, offset: 0 });
 
   const load = useCallback(
     async (nextOffset: number, focus: boolean): Promise<void> => {
       requestRef.current += 1;
       const request = requestRef.current;
+      wantedRef.current = {
+        focus: focus || wantedRef.current.focus,
+        offset: nextOffset,
+      };
       setLoading(true);
       setFailedOffset(null);
       let wanted = nextOffset;
@@ -111,6 +120,7 @@ export function ImportHistoryList({
         result = await readPage(wanted);
       }
       if (request !== requestRef.current) return;
+      const moveFocus = wantedRef.current.focus;
       setLoading(false);
       if (onExpire(result.status)) return;
       if (result.page === null) setFailedOffset(wanted);
@@ -118,17 +128,18 @@ export function ImportHistoryList({
         setPage(result.page);
         setOffset(wanted);
       }
-      if (focus) headingRef.current?.focus();
+      wantedRef.current = { focus: false, offset: wanted };
+      if (moveFocus) headingRef.current?.focus();
     },
     [onExpire],
   );
 
   useEffect(() => {
-    void load(0, false);
+    void load(wantedRef.current.offset, false);
     return () => {
       requestRef.current += 1;
     };
-  }, [load]);
+  }, [load, revision]);
 
   // Every page that loads asks again for the accounts still unnamed.
   useEffect(() => {

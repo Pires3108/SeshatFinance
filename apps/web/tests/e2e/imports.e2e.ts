@@ -2214,6 +2214,20 @@ test('the history explains failed and discarded imports and an account that is n
   await expect(row).toContainText('Nome da conta indisponível', {
     timeout: 30_000,
   });
+  // The retry in a preview goes away while it loads: the heading gets focus.
+  await row.getByRole('button', { name: /^Continuar revisão/u }).click();
+  const nameRetry = page.getByRole('button', {
+    name: 'Carregar o nome de novo',
+  });
+  await nameRetry.focus();
+  await page.keyboard.press('Enter');
+  await expect(
+    page.getByRole('heading', { name: '3. Prévia da importação' }),
+  ).toBeFocused();
+  await expect(nameRetry).toBeVisible();
+  await page.getByRole('button', { name: 'Voltar às importações' }).click();
+  await expect(row).toContainText('Nome da conta indisponível');
+
   await page.unroute(inactive);
   await page.getByRole('button', { name: 'Carregar os nomes de novo' }).click();
   await expect(row).toContainText('Conta antiga (arquivada)');
@@ -2342,4 +2356,158 @@ test('a template saved for a file that was replaced is listed once and not appli
   await expect(page.getByText('Mapeamento do modelo')).toHaveCount(0);
   await expect(page.getByText(/^Modelo “.*” salvo\.$/u)).toHaveCount(0);
   await expect(page.getByLabel('Data (obrigatório)')).toHaveValue('');
+});
+
+test('a file replaced while the previous one is being sent stays on screen, and the history shows the sent one', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta do envio retido');
+  await signIn(context);
+  await mapThroughScreen(page, accountId, 'enviado-primeiro.csv');
+
+  const upload = gate();
+  const stored = gate();
+  await page.route(/\/api\/imports$/u, async (route) => {
+    const response = await route.fetch();
+    stored.open();
+    await upload.opened;
+    await route.fulfill({ response });
+  });
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  await expect(page.getByRole('button', { name: 'Enviando…' })).toBeDisabled();
+  const account = page.getByLabel('Conta', { exact: true });
+  await expect(account).toBeDisabled();
+  await expect(page.getByLabel('Descrição (obrigatório)')).toBeDisabled();
+  await expect(
+    page.getByRole('button', { name: 'Salvar como modelo' }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole('button', { name: 'Analisar arquivo' }),
+  ).toBeDisabled();
+
+  // The list is read before the first batch exists for the page: hold it.
+  await stored.opened;
+  const listed = /\/api\/imports\?/u;
+  await page.route(listed, (route) =>
+    route.fulfill({ json: { items: [], limit: 10, offset: 0, totalCount: 0 } }),
+  );
+  await page.getByLabel('Arquivo do extrato').setInputFiles({
+    name: 'escolhido-depois.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(reversalCsv, 'utf8'),
+  });
+  await expect(page.getByText('Nenhuma importação ainda.')).toBeVisible();
+  await expect(account).toBeEnabled();
+  const history = page.getByRole('heading', {
+    name: 'Histórico de importações',
+  });
+  await history.evaluate((element) => {
+    element.setAttribute('data-same-list', 'true');
+  });
+  await account.focus();
+  await page.unroute(listed);
+  upload.open();
+  await expect(historyRow(page, 'enviado-primeiro.csv')).toContainText(
+    'Prévia pronta',
+  );
+  // The list was read again in place, and nothing else moved.
+  await expect(history).toHaveAttribute('data-same-list', 'true');
+  await expect(account).toBeFocused();
+  await expect(account).toHaveValue(accountId);
+  await expect(
+    page.getByRole('heading', { name: '3. Prévia da importação' }),
+  ).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Analisar arquivo' }).click();
+  await expect(
+    page.getByRole('heading', { name: '2. Mapear colunas' }),
+  ).toBeFocused();
+  expect(await balanceOf(request, accountId)).toBe('1000.00');
+});
+
+test('paging a preview repeats the page that failed and waits for a review or the confirmation', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta de duas páginas');
+  const content = [
+    'Quando;O que;Quanto;Codigo',
+    ...Array.from(
+      { length: 60 },
+      (_, index) =>
+        `05/10/2026;Compra sintética ${String(index + 1)};-${String(index + 1)},00;P${String(index + 1)}`,
+    ),
+  ].join('\n');
+  const batch = await stageBatch(
+    request,
+    accountId,
+    'duas-paginas.csv',
+    content,
+  );
+  await signIn(context);
+  await page.goto('/importacoes');
+  await historyRow(page, 'duas-paginas.csv')
+    .getByRole('button', { name: /^Continuar revisão/u })
+    .click({ timeout: 30_000 });
+  const next = page.getByRole('button', { name: 'Próximas linhas' });
+  const previous = page.getByRole('button', { name: 'Linhas anteriores' });
+
+  const secondPage = new RegExp(`/api/imports/${batch.id}\\?offset=50`, 'u');
+  await page.route(secondPage, (route) =>
+    route.fulfill({ json: { error: 'unavailable' }, status: 503 }),
+  );
+  await next.click();
+  const retry = page
+    .getByText('Não foi possível carregar as linhas da prévia.')
+    .getByRole('button', { name: 'Tentar novamente' });
+  await expect(retry).toBeVisible();
+  await page.unroute(secondPage);
+  await retry.focus();
+  await page.keyboard.press('Enter');
+  await expect(
+    page.getByRole('heading', { name: '3. Prévia da importação' }),
+  ).toBeFocused();
+  await expect(page.getByText('Página 2 de 2')).toBeVisible();
+  await expect(previous).toBeEnabled();
+
+  const exclusion = gate();
+  await page.route('**/exclude', async (route) => {
+    await exclusion.opened;
+    await route.continue();
+  });
+  await page
+    .getByRole('table', { name: /Linhas da prévia/u })
+    .getByRole('row')
+    .filter({ hasText: 'Compra sintética 60' })
+    .getByRole('button', { name: /^Excluir a linha/u })
+    .click();
+  await expect(previous).toBeDisabled();
+  exclusion.open();
+  await expect(
+    page.getByText(/^Linha \d+ excluída: não será lançada\.$/u),
+  ).toBeVisible();
+  await expect(previous).toBeEnabled();
+
+  const confirmation = gate();
+  await page.route('**/confirm', async (route) => {
+    await confirmation.opened;
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Revisar e confirmar' }).click();
+  await page.getByRole('button', { name: 'Confirmar importação' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Confirmando…' }),
+  ).toBeVisible();
+  await expect(previous).toBeDisabled();
+  confirmation.open();
+  await expect(
+    page.getByRole('heading', { name: '4. Importação confirmada' }),
+  ).toBeFocused();
+  // 1000.00 less 1 + 2 + … + 59.
+  expect(await balanceOf(request, accountId)).toBe('-770.00');
 });
