@@ -112,6 +112,7 @@ model SecurityEvent {
   userId        String   @map("user_id") @db.Uuid
   action        String   @db.VarChar(40)
   sessionId     String?  @map("session_id") @db.Uuid
+  exportId      String?  @map("export_id") @db.Uuid
   result        String   @db.VarChar(16)
   occurredAt    DateTime @map("occurred_at") @db.Timestamptz(6)
   correlationId String?  @map("correlation_id") @db.Uuid
@@ -1198,6 +1199,8 @@ model ImportBatch {
   /// Column mapping of a tabular batch (US-073); positions only.
   mapping                Json?
   mappingTemplateId      String?           @map("mapping_template_id") @db.Uuid
+  /// US-077: page count and pages to check of a PDF; never content.
+  document               Json?
   createdAt              DateTime          @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime          @map("updated_at") @db.Timestamptz(6)
   discardedAt            DateTime?         @map("discarded_at") @db.Timestamptz(6)
@@ -1235,6 +1238,11 @@ model ImportStagedRow {
   editedDescription               String?     @map("edited_description") @db.VarChar(500)
   editedCounterpartyName          String?     @map("edited_counterparty_name") @db.VarChar(200)
   editedAt                        DateTime?   @map("edited_at") @db.Timestamptz(6)
+  /// US-077: where a PDF row was read (points from the top-left corner).
+  sourcePage                      Int?        @map("source_page")
+  sourceX                         Int?        @map("source_x")
+  sourceY                         Int?        @map("source_y")
+  extractionConfidence            String?     @map("extraction_confidence") @db.VarChar(8)
   /// US-074: kept in the batch but never confirmed.
   excluded                        Boolean     @default(false)
   duplicateStatus                 String?     @map("duplicate_status") @db.VarChar(16)
@@ -1373,4 +1381,43 @@ model BackgroundJob {
   @@index([status, finishedAt])
   @@index([ownerId, status])
   @@map("background_jobs")
+}
+
+/// Asynchronous export of one holder (ADR-062). It keeps the frozen scope,
+/// the state and counts; the content is only in ExportFileChunk.
+model ExportRequest {
+  id             String    @id @db.Uuid
+  ownerId        String    @map("owner_id") @db.Uuid
+  format         String    @db.VarChar(16)
+  selection      Json
+  status         String    @db.VarChar(16)
+  failureCode    String?   @map("failure_code") @db.VarChar(32)
+  recordsTotal   Int?      @map("records_total")
+  recordsWritten Int       @map("records_written")
+  /// File of the current attempt; reachable only when the status is done.
+  fileId         String?   @unique @map("file_id") @db.Uuid
+  sizeBytes      BigInt?   @map("size_bytes")
+  requestedAt    DateTime  @map("requested_at") @db.Timestamptz(6)
+  deadlineAt     DateTime  @map("deadline_at") @db.Timestamptz(6)
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz(6)
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(6)
+
+  @@index([ownerId, requestedAt])
+  @@index([status, expiresAt])
+  @@index([requestedAt])
+  @@map("export_requests")
+}
+
+/// Encrypted part of a temporary file. The table is UNLOGGED and has no
+/// foreign key: a part that no export refers to is deleted by the cleanup.
+model ExportFileChunk {
+  fileId   String  @map("file_id") @db.Uuid
+  position Int
+  final    Boolean
+  keyId    String  @map("key_id") @db.VarChar(32)
+  /// Nonce, ciphertext and tag of AES-256-GCM.
+  content  Bytes
+
+  @@id([fileId, position])
+  @@map("export_file_chunks")
 }

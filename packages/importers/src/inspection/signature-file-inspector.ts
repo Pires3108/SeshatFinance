@@ -4,6 +4,7 @@ import type {
 } from '@seshat/application';
 import { isImportFormat, type ImportFormat } from '@seshat/domain';
 
+import { hasPdfSignature } from '../pdf/pdf-preflight.js';
 import { XlsxWorkbook } from '../xlsx/xlsx-workbook.js';
 
 const zipSignature = [0x50, 0x4b, 0x03, 0x04];
@@ -93,6 +94,12 @@ export class SignatureImportFileInspector implements ImportFileInspector {
             ? 'unsafe_archive'
             : 'signature_mismatch',
       };
+    }
+    if (format === 'pdf') {
+      // Only the type: the content is read later, in its own thread.
+      return hasPdfSignature(bytes)
+        ? { format, ok: true }
+        : { ok: false, reason: 'signature_mismatch' };
     }
     if (binarySignatures.some((signature) => startsWith(bytes, signature))) {
       return { ok: false, reason: 'signature_mismatch' };

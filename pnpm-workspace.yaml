@@ -19,3 +19,8 @@ onlyBuiltDependencies:
   - prisma
   - sharp
   - unrs-resolver
+
+# ADR-056: pdfjs-dist needs this native binary only to draw pages, never to
+# read text, so no native code is installed for PDF imports.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'

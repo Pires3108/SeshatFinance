@@ -2439,6 +2439,76 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/exports": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List the 20 most recent exports of the holder */
+        readonly get: operations["ExportController_list"];
+        readonly put?: never;
+        /** Request an export, generated in the background (off by default) */
+        readonly post: operations["ExportController_create"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/exports/{exportId}": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Get the state and progress of an export */
+        readonly get: operations["ExportController_get"];
+        readonly put?: never;
+        readonly post?: never;
+        /** Delete an export and its file, in any state, before it expires */
+        readonly delete: operations["ExportController_remove"];
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/exports/{exportId}/download-link": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Issue a signed download link that works for 60 seconds */
+        readonly post: operations["ExportController_link"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/exports/{exportId}/file": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Download the file of a link, authorized again on every request */
+        readonly get: operations["ExportController_download"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
     readonly "/api/v1/notifications": {
         readonly parameters: {
             readonly query?: never;
@@ -7285,15 +7355,29 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -7369,14 +7453,14 @@ export interface operations {
                     readonly accountId: string;
                     /**
                      * Format: binary
-                     * @description One .ofx, .csv, .json or .xlsx file up to 5 MiB.
+                     * @description One .ofx, .csv, .json, .xlsx or digital .pdf file up to 5 MiB.
                      */
                     readonly file: string;
                     /**
                      * @description Optional hint; must match the file extension.
                      * @enum {string}
                      */
-                    readonly format?: "ofx" | "csv" | "json" | "xlsx";
+                    readonly format?: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                     /** @description Optional column mapping v1 as a JSON string (CSV, XLSX; ignored for OFX and JSON). See ImportMapping. */
                     readonly mapping?: string;
                     /**
@@ -7402,15 +7486,29 @@ export interface operations {
                         readonly currencyMinorUnitScale: number;
                         /** Format: date-time */
                         readonly discardedAt: string | null;
+                        /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                        readonly document: {
+                            readonly notices: readonly {
+                                /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                readonly lines?: readonly number[];
+                                readonly page: number;
+                                /**
+                                 * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
+                                 * @enum {string}
+                                 */
+                                readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
+                            }[];
+                            readonly pageCount: number;
+                        } | null;
                         /**
                          * @description Why a readable file produced no staged rows.
                          * @enum {string|null}
                          */
-                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                         /** @description Base name only; the file itself is never stored. */
                         readonly fileName: string;
                         /** @enum {string} */
-                        readonly format: "ofx" | "csv" | "json" | "xlsx";
+                        readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                         /** Format: uuid */
                         readonly id: string;
                         /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -7508,6 +7606,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description IMPORT_READER_BUSY: too many PDF files being read, or another one of the holder; send it again */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     readonly ImportController_inspect: {
@@ -7522,14 +7627,14 @@ export interface operations {
                 readonly "multipart/form-data": {
                     /**
                      * Format: binary
-                     * @description One .ofx, .csv, .json or .xlsx file up to 5 MiB.
+                     * @description One .ofx, .csv, .json, .xlsx or digital .pdf file up to 5 MiB.
                      */
                     readonly file: string;
                     /**
                      * @description Optional hint; must match the file extension.
                      * @enum {string}
                      */
-                    readonly format?: "ofx" | "csv" | "json" | "xlsx";
+                    readonly format?: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                 };
             };
         };
@@ -7544,9 +7649,9 @@ export interface operations {
                          * @description Why the content could not be read; null when it was.
                          * @enum {string|null}
                          */
-                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                         /** @enum {string} */
-                        readonly format: "ofx" | "csv" | "json" | "xlsx";
+                        readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                         /** @description Whether a column mapping applies (CSV, XLSX). */
                         readonly mappingApplicable: boolean;
                         readonly sheets: readonly {
@@ -7643,15 +7748,29 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -7739,9 +7858,9 @@ export interface operations {
                                 /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                                 readonly errors: readonly {
                                     /** @enum {string} */
-                                    readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                    readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
                                     /** @enum {string} */
-                                    readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                    readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
                                     /** @enum {string} */
                                     readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                                 }[];
@@ -7750,6 +7869,14 @@ export interface operations {
                                 /** @description Kept in the batch but never confirmed. */
                                 readonly excluded: boolean;
                                 readonly externalId: string | null;
+                                /** @description Where a PDF row was read, in points from the top-left corner of the page, and how surely; null for other formats. */
+                                readonly extraction: {
+                                    /** @enum {string} */
+                                    readonly confidence: "high" | "medium" | "low";
+                                    readonly page: number;
+                                    readonly x: number;
+                                    readonly y: number;
+                                } | null;
                                 /** Format: uuid */
                                 readonly id: string;
                                 /** @enum {string|null} */
@@ -7838,15 +7965,29 @@ export interface operations {
                         readonly currencyMinorUnitScale: number;
                         /** Format: date-time */
                         readonly discardedAt: string | null;
+                        /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                        readonly document: {
+                            readonly notices: readonly {
+                                /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                readonly lines?: readonly number[];
+                                readonly page: number;
+                                /**
+                                 * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
+                                 * @enum {string}
+                                 */
+                                readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
+                            }[];
+                            readonly pageCount: number;
+                        } | null;
                         /**
                          * @description Why a readable file produced no staged rows.
                          * @enum {string|null}
                          */
-                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                         /** @description Base name only; the file itself is never stored. */
                         readonly fileName: string;
                         /** @enum {string} */
-                        readonly format: "ofx" | "csv" | "json" | "xlsx";
+                        readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                         /** Format: uuid */
                         readonly id: string;
                         /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -7967,15 +8108,29 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -8030,9 +8185,9 @@ export interface operations {
                             /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                             readonly errors: readonly {
                                 /** @enum {string} */
-                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
                                 /** @enum {string} */
-                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
                                 /** @enum {string} */
                                 readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                             }[];
@@ -8041,6 +8196,14 @@ export interface operations {
                             /** @description Kept in the batch but never confirmed. */
                             readonly excluded: boolean;
                             readonly externalId: string | null;
+                            /** @description Where a PDF row was read, in points from the top-left corner of the page, and how surely; null for other formats. */
+                            readonly extraction: {
+                                /** @enum {string} */
+                                readonly confidence: "high" | "medium" | "low";
+                                readonly page: number;
+                                readonly x: number;
+                                readonly y: number;
+                            } | null;
                             /** Format: uuid */
                             readonly id: string;
                             /** @enum {string|null} */
@@ -8187,15 +8350,29 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -8250,9 +8427,9 @@ export interface operations {
                             /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                             readonly errors: readonly {
                                 /** @enum {string} */
-                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
                                 /** @enum {string} */
-                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
                                 /** @enum {string} */
                                 readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                             }[];
@@ -8261,6 +8438,14 @@ export interface operations {
                             /** @description Kept in the batch but never confirmed. */
                             readonly excluded: boolean;
                             readonly externalId: string | null;
+                            /** @description Where a PDF row was read, in points from the top-left corner of the page, and how surely; null for other formats. */
+                            readonly extraction: {
+                                /** @enum {string} */
+                                readonly confidence: "high" | "medium" | "low";
+                                readonly page: number;
+                                readonly x: number;
+                                readonly y: number;
+                            } | null;
                             /** Format: uuid */
                             readonly id: string;
                             /** @enum {string|null} */
@@ -8400,15 +8585,29 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -8463,9 +8662,9 @@ export interface operations {
                             /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                             readonly errors: readonly {
                                 /** @enum {string} */
-                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
                                 /** @enum {string} */
-                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
                                 /** @enum {string} */
                                 readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                             }[];
@@ -8474,6 +8673,14 @@ export interface operations {
                             /** @description Kept in the batch but never confirmed. */
                             readonly excluded: boolean;
                             readonly externalId: string | null;
+                            /** @description Where a PDF row was read, in points from the top-left corner of the page, and how surely; null for other formats. */
+                            readonly extraction: {
+                                /** @enum {string} */
+                                readonly confidence: "high" | "medium" | "low";
+                                readonly page: number;
+                                readonly x: number;
+                                readonly y: number;
+                            } | null;
                             /** Format: uuid */
                             readonly id: string;
                             /** @enum {string|null} */
@@ -8617,15 +8824,29 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -8680,9 +8901,9 @@ export interface operations {
                             /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                             readonly errors: readonly {
                                 /** @enum {string} */
-                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
                                 /** @enum {string} */
-                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
                                 /** @enum {string} */
                                 readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                             }[];
@@ -8691,6 +8912,14 @@ export interface operations {
                             /** @description Kept in the batch but never confirmed. */
                             readonly excluded: boolean;
                             readonly externalId: string | null;
+                            /** @description Where a PDF row was read, in points from the top-left corner of the page, and how surely; null for other formats. */
+                            readonly extraction: {
+                                /** @enum {string} */
+                                readonly confidence: "high" | "medium" | "low";
+                                readonly page: number;
+                                readonly x: number;
+                                readonly y: number;
+                            } | null;
                             /** Format: uuid */
                             readonly id: string;
                             /** @enum {string|null} */
@@ -8839,15 +9068,29 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -18954,6 +19197,471 @@ export interface operations {
             };
             /** @description RATE_LIMITED: too many searches; try again in a minute. */
             readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ExportController_list: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        readonly items: readonly {
+                            /** Format: date-time */
+                            readonly completedAt: string | null;
+                            /**
+                             * Format: date-time
+                             * @description The file cannot be downloaded from this instant on.
+                             */
+                            readonly expiresAt: string | null;
+                            /**
+                             * @description Set only when the status is failed.
+                             * @enum {string|null}
+                             */
+                            readonly failureCode: "access_revoked" | "file_too_large" | "file_unavailable" | "format_limit" | "generation_failed" | "timed_out" | "too_many_records" | null;
+                            /** @enum {string} */
+                            readonly format: "csv" | "json";
+                            /** Format: uuid */
+                            readonly id: string;
+                            /** @description Null until the records are counted. */
+                            readonly recordsTotal: number | null;
+                            readonly recordsWritten: number;
+                            /** Format: date-time */
+                            readonly requestedAt: string;
+                            /** @description Scope frozen when the export was requested. */
+                            readonly selection: {
+                                readonly accountIds?: readonly string[];
+                                readonly categoryIds?: readonly string[];
+                                readonly counterpartyIds?: readonly string[];
+                                /**
+                                 * Format: date
+                                 * @description First civil date of the period, inclusive.
+                                 */
+                                readonly from: string | null;
+                                /** @description Data sets of the export contract v1 (ADR-060). */
+                                readonly sets: readonly ("user_profile" | "time_zone_changes" | "holiday_settings" | "declared_holidays" | "notification_preferences" | "manual_exchange_quotes" | "counterparties" | "categories" | "tags" | "cost_centers" | "accounts" | "account_reserves" | "credit_cards" | "import_mapping_templates" | "import_batches" | "transactions" | "transfers" | "balance_adjustments" | "refund_links" | "card_purchases" | "card_installment_plans" | "card_installments" | "card_installment_plan_changes" | "card_invoices" | "invoice_settlements" | "loans" | "loan_installments" | "loan_events" | "goals" | "goal_account_links" | "goal_contributions" | "budgets" | "budget_limits" | "investments" | "investment_events" | "investment_current_values" | "recurrence_rules" | "recurrence_rule_versions" | "forecast_events" | "forecast_occurrence_resolutions" | "forecast_scenarios" | "forecast_scenario_revisions")[];
+                                /** @description Default: active and archived. The trash only on request. */
+                                readonly states: readonly ("active" | "archived" | "trashed")[];
+                                /** @description IANA name. */
+                                readonly timeZone: string;
+                                /**
+                                 * Format: date
+                                 * @description Civil date after the last one of the period, exclusive.
+                                 */
+                                readonly toExclusive: string | null;
+                            };
+                            /** @description Size of the download. */
+                            readonly sizeBytes: number | null;
+                            /** @enum {string} */
+                            readonly status: "queued" | "running" | "done" | "failed" | "expired";
+                        }[];
+                    };
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exports are off */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exports are on without usable encryption keys */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ExportController_create: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409. */
+                readonly "Idempotency-Key": string;
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    readonly accountIds?: readonly string[];
+                    readonly categoryIds?: readonly string[];
+                    readonly counterpartyIds?: readonly string[];
+                    /**
+                     * Format: date
+                     * @description First civil date of the period, inclusive.
+                     */
+                    readonly from?: string | null;
+                    /** @description Data sets of the export contract v1 (ADR-060). */
+                    readonly sets: readonly ("user_profile" | "time_zone_changes" | "holiday_settings" | "declared_holidays" | "notification_preferences" | "manual_exchange_quotes" | "counterparties" | "categories" | "tags" | "cost_centers" | "accounts" | "account_reserves" | "credit_cards" | "import_mapping_templates" | "import_batches" | "transactions" | "transfers" | "balance_adjustments" | "refund_links" | "card_purchases" | "card_installment_plans" | "card_installments" | "card_installment_plan_changes" | "card_invoices" | "invoice_settlements" | "loans" | "loan_installments" | "loan_events" | "goals" | "goal_account_links" | "goal_contributions" | "budgets" | "budget_limits" | "investments" | "investment_events" | "investment_current_values" | "recurrence_rules" | "recurrence_rule_versions" | "forecast_events" | "forecast_occurrence_resolutions" | "forecast_scenarios" | "forecast_scenario_revisions")[];
+                    /** @description Default: active and archived. The trash only on request. */
+                    readonly states?: readonly ("active" | "archived" | "trashed")[];
+                    /** @description IANA name. */
+                    readonly timeZone: string;
+                    /**
+                     * Format: date
+                     * @description Civil date after the last one of the period, exclusive.
+                     */
+                    readonly toExclusive?: string | null;
+                    /**
+                     * @description csv downloads as one ZIP with a CSV per set.
+                     * @enum {string}
+                     */
+                    readonly format: "csv" | "json";
+                };
+            };
+        };
+        readonly responses: {
+            readonly 202: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: date-time */
+                        readonly completedAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description The file cannot be downloaded from this instant on.
+                         */
+                        readonly expiresAt: string | null;
+                        /**
+                         * @description Set only when the status is failed.
+                         * @enum {string|null}
+                         */
+                        readonly failureCode: "access_revoked" | "file_too_large" | "file_unavailable" | "format_limit" | "generation_failed" | "timed_out" | "too_many_records" | null;
+                        /** @enum {string} */
+                        readonly format: "csv" | "json";
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @description Null until the records are counted. */
+                        readonly recordsTotal: number | null;
+                        readonly recordsWritten: number;
+                        /** Format: date-time */
+                        readonly requestedAt: string;
+                        /** @description Scope frozen when the export was requested. */
+                        readonly selection: {
+                            readonly accountIds?: readonly string[];
+                            readonly categoryIds?: readonly string[];
+                            readonly counterpartyIds?: readonly string[];
+                            /**
+                             * Format: date
+                             * @description First civil date of the period, inclusive.
+                             */
+                            readonly from: string | null;
+                            /** @description Data sets of the export contract v1 (ADR-060). */
+                            readonly sets: readonly ("user_profile" | "time_zone_changes" | "holiday_settings" | "declared_holidays" | "notification_preferences" | "manual_exchange_quotes" | "counterparties" | "categories" | "tags" | "cost_centers" | "accounts" | "account_reserves" | "credit_cards" | "import_mapping_templates" | "import_batches" | "transactions" | "transfers" | "balance_adjustments" | "refund_links" | "card_purchases" | "card_installment_plans" | "card_installments" | "card_installment_plan_changes" | "card_invoices" | "invoice_settlements" | "loans" | "loan_installments" | "loan_events" | "goals" | "goal_account_links" | "goal_contributions" | "budgets" | "budget_limits" | "investments" | "investment_events" | "investment_current_values" | "recurrence_rules" | "recurrence_rule_versions" | "forecast_events" | "forecast_occurrence_resolutions" | "forecast_scenarios" | "forecast_scenario_revisions")[];
+                            /** @description Default: active and archived. The trash only on request. */
+                            readonly states: readonly ("active" | "archived" | "trashed")[];
+                            /** @description IANA name. */
+                            readonly timeZone: string;
+                            /**
+                             * Format: date
+                             * @description Civil date after the last one of the period, exclusive.
+                             */
+                            readonly toExclusive: string | null;
+                        };
+                        /** @description Size of the download. */
+                        readonly sizeBytes: number | null;
+                        /** @enum {string} */
+                        readonly status: "queued" | "running" | "done" | "failed" | "expired";
+                    };
+                };
+            };
+            /** @description Invalid selection or idempotency key */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exports are off */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description EXPORT_ALREADY_ACTIVE, EXPORT_FILE_LIMIT, or idempotency key reused or in use */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description EXPORT_SCOPE_UNAVAILABLE: a selected id is not available */
+            readonly 422: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description EXPORT_QUEUE_FULL */
+            readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exports are on without usable encryption keys */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ExportController_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly exportId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: date-time */
+                        readonly completedAt: string | null;
+                        /**
+                         * Format: date-time
+                         * @description The file cannot be downloaded from this instant on.
+                         */
+                        readonly expiresAt: string | null;
+                        /**
+                         * @description Set only when the status is failed.
+                         * @enum {string|null}
+                         */
+                        readonly failureCode: "access_revoked" | "file_too_large" | "file_unavailable" | "format_limit" | "generation_failed" | "timed_out" | "too_many_records" | null;
+                        /** @enum {string} */
+                        readonly format: "csv" | "json";
+                        /** Format: uuid */
+                        readonly id: string;
+                        /** @description Null until the records are counted. */
+                        readonly recordsTotal: number | null;
+                        readonly recordsWritten: number;
+                        /** Format: date-time */
+                        readonly requestedAt: string;
+                        /** @description Scope frozen when the export was requested. */
+                        readonly selection: {
+                            readonly accountIds?: readonly string[];
+                            readonly categoryIds?: readonly string[];
+                            readonly counterpartyIds?: readonly string[];
+                            /**
+                             * Format: date
+                             * @description First civil date of the period, inclusive.
+                             */
+                            readonly from: string | null;
+                            /** @description Data sets of the export contract v1 (ADR-060). */
+                            readonly sets: readonly ("user_profile" | "time_zone_changes" | "holiday_settings" | "declared_holidays" | "notification_preferences" | "manual_exchange_quotes" | "counterparties" | "categories" | "tags" | "cost_centers" | "accounts" | "account_reserves" | "credit_cards" | "import_mapping_templates" | "import_batches" | "transactions" | "transfers" | "balance_adjustments" | "refund_links" | "card_purchases" | "card_installment_plans" | "card_installments" | "card_installment_plan_changes" | "card_invoices" | "invoice_settlements" | "loans" | "loan_installments" | "loan_events" | "goals" | "goal_account_links" | "goal_contributions" | "budgets" | "budget_limits" | "investments" | "investment_events" | "investment_current_values" | "recurrence_rules" | "recurrence_rule_versions" | "forecast_events" | "forecast_occurrence_resolutions" | "forecast_scenarios" | "forecast_scenario_revisions")[];
+                            /** @description Default: active and archived. The trash only on request. */
+                            readonly states: readonly ("active" | "archived" | "trashed")[];
+                            /** @description IANA name. */
+                            readonly timeZone: string;
+                            /**
+                             * Format: date
+                             * @description Civil date after the last one of the period, exclusive.
+                             */
+                            readonly toExclusive: string | null;
+                        };
+                        /** @description Size of the download. */
+                        readonly sizeBytes: number | null;
+                        /** @enum {string} */
+                        readonly status: "queued" | "running" | "done" | "failed" | "expired";
+                    };
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Export not found, or exports are off */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exports are on without usable encryption keys */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ExportController_remove: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly exportId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Export deleted */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The same answer for an unknown, foreign or already deleted export */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exports are on without usable encryption keys */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ExportController_link: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly exportId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /**
+                         * Format: date-time
+                         * @description The link stops working at this instant.
+                         */
+                        readonly expiresAt: string;
+                        /** @description Path in this API. It also needs the session of the holder, and must not be logged. */
+                        readonly url: string;
+                    };
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The same answer for an unknown, foreign, unfinished, expired or no longer authorized export */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exports are on without usable encryption keys */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ExportController_download: {
+        readonly parameters: {
+            readonly query: {
+                readonly signature: string;
+                readonly expires: string;
+            };
+            readonly header?: never;
+            readonly path: {
+                readonly exportId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/zip": string;
+                    readonly "application/json": string;
+                };
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The same answer for an unknown, foreign, unfinished, expired or no longer authorized export, and for an invalid or expired link */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exports are on without usable encryption keys */
+            readonly 503: {
                 headers: {
                     readonly [name: string]: unknown;
                 };
