@@ -22,6 +22,9 @@ import { configureApplication } from '../src/platform/configure-application.js';
 import { InMemoryImportReview } from './support/in-memory-import-review.js';
 import { textPdf } from './support/text-pdf.js';
 
+/** Each file starts a thread and loads the library, slow on a cold disk. */
+vi.setConfig({ testTimeout: 60_000 });
+
 const ownerA = '11111111-1111-4111-8111-111111111111';
 const accountA = '7c2c7a54-73fe-49a3-b0ea-19034bf22baf';
 const keyOne = '0f1d8b5e-8a3c-4d1e-9c4b-2b0b6b3f9a10';

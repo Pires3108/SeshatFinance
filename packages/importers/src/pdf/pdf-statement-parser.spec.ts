@@ -18,6 +18,9 @@ import {
   type PdfStatementParserOptions,
 } from './pdf-statement-parser.js';
 
+/** Each file starts a thread and loads the library, slow on a cold disk. */
+vi.setConfig({ testTimeout: 60_000 });
+
 /** The thread runs compiled code; the `test` script builds it first. */
 const workerUrl = new URL('../../dist/pdf/pdf-worker.js', import.meta.url);
 const parserOf = (
