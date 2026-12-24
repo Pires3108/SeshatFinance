@@ -1,5 +1,6 @@
 import {
   createNotificationMark,
+  silentNotificationPreferences,
   type NotificationMark,
   type NotificationMarkKey,
   type NotificationMarkState,
@@ -81,7 +82,11 @@ export interface NotificationDeliveryRepository {
   purgeAtomically(cutoff: Date, limit: number): Promise<number>;
 }
 
-export type RecordNotificationTriggerCommand = NotificationMarkKey;
+export type RecordNotificationTriggerCommand = NotificationMarkKey &
+  Readonly<{
+    /** Records without a notice, whatever the preferences (ADR-068). */
+    silent?: boolean;
+  }>;
 
 /**
  * Records that a condition of ADR-054 started. The caller decides when; this
@@ -101,12 +106,13 @@ export class RecordNotificationTriggerUseCase {
   public execute(
     command: RecordNotificationTriggerCommand,
   ): Promise<RecordedNotificationMark> {
+    const { silent = false, ...key } = command;
     const id = this.identifiers.generate();
     const createdAt = this.clock.now();
-    return this.marks.recordAtomically(command, (preferences) => {
+    return this.marks.recordAtomically(key, (preferences) => {
       const mark = createNotificationMark(
-        { ...command, createdAt, id },
-        preferences,
+        { ...key, createdAt, id },
+        silent ? silentNotificationPreferences : preferences,
       );
       return {
         deliveryJob:
@@ -190,7 +196,10 @@ export class RecoverPendingNotificationsUseCase {
     private readonly batchSize = 100,
   ) {}
 
-  public async execute(): Promise<NotificationRecoveryResult> {
+  /** `shouldStop` is asked before each delivery. */
+  public async execute(
+    shouldStop: () => boolean = (): boolean => false,
+  ): Promise<NotificationRecoveryResult> {
     const markIds = await this.marks.listPendingMarkIds(
       new Date(this.clock.now().getTime() - this.minimumAgeMs),
       this.batchSize,
@@ -198,6 +207,7 @@ export class RecoverPendingNotificationsUseCase {
     let recovered = 0;
     let failed = 0;
     for (const markId of markIds) {
+      if (shouldStop()) break;
       try {
         if ((await this.delivery.execute(markId)) === 'delivered')
           recovered += 1;
@@ -227,12 +237,16 @@ export class PurgeExpiredNotificationsUseCase {
     private readonly maximumBatches = 25,
   ) {}
 
-  public async execute(): Promise<NotificationPurgeResult> {
+  /** `shouldStop` is asked before each batch. */
+  public async execute(
+    shouldStop: () => boolean = (): boolean => false,
+  ): Promise<NotificationPurgeResult> {
     const cutoff = new Date(
       this.clock.now().getTime() - NOTIFICATION_RETENTION_DAYS * DAY_MS,
     );
     let deleted = 0;
     for (let batch = 0; batch < this.maximumBatches; batch += 1) {
+      if (shouldStop()) break;
       const count = await this.marks.purgeAtomically(cutoff, this.batchSize);
       deleted += count;
       if (count < this.batchSize) return { deleted, hasMore: false };

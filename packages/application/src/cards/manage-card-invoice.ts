@@ -53,6 +53,21 @@ export interface CardInvoiceRepository {
   ): Promise<CardInvoiceView | null>;
 }
 
+export type CardInvoiceReference = Readonly<{
+  cardId: string;
+  closesOn: string;
+}>;
+
+/** Invoices of every card of the holder, by date (US-087). */
+export interface CardInvoiceDateReader {
+  /** Invoices that close or fall due from `from` to `to`, inclusive. */
+  listClosingOrDueBetween(
+    ownerId: string,
+    from: CivilDate,
+    to: CivilDate,
+  ): Promise<readonly CardInvoiceReference[]>;
+}
+
 /** Invoice view with its server-derived due state (US-042). */
 export type CardInvoiceStateView = CardInvoiceView &
   Readonly<{ attentionDays: number; due: InvoiceDueStateView }>;
