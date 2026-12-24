@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import {
   CloseCardInvoiceUseCase,
+  ConfirmForecastOccurrenceUseCase,
   CreateForecastEventUseCase,
   CreateGoalUseCase,
   CreateRecurrenceRuleUseCase,
@@ -17,6 +19,7 @@ import {
   ListOverdueForecastOccurrencesUseCase,
   notificationDeliveryJob,
   OwnedGoalAccountDirectory,
+  PurgeExpiredNotificationsUseCase,
   RescheduleForecastOccurrenceUseCase,
   UpdateGoalUseCase,
   type GoalDetailsInput,
@@ -79,6 +82,7 @@ type Holder = Readonly<{
 describe('notification triggers through the worker (US-087, ADR-068)', () => {
   let database: PostgresTestDatabase | undefined;
   let client: ReturnType<typeof createPrismaClient>;
+  let connectionString = '';
   let legacy: Holder;
   let now = start;
   const clock = { now: (): Date => now };
@@ -87,7 +91,8 @@ describe('notification triggers through the worker (US-087, ADR-068)', () => {
 
   beforeAll(async (): Promise<void> => {
     database = await startPostgresTestDatabase();
-    client = createPrismaClient(database.connectionString);
+    connectionString = database.connectionString;
+    client = createPrismaClient(connectionString);
     await applyMigrations(client, (name) => name < migration);
     legacy = await createHolder();
     await applyMigrations(client, (name) => name === migration);
@@ -138,34 +143,15 @@ describe('notification triggers through the worker (US-087, ADR-068)', () => {
     for (const [closesOn, dueOn, status] of [
       ['2026-06-12', '2026-06-20', 'open'],
       ['2026-05-28', '2026-06-13', 'closed'],
-    ] as const) {
-      const closed = status === 'closed';
-      await client.$executeRaw`
-        INSERT INTO card_invoices (
-          id, owner_id, card_id, closes_on, first_purchase_date,
-          last_purchase_date, scheduled_due_on, due_on, closing_boundary,
-          configuration_pending, holiday_dataset_version, time_zone,
-          currency_code, currency_minor_unit_scale, status, closed_at,
-          closed_total_minor_units, created_at
-        ) VALUES (
-          ${randomUUID()}::uuid, ${ownerId}::uuid, ${cardId}::uuid,
-          ${closesOn}::date, ${closesOn}::date - 20, ${closesOn}::date - 1,
-          ${dueOn}::date, ${dueOn}::date, 'next-cycle', false, 'synthetic',
-          'America/Sao_Paulo', 'BRL', 2, ${status},
-          ${closed ? now : null}::timestamptz,
-          ${closed ? '5000' : null}::numeric, ${now}
-        )`;
-      await client.$executeRaw`
-        INSERT INTO card_purchases (
-          id, owner_id, card_id, amount_minor_units, currency_code,
-          currency_minor_unit_scale, description, occurred_at,
-          cycle_closes_on, created_at
-        ) VALUES (
-          ${randomUUID()}::uuid, ${ownerId}::uuid, ${cardId}::uuid, 5000,
-          'BRL', 2, 'Compra fictícia', ${closesOn}::date - 5,
-          ${closesOn}::date, ${now}
-        )`;
-    }
+    ] as const)
+      await addInvoice({
+        cardId,
+        closesOn,
+        dueOn,
+        ownerId,
+        scheduledDueOn: dueOn,
+        status,
+      });
     const goalId = await createGoal(ownerId, '2026-06-13');
     const ruleId = await createRule(ownerId, {});
     // Optional items never notify, due soon or overdue.
@@ -173,6 +159,46 @@ describe('notification triggers through the worker (US-087, ADR-068)', () => {
     const eventId = await createEvent(ownerId, '2026-06-09');
     now = start;
     return { cardId, eventId, goalId, negativeId, ownerId, payingId, ruleId };
+  }
+
+  async function addInvoice(
+    invoice: Readonly<{
+      ownerId: string;
+      cardId: string;
+      closesOn: string;
+      scheduledDueOn: string;
+      dueOn: string;
+      status: 'open' | 'closed';
+    }>,
+  ): Promise<void> {
+    const { cardId, closesOn, dueOn, ownerId, scheduledDueOn, status } =
+      invoice;
+    const closed = status === 'closed';
+    await client.$executeRaw`
+      INSERT INTO card_invoices (
+        id, owner_id, card_id, closes_on, first_purchase_date,
+        last_purchase_date, scheduled_due_on, due_on, closing_boundary,
+        configuration_pending, holiday_dataset_version, time_zone,
+        currency_code, currency_minor_unit_scale, status, closed_at,
+        closed_total_minor_units, created_at
+      ) VALUES (
+        ${randomUUID()}::uuid, ${ownerId}::uuid, ${cardId}::uuid,
+        ${closesOn}::date, ${closesOn}::date - 20, ${closesOn}::date - 1,
+        ${scheduledDueOn}::date, ${dueOn}::date, 'next-cycle', false,
+        'synthetic', 'America/Sao_Paulo', 'BRL', 2, ${status},
+        ${closed ? now : null}::timestamptz,
+        ${closed ? '5000' : null}::numeric, ${now}
+      )`;
+    await client.$executeRaw`
+      INSERT INTO card_purchases (
+        id, owner_id, card_id, amount_minor_units, currency_code,
+        currency_minor_unit_scale, description, occurred_at,
+        cycle_closes_on, created_at
+      ) VALUES (
+        ${randomUUID()}::uuid, ${ownerId}::uuid, ${cardId}::uuid, 5000,
+        'BRL', 2, 'Compra fictícia', ${closesOn}::date - 5,
+        ${closesOn}::date, ${now}
+      )`;
   }
 
   async function createRule(
@@ -356,6 +382,50 @@ describe('notification triggers through the worker (US-087, ADR-068)', () => {
     return event;
   }
 
+  /**
+   * Two workers on their own connections. A lock holds their first writes
+   * until both wait, so they always meet. Returns the failures of each.
+   */
+  async function checkTwice(): Promise<readonly object[]> {
+    const other = createPrismaClient(connectionString);
+    const blocker = createPrismaClient(connectionString);
+    try {
+      let runs: Promise<readonly object[]> | undefined;
+      await blocker.$transaction(
+        async (transaction) => {
+          await transaction.$executeRaw`
+            LOCK TABLE notification_marks IN EXCLUSIVE MODE`;
+          runs = Promise.all(
+            [client, other].map(async (own) => {
+              // Nothing is reported when nothing changed and nothing failed.
+              let failures: object = {};
+              await checkNotificationTriggers(
+                createNotificationTriggers(own, clock, identifiers),
+                (event): void => {
+                  logged.push(event);
+                  ({ failures } = event);
+                },
+              );
+              return failures;
+            }),
+          );
+          for (;;) {
+            const [row] = await transaction.$queryRaw<{ waiting: number }[]>`
+              SELECT count(DISTINCT pid)::int AS waiting
+              FROM pg_locks WHERE NOT granted`;
+            if (row?.waiting === 2) return;
+            await delay(20);
+          }
+        },
+        { timeout: 20_000 },
+      );
+      return (await runs) ?? [];
+    } finally {
+      await other.$disconnect();
+      await blocker.$disconnect();
+    }
+  }
+
   /** Runs every job that is waiting, as the worker process does. */
   async function deliver(): Promise<void> {
     const worker = new JobWorker(
@@ -436,9 +506,11 @@ describe('notification triggers through the worker (US-087, ADR-068)', () => {
   // First: nobody but the legacy holder exists yet.
   it('launches in silence for who already existed, even when it fails midway', async () => {
     const { ownerId } = legacy;
-    const pending = (): Promise<number> =>
-      client.notificationLaunchOwner.count({ where: { ownerId } });
-    expect(await pending()).toBe(1);
+    const pending = async (): Promise<readonly string[]> =>
+      (
+        await client.notificationLaunchOwner.findMany({ where: { ownerId } })
+      ).map(({ failedRuns, type }) => `${type} ${String(failedRuns)}`);
+    expect(await pending()).toHaveLength(4);
 
     await client.$executeRaw`ALTER TABLE goals RENAME TO goals_away`;
     try {
@@ -446,15 +518,15 @@ describe('notification triggers through the worker (US-087, ADR-068)', () => {
         failures: { goal: 1 },
         recorded: 5,
       });
-      expect(await pending()).toBe(1);
+      expect(await pending()).toEqual(['goal 1']);
       await check();
-      expect(await pending()).toBe(1);
+      expect(await pending()).toEqual(['goal 2']);
     } finally {
       await client.$executeRaw`ALTER TABLE goals_away RENAME TO goals`;
     }
     await expect(check()).resolves.toMatchObject({ failures: {}, recorded: 1 });
     expect(await marksOf(ownerId)).toEqual(initial(legacy, 'suppressed'));
-    expect(await pending()).toBe(0);
+    expect(await pending()).toEqual([]);
     await check();
     await deliver();
     expect(await noticesOf(ownerId)).toBe(0);
@@ -474,7 +546,7 @@ describe('notification triggers through the worker (US-087, ADR-068)', () => {
     const holder = await createHolder();
     const before = await otherTables();
     expect(before.length).toBeGreaterThan(40);
-    await Promise.all([check(), check()]);
+    expect(await checkTwice()).toEqual([{}, {}]);
     expect(await marksOf(holder.ownerId)).toEqual(initial(holder, 'pending'));
     await deliver();
     await expect(check()).resolves.toBeUndefined();
@@ -487,6 +559,93 @@ describe('notification triggers through the worker (US-087, ADR-068)', () => {
     expect(output).toContain('notification_triggers');
     for (const identifier of Object.values(holder))
       expect(output).not.toContain(identifier);
+  });
+
+  it('launches in silence with two workers at once', async () => {
+    const { ownerId, ...rest } = await createHolder();
+    await client.$executeRaw`
+      INSERT INTO notification_launch_owners (owner_id, type)
+      SELECT ${ownerId}::uuid, unnest(
+        ARRAY['negative_balance', 'card_invoice', 'obligation', 'goal'])`;
+    expect(await checkTwice()).toEqual([{}, {}]);
+    await deliver();
+    expect(await marksOf(ownerId)).toEqual(
+      initial({ ownerId, ...rest }, 'suppressed'),
+    );
+    expect(await noticesOf(ownerId)).toBe(0);
+    expect(
+      await client.notificationLaunchOwner.count({ where: { ownerId } }),
+    ).toBe(0);
+  });
+
+  it('follows the effective due date of an invoice moved by a weekend', async () => {
+    const { cardId, ownerId } = await createHolder();
+    // Scheduled for Saturday the 13th, effective on Monday the 15th.
+    await addInvoice({
+      cardId,
+      closesOn: '2026-05-30',
+      dueOn: '2026-06-15',
+      ownerId,
+      scheduledDueOn: '2026-06-13',
+      status: 'closed',
+    });
+    const own = async (): Promise<readonly string[]> =>
+      (await marksOf(ownerId)).filter((mark) => mark.includes('.2026-05-30'));
+    // Three days before the scheduled date, five before the effective one.
+    now = new Date('2026-06-10T15:00:00.000Z');
+    await check();
+    expect(await own()).toEqual([]);
+    const mark = `invoice_due_soon ${cardId}.2026-05-30 2026-06-15 pending`;
+    now = new Date('2026-06-15T15:00:00.000Z');
+    await check();
+    expect(await own()).toEqual([mark]);
+    now = new Date('2026-06-16T15:00:00.000Z');
+    await check();
+    expect(await own()).toEqual([`${mark} ended`]);
+  });
+
+  it('does not notify again after the retention while the condition holds', async () => {
+    const { negativeId, ownerId, ruleId } = await createHolder();
+    const sources = [negativeId, `${ruleId}.2026-06-12`];
+    const own = async (): Promise<number> =>
+      client.notification.count({
+        where: {
+          ownerId,
+          sourceId: { in: sources },
+          trigger: { in: ['balance_negative', 'obligation_overdue'] },
+        },
+      });
+    const purge = (): Promise<unknown> =>
+      new PurgeExpiredNotificationsUseCase(
+        new PrismaNotificationRepository(client),
+        clock,
+      ).execute();
+    // The instant the obligation of the 12th falls due: 90 days later it is
+    // still inside the detection window.
+    const delivered = new Date('2026-06-13T03:00:00.000Z');
+    now = delivered;
+    await check();
+    await deliver();
+    expect(await own()).toBe(2);
+
+    const expiry = delivered.getTime() + 90 * 24 * 60 * 60 * 1000;
+    for (const [at, kept] of [
+      [expiry - 1, 2],
+      [expiry, 0],
+    ] as const) {
+      now = new Date(at);
+      await purge();
+      expect(await own()).toBe(kept);
+      await check();
+      await deliver();
+      expect(await own()).toBe(kept);
+      expect(await marksOf(ownerId)).toEqual(
+        expect.arrayContaining([
+          `balance_negative ${negativeId} 2026-06-13 delivered`,
+          `obligation_overdue ${ruleId}.2026-06-12 2026-06-12 delivered`,
+        ]),
+      );
+    }
   });
 
   it('keeps the holders apart, and a type that is off without notice', async () => {
@@ -584,6 +743,56 @@ describe('notification triggers through the worker (US-087, ADR-068)', () => {
     await settle('30.00');
     await check();
     expect(await marksOf(ownerId)).toEqual([...others, `${due} ended`].sort());
+  });
+
+  it('ends the marks of obligations declared as realized', async () => {
+    const holder = await createHolder();
+    const { eventId, ownerId, ruleId } = holder;
+    await check();
+    await deliver();
+    const notices = await noticesOf(ownerId);
+    const marks = [
+      `obligation_due_soon ${ruleId}.2026-06-12 2026-06-12 delivered`,
+      `obligation_overdue ${eventId} 2026-06-09 delivered`,
+    ];
+    const own = async (): Promise<readonly string[]> =>
+      (await marksOf(ownerId)).filter((mark) => mark.startsWith('obligation'));
+    expect(await own()).toEqual(marks);
+
+    const confirm = new ConfirmForecastOccurrenceUseCase(
+      new ForecastOccurrenceLocator(rules(), events()),
+      resolutions(),
+      references(),
+      calendar(),
+      clock,
+      identifiers,
+    );
+    for (const [occurrenceId, ended] of [
+      [`r.${ruleId}.1.2026-06-12`, 1],
+      [`e.${eventId}`, 2],
+    ] as const) {
+      await confirm.execute({
+        accountId: holder.payingId,
+        actorId: ownerId,
+        amount: '10.00',
+        idempotencyKey: randomUUID(),
+        occurredOn: '2026-06-10',
+        occurrenceId,
+      });
+      await check();
+      expect(await own()).toEqual(
+        marks.map((mark, index) => (index < ended ? `${mark} ended` : mark)),
+      );
+    }
+
+    // Neither now nor once the date of the recurrence has passed.
+    for (const later of [start, new Date('2026-06-13T15:00:00.000Z')]) {
+      now = later;
+      await check();
+      await deliver();
+    }
+    expect(await own()).toEqual(marks.map((mark) => `${mark} ended`));
+    expect(await noticesOf(ownerId)).toBe(notices);
   });
 
   it('notifies an overdue obligation once, while it stays pending', async () => {
