@@ -84,7 +84,7 @@ describe('export of 100,000 records (US-085, RNF-011)', () => {
     await stop?.();
   });
 
-  it.each<ExportFormat>(['json', 'csv'])(
+  it.each<ExportFormat>(['csv', 'json'])(
     'generates and stores the %s file within the limits',
     async (format) => {
       if (connected === undefined) throw new Error('PostgreSQL unavailable.');
