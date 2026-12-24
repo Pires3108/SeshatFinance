@@ -1,9 +1,13 @@
 import {
   AnonymizeDueCounterpartiesUseCase,
   ArchiveExpiredOptionalEventsUseCase,
+  DeliverPendingNotificationUseCase,
   EliminateExpiredTrashUseCase,
+  notificationDeliveryJob,
   PurgeAbandonedImportStagingUseCase,
+  PurgeExpiredNotificationsUseCase,
   PurgeFinishedJobsUseCase,
+  RecoverPendingNotificationsUseCase,
   SummarizeJobQueueUseCase,
   TrashEliminator,
 } from '@seshat/application';
@@ -12,6 +16,7 @@ import {
   PrismaForecastEventRepository,
   PrismaImportBatchRepository,
   PrismaJobQueue,
+  PrismaNotificationRepository,
   PrismaTransactionRepository,
   PrismaTransferRepository,
   PrismaTrashEliminationRepository,
@@ -25,8 +30,19 @@ import { WorkerJobRunner } from './job-runner.js';
 import { JobHandlerRegistry } from './jobs/job-handler-registry.js';
 import { reportJobQueue } from './jobs/job-queue-report.js';
 import { JobWorker } from './jobs/job-worker.js';
+import { deliverNotificationHandler } from './notifications/deliver-notification-handler.js';
+import { maintainNotifications } from './notifications/notification-maintenance.js';
 
 const retentionCheckIntervalMs = 60 * 60 * 1000;
+/**
+ * Every queue statement is short. The sum stays below the 20 s between lease
+ * renewals, so a blocked renewal ends before the next one is due.
+ */
+const jobQueueWaitLimits = {
+  connectionTimeoutMs: 5_000,
+  responseTimeoutMs: 12_000,
+  statementTimeoutMs: 10_000,
+};
 
 export async function bootstrap(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
@@ -74,7 +90,25 @@ export async function bootstrap(): Promise<void> {
     new PrismaImportBatchRepository(prisma),
     clock,
   );
-  // ADR-053: job queue. Each asynchronous story registers its handler here.
+  // ADR-067: delivery by job, plus hourly recovery and 90-day purge.
+  const notifications = new PrismaNotificationRepository(prisma);
+  const notificationDelivery = new DeliverPendingNotificationUseCase(
+    notifications,
+    clock,
+    identifiers,
+  );
+  const notificationRecovery = new RecoverPendingNotificationsUseCase(
+    notifications,
+    notificationDelivery,
+    clock,
+  );
+  const notificationPurge = new PurgeExpiredNotificationsUseCase(
+    notifications,
+    clock,
+  );
+  // ADR-053: the claim loop must not hang on the database, so it has its own
+  // connections with short limits. The hourly work keeps the unlimited ones.
+  const queueClient = createPrismaClient(databaseUrl, jobQueueWaitLimits);
   const jobQueue = new PrismaJobQueue(prisma);
   const log = (entry: object): void => {
     process.stdout.write(
@@ -82,8 +116,12 @@ export async function bootstrap(): Promise<void> {
     );
   };
   const jobWorker = new JobWorker(
-    jobQueue,
-    new JobHandlerRegistry(),
+    new PrismaJobQueue(queueClient),
+    // Each asynchronous story registers its handler here.
+    new JobHandlerRegistry().register(
+      notificationDeliveryJob,
+      deliverNotificationHandler(notificationDelivery),
+    ),
     clock,
     identifiers,
     new WorkerJobRunner(),
@@ -126,6 +164,11 @@ export async function bootstrap(): Promise<void> {
       process.stderr.write('Import staging purge failed.\n');
     }
     try {
+      await maintainNotifications(notificationRecovery, notificationPurge, log);
+    } catch {
+      process.stderr.write('Notification maintenance failed.\n');
+    }
+    try {
       await finishedJobPurge.execute();
       const summary = await jobQueueSummary.execute();
       reportJobQueue(summary, clock.now()).forEach(log);
@@ -159,6 +202,7 @@ export async function bootstrap(): Promise<void> {
       if (stopped.includes(false)) process.exit(1);
       server.close((error): void => {
         process.exitCode = error === undefined ? 0 : 1;
+        void queueClient.$disconnect();
         void prisma.$disconnect();
       });
     });

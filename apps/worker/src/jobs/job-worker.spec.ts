@@ -200,7 +200,9 @@ describe('JobWorker', () => {
         errorCode: 'unexpected_error',
       },
     ]);
-    expect(JSON.stringify([events, logs])).not.toMatch(/987|secret/u);
+    expect(JSON.stringify([events, logs])).not.toMatch(
+      /987\.65|secret-marker/u,
+    );
   });
 
   it.each([

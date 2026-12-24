@@ -90,6 +90,18 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 
 ### Escopo detalhado da S15
 
+- **US-086 / SESHAT-102:** RF-085 e RF-087, RN-054 e RN-055, CA-026 na parte da central e das preferências, com INV-036, INV-042 e INV-044, conforme as ADR-054 e ADR-067. Cada comportamento tem o teste que o verifica:
+  - **API e banco** (`apps/api/test/notifications.integration.spec.ts`): a API completa com PostgreSQL e registros de origem criados pela própria API. Os gatilhos são gravados pelo caso de uso que a US-087 vai chamar e entregues pelo que o worker executa. A suíte verifica:
+    - a lista, a contagem, a leitura e a abertura separadas por titular, com o mesmo 404 para o aviso de outro titular e para o inexistente (INV-036);
+    - a nova autorização da origem a cada abertura, nos cinco tipos de registro, e a mesma resposta "indisponível", sem nenhum outro dado, para registro na lixeira, apagado, de outro titular ou fatura inexistente;
+    - a leitura repetida e simultânea com um só instante, sem mudar nenhuma outra tabela além da sessão, o que inclui registros financeiros e auditoria;
+    - o tipo desligado, que não cria aviso nem ao ser religado, e o evento seguinte, que cria;
+    - a preferência recusada sem versão, com versão antiga ou que cite segurança, e uma linha de auditoria por mudança aceita;
+    - o 401 sem sessão em todas as rotas e a ausência de identificadores e conteúdo nos logs da API (INV-042).
+  - **Persistência** (`packages/database/src/notifications/prisma-notification-repository.integration.spec.ts`): um aviso por evento sob concorrência, reversão conjunta de marca e job, limite exato de 90 dias (INV-044), marca mantida após a limpeza e paginação sem lacunas.
+  - **Worker** (`apps/worker/test/notifications.integration.spec.ts`): job repetido com um só aviso, recuperação após uma hora e limpeza aos 90 dias.
+  - **Tela** (`apps/web/tests/e2e/notifications.e2e.ts`): os três cenários Gherkin no navegador, contra a API e o banco reais: abrir o registro e marcar como lida; recusar o registro cujo acesso terminou; e desligar um tipo. Com respostas simuladas: teclado, foco, nomes acessíveis, 320 px, lista vazia, paginação, falhas com nova tentativa, sessão terminada, contagem no cabeçalho das três páginas principais e conflito de preferências.
+  - **Sem prova automatizada:** o momento em que cada gatilho ocorre (RF-086, US-087), pois nenhum aviso real é criado até lá; a criação de avisos de segurança, cuja lista de eventos não foi aprovada; a fila do worker dentro da jornada do navegador, na qual a entrega é chamada diretamente; a eliminação da origem, simulada com a exclusão da linha no banco (a eliminação da conta é da US-101, e a limpeza das marcas quando a origem é eliminada é da US-087); e o anúncio por leitor de tela, do qual só o papel e o foco são verificados.
 - **US-091 / SESHAT-107:** RF-005, a parte de sessão da CA-001, RNF-026 e RNF-032, com INV-036, INV-041 e INV-042, conforme a ADR-065. Cada comportamento tem o teste que o verifica:
   - **API e banco** (`apps/api/test/session-management.integration.spec.ts`): duas instâncias da API com o mesmo PostgreSQL e um relógio controlado em cada uma. O caso de uso de autenticação é simulado por inteiro. A suíte verifica:
     - encerrar uma de duas sessões, que é recusada na próxima requisição em qualquer instância enquanto a outra continua ativa;
