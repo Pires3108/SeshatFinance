@@ -922,7 +922,7 @@ test('a digital PDF warns about the pages to check and is corrected before it ca
   await confirmOpen.click();
   await page.getByRole('button', { name: 'Confirmar importação' }).click();
   await expect
-    .poll(async () =>
+    .poll(async (): Promise<unknown> =>
       (
         await request.get(`${apiUrl}/api/v1/accounts/${account.id}/balance`, {
           headers,
