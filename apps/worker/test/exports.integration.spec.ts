@@ -1,5 +1,4 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readdir } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import {
@@ -25,7 +24,7 @@ import { startExports } from '../src/exports/start-exports.js';
 import { WorkerJobRunner } from '../src/job-runner.js';
 import { JobHandlerRegistry } from '../src/jobs/job-handler-registry.js';
 import { JobWorker } from '../src/jobs/job-worker.js';
-import { applyMigration } from './support/apply-migration.js';
+import { applyMigrations } from './support/apply-all-migrations.js';
 
 /** Far below the time the export is kept waiting for a table. */
 const statementTimeoutMs = 500;
@@ -51,11 +50,7 @@ describe('exports through the worker (US-085, ADR-062)', () => {
       responseTimeoutMs: 2 * statementTimeoutMs,
       statementTimeoutMs,
     });
-    const migrations = await readdir(
-      new URL('../../../packages/database/prisma/migrations/', import.meta.url),
-    );
-    for (const name of migrations.sort())
-      if (/^\d/u.test(name)) await applyMigration(prisma, name);
+    await applyMigrations(prisma, () => true);
   }, 180_000);
 
   afterAll(async (): Promise<void> => {

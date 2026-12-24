@@ -104,6 +104,25 @@ export class PrismaExportRequestRepository
     return appendExportSecurityEvent(this.client, event);
   }
 
+  public deleteForOwner(event: ExportAuditEvent): Promise<boolean> {
+    return this.client.$transaction(async (client) => {
+      const [deleted] = await client.$queryRaw<
+        readonly { fileId: string | null }[]
+      >`
+        DELETE FROM export_requests
+        WHERE id = ${event.exportId}::uuid AND owner_id = ${event.ownerId}::uuid
+        RETURNING file_id AS "fileId"
+      `;
+      if (deleted === undefined) return false;
+      const { fileId } = deleted;
+      // A part being written now is deleted by its attempt or by the cleanup.
+      if (fileId !== null)
+        await client.exportFileChunk.deleteMany({ where: { fileId } });
+      await appendExportSecurityEvent(client, event);
+      return true;
+    });
+  }
+
   public begin(
     { exportId, fileId, ownerId }: ExportFileReference,
     startedAt: Date,

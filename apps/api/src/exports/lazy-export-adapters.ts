@@ -69,6 +69,10 @@ export class LazyExportRequestRepository implements ExportRequestRepository {
     return this.repository().recordAccess(event);
   }
 
+  public deleteForOwner(event: ExportAuditEvent): Promise<boolean> {
+    return this.repository().deleteForOwner(event);
+  }
+
   private repository(): PrismaExportRequestRepository {
     return new PrismaExportRequestRepository(this.prisma.get());
   }
@@ -89,7 +93,7 @@ export class LazyExportAccessReader implements ExportAccessReader {
   }
 }
 
-/** The API only reads files; the worker writes and deletes them. */
+/** The API writes no file, and deletes one only with its export. */
 @Injectable()
 export class LazyExportFileReader implements Pick<
   ExportFileStore,

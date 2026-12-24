@@ -1151,6 +1151,7 @@ export {
   type GenerateExportCommand,
 } from './exports/generate-export.js';
 export {
+  DeleteOwnedExportUseCase,
   ExportAuditEvents,
   GetOwnedExportUseCase,
   IssueExportDownloadLinkUseCase,

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import {
+  DeleteOwnedExportUseCase,
   GetOwnedExportUseCase,
   IssueExportDownloadLinkUseCase,
   JobFactory,
@@ -479,6 +480,15 @@ function statementParsers(): StatementParserRegistry {
     LazyExportFileReader,
     LazyExportDownloadSigner,
     RequestExportAuditEvents,
+    {
+      inject: [LazyExportRequestRepository, RequestExportAuditEvents],
+      provide: DeleteOwnedExportUseCase,
+      useFactory: (
+        exports: LazyExportRequestRepository,
+        audit: RequestExportAuditEvents,
+      ): DeleteOwnedExportUseCase =>
+        new DeleteOwnedExportUseCase(exports, new SystemClock(), audit),
+    },
     {
       inject: [
         LazyExportRequestRepository,

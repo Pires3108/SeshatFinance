@@ -1,4 +1,5 @@
 import {
+  DeleteOwnedExportUseCase,
   ExportLimitError,
   ExportNotFoundError,
   ExportScopeUnavailableError,
@@ -64,6 +65,7 @@ describe('US-085 export endpoints', () => {
   const get = vi.fn<GetOwnedExportUseCase['execute']>();
   const issue = vi.fn<IssueExportDownloadLinkUseCase['execute']>();
   const open = vi.fn<OpenOwnedExportFileUseCase['execute']>();
+  const remove = vi.fn<DeleteOwnedExportUseCase['execute']>();
   const authenticate = vi.fn<ResolveAuthenticatedActorUseCase['execute']>();
 
   beforeAll(async (): Promise<void> => {
@@ -80,6 +82,8 @@ describe('US-085 export endpoints', () => {
       .useValue({ execute: issue })
       .overrideProvider(OpenOwnedExportFileUseCase)
       .useValue({ execute: open })
+      .overrideProvider(DeleteOwnedExportUseCase)
+      .useValue({ execute: remove })
       .compile();
     application = module.createNestApplication<NestFastifyApplication>(
       new FastifyAdapter(),
@@ -145,6 +149,13 @@ describe('US-085 export endpoints', () => {
       url: `/api/v1/exports/${id}/download-link`,
     });
 
+  const erase = (withSession = true, id = exportId): Promise<Answer> =>
+    application.inject({
+      headers: withSession ? { authorization } : {},
+      method: 'DELETE',
+      url: `/api/v1/exports/${id}`,
+    });
+
   const errorOf = (answer: Answer): string =>
     (JSON.parse(answer.body) as { error: { code: string } }).error.code;
 
@@ -156,13 +167,22 @@ describe('US-085 export endpoints', () => {
       await read(`/${exportId}`),
       await read(signed),
       await link(),
+      await erase(),
       await read('', false),
     ];
     for (const answer of answers) {
       expect(answer.statusCode).toBe(404);
       expect(errorOf(answer)).toBe('NOT_FOUND');
     }
-    for (const reached of [authenticate, request, list, get, issue, open])
+    for (const reached of [
+      authenticate,
+      request,
+      list,
+      get,
+      issue,
+      open,
+      remove,
+    ])
       expect(reached).not.toHaveBeenCalled();
   });
 
@@ -178,6 +198,7 @@ describe('US-085 export endpoints', () => {
     for (const path of ['', `/${exportId}`, signed])
       expect((await read(path, false)).statusCode).toBe(401);
     expect((await link(false)).statusCode).toBe(401);
+    expect((await erase(false)).statusCode).toBe(401);
     expect((await post(body, { authorization: '' })).statusCode).toBe(401);
   });
 
@@ -244,6 +265,14 @@ describe('US-085 export endpoints', () => {
     expect(issue).toHaveBeenCalledWith({ exportId, ownerId: owner });
   });
 
+  it('deletes an export of the authenticated holder', async () => {
+    const answer = await erase();
+    expect(answer.statusCode).toBe(204);
+    expect(answer.body).toBe('');
+    expect(answer.headers['cache-control']).toBe('private, no-store');
+    expect(remove).toHaveBeenCalledWith({ exportId, ownerId: owner });
+  });
+
   it('opens no file without a well-formed link', async () => {
     for (const query of [
       '',
@@ -293,6 +322,7 @@ describe('US-085 export endpoints', () => {
     open.mockRejectedValue(new ExportNotFoundError());
     get.mockRejectedValue(new ExportNotFoundError());
     issue.mockRejectedValue(new ExportNotFoundError());
+    remove.mockRejectedValue(new ExportNotFoundError());
     for (const path of [
       `/${exportId}`,
       signed,
@@ -306,5 +336,10 @@ describe('US-085 export endpoints', () => {
     }
     expect((await link()).statusCode).toBe(404);
     expect((await link(true, 'not-an-id')).statusCode).toBe(404);
+    for (const id of [exportId, 'not-an-id']) {
+      const answer = await erase(true, id);
+      expect(answer.statusCode).toBe(404);
+      expect(errorOf(answer)).toBe('NOT_FOUND');
+    }
   });
 });

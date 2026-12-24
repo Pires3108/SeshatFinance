@@ -39,6 +39,9 @@ import {
 
 const PROGRESS_INTERVAL_MS = 1_000;
 
+/** Seen before publishing: this attempt no longer owns the export. */
+class ExportSupersededError extends Error {}
+
 export type GenerateExportCommand = Readonly<{
   exportId: string;
   ownerId: string;
@@ -87,6 +90,11 @@ export class GenerateExportUseCase {
       });
       if (!published) await this.files.delete(file.fileId);
     } catch (error) {
+      if (error instanceof ExportSupersededError) {
+        // Deleted, overdue or taken by another attempt: nothing left to do.
+        await this.files.delete(file.fileId);
+        return;
+      }
       const cause = abortCause(command.signal);
       const failure =
         cause === undefined ? failureOf(error) : interruptions[cause];
@@ -156,7 +164,7 @@ export class GenerateExportUseCase {
           recordsWritten,
         }))
       )
-        throw new JobFailedError('superseded');
+        throw new ExportSupersededError();
     };
     await report();
     const { clock } = this;

@@ -176,6 +176,31 @@ export class ListOwnedExportsUseCase {
   }
 }
 
+/**
+ * Deletes an export before its time (ADR-062). A generation or a download in
+ * progress stops at its next step, and links already issued stop working.
+ * Repeating it changes nothing: the export is then as unknown as any other.
+ */
+export class DeleteOwnedExportUseCase {
+  public constructor(
+    private readonly exports: Pick<ExportRequestRepository, 'deleteForOwner'>,
+    private readonly clock: Clock,
+    private readonly audit: ExportAuditEvents,
+  ) {}
+
+  public async execute(
+    command: Readonly<{ exportId: string; ownerId: string }>,
+  ): Promise<void> {
+    const event = this.audit.create(
+      'export_deleted',
+      command,
+      this.clock.now(),
+    );
+    if (!(await this.exports.deleteForOwner(event)))
+      throw new ExportNotFoundError();
+  }
+}
+
 export type ExportDownload = Readonly<{
   fileName: string;
   contentType: string;

@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import {
+  DeleteOwnedExportUseCase,
   EXPORT_DEADLINE_MS,
   EXPORT_LIFETIME_MS,
   ExportAuditEvents,
@@ -174,6 +175,12 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
 
   const get = (exportId: string, ownerId: string): Promise<ExportView> =>
     new GetOwnedExportUseCase(repository(), store(), clock).execute({
+      exportId,
+      ownerId,
+    });
+
+  const remove = (exportId: string, ownerId: string): Promise<void> =>
+    new DeleteOwnedExportUseCase(repository(), clock, audit).execute({
       exportId,
       ownerId,
     });
@@ -382,6 +389,119 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
     await expect(
       request(owner, { limits: { ...wide, filesPerOwner: 1 } }),
     ).resolves.toMatchObject({ status: 'queued' });
+  });
+
+  it('deletes an export once, with its parts, and frees its place', async () => {
+    const one = { limits: { ...wide, activePerOwner: 1, filesPerOwner: 1 } };
+    const { id } = await request(owner, one);
+    const theirs = await request(other);
+    await generate(id, owner);
+    await generate(theirs.id, other);
+    await expect(request(owner, one)).rejects.toMatchObject({
+      reason: 'files',
+    });
+    for (const unknown of [theirs.id, randomUUID()])
+      await expect(remove(unknown, owner)).rejects.toThrow(ExportNotFoundError);
+    expect(await prisma().exportFileChunk.count()).toBe(2);
+
+    now += 1_000;
+    const results = await Promise.allSettled(
+      Array.from({ length: 5 }, () => remove(id, owner)),
+    );
+    expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(
+      1,
+    );
+    for (const result of results)
+      if (result.status === 'rejected')
+        expect(result.reason).toBeInstanceOf(ExportNotFoundError);
+    await expect(get(id, owner)).rejects.toThrow(ExportNotFoundError);
+    await expect(download(id, owner)).rejects.toThrow(ExportNotFoundError);
+    expect(await prisma().exportRequest.count({ where: { id } })).toBe(0);
+    expect(await prisma().exportFileChunk.count()).toBe(1);
+    expect(await download(theirs.id, other)).toContain('Etiqueta alheia');
+    expect((await eventsOf(owner)).map(({ action }) => action)).toEqual([
+      'export_requested',
+      'export_deleted',
+    ]);
+
+    // The place of a file, and then of an export in progress, is free again.
+    const queued = await request(owner, one);
+    await expect(request(owner, one)).rejects.toMatchObject({
+      reason: 'active',
+    });
+    await remove(queued.id, owner);
+    await generate(queued.id, owner);
+    await expect(request(owner, one)).resolves.toMatchObject({
+      status: 'queued',
+    });
+  });
+
+  it('keeps the export when its audit event cannot be stored', async () => {
+    const { id } = await request(owner);
+    await generate(id, owner);
+    const [stored] = await eventsOf(owner);
+    if (stored === undefined) throw new Error('No event.');
+    await expect(
+      repository().deleteForOwner({
+        action: 'export_deleted',
+        correlationId,
+        exportId: id,
+        // Already taken by the event of the request.
+        id: stored.id,
+        occurredAt: clock.now(),
+        ownerId: owner,
+        result: 'succeeded',
+      }),
+    ).rejects.toThrow();
+    expect(await download(id, owner)).toContain('Etiqueta da titular');
+  });
+
+  it.each([
+    ['while writing', 1_000],
+    ['before the publication', 0],
+  ])('leaves no part of an export deleted %s', async (_case, wait) => {
+    const { id } = await request(owner);
+    const files = store();
+    const save = files.save.bind(files);
+    files.save = async (file, content): Promise<number> => {
+      await remove(id, owner);
+      now += wait;
+      return save(file, content);
+    };
+    await generate(id, owner, files);
+    expect(await prisma().exportFileChunk.count()).toBe(0);
+    await expect(get(id, owner)).rejects.toThrow(ExportNotFoundError);
+  });
+
+  it('breaks a download in progress when the export is deleted', async () => {
+    const { id } = await request(owner);
+    const file = { exportId: id, fileId: randomUUID(), ownerId: owner };
+    await repository().begin(file, clock.now());
+    const sizeBytes = await store().save(
+      file,
+      // eslint-disable-next-line @typescript-eslint/require-await -- in memory
+      (async function* (): AsyncGenerator<Uint8Array> {
+        for (let part = 0; part < 40; part += 1) yield randomBytes(256 * 1024);
+      })(),
+    );
+    await repository().publish(file, {
+      completedAt: clock.now(),
+      expiresAt: new Date(now + EXPORT_LIFETIME_MS),
+      records: 1,
+      sizeBytes,
+    });
+    const content = await store().open(file);
+    if (content === null) throw new Error('No file.');
+    let received = 0;
+    await expect(
+      (async (): Promise<void> => {
+        for await (const chunk of content) {
+          if (received === 0) await remove(id, owner);
+          received += chunk.byteLength;
+        }
+      })(),
+    ).rejects.toThrow('incomplete');
+    expect(received).toBeLessThan(sizeBytes);
   });
 
   it('recovers from a crash in the middle of the file', async () => {

@@ -12,11 +12,12 @@ ALTER TABLE "security_events"
     'recovery_sessions_revoked',
     'export_requested',
     'export_link_issued',
-    'export_downloaded'
+    'export_downloaded',
+    'export_deleted'
   )),
-  -- No foreign key: the trail outlives the export, deleted after 7 days.
+  -- No foreign key: the trail outlives the export.
   ADD CONSTRAINT "security_events_export_check" CHECK (
     ("export_id" IS NOT NULL) = (
-      "action" IN ('export_requested', 'export_link_issued', 'export_downloaded')
+      "action" IN ('export_requested', 'export_link_issued', 'export_downloaded', 'export_deleted')
     )
   );

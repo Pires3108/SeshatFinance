@@ -103,6 +103,7 @@ export const exportAuditActions = [
   'export_requested',
   'export_link_issued',
   'export_downloaded',
+  'export_deleted',
 ] as const;
 export type ExportAuditAction = (typeof exportAuditActions)[number];
 
@@ -150,12 +151,18 @@ export interface ExportRequestRepository {
   ): Promise<readonly StoredExport[]>;
   /** The link or the file is only handed over after this is stored. */
   recordAccess(event: ExportAuditEvent): Promise<void>;
+  /**
+   * Deletes the export the event names, in any state, with the parts of its
+   * file, and stores the event, all in one transaction. False, changing
+   * nothing, when the holder of the event has no such export.
+   */
+  deleteForOwner(event: ExportAuditEvent): Promise<boolean>;
 }
 
 /**
  * Worker side. The attempt that owns `fileId` is the only one that can change
  * the export: every method returns false or null, without changing anything,
- * after another attempt began or the export finished.
+ * after another attempt began, or the export finished or was deleted.
  */
 export interface ExportGenerationRepository {
   begin(

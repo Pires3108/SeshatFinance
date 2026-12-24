@@ -272,4 +272,46 @@ describe('US-085 export journey', () => {
       'expired',
     );
   });
+
+  it('deletes an export of the holder before it expires', async () => {
+    const erase = async (
+      exportId: string,
+      actor = owner,
+    ): Promise<Readonly<{ status: number; error: string | undefined }>> => {
+      const answer = await application.inject({
+        headers: { authorization: `Bearer ${actor}` },
+        method: 'DELETE',
+        url: `/api/v1/exports/${exportId}`,
+      });
+      if (answer.statusCode === 204)
+        return { error: undefined, status: answer.statusCode };
+      const { error } = answer.json<{
+        error: { code: string; message: string };
+      }>();
+      return {
+        error: `${error.code} ${error.message}`,
+        status: answer.statusCode,
+      };
+    };
+    const { id } = await request();
+    await generate(id);
+    const link = await linkOf(id);
+    const unknown = await erase(randomUUID());
+    expect(unknown.status).toBe(404);
+    expect(await erase(id, other)).toEqual(unknown);
+    expect((await read(link)).status).toBe(200);
+
+    expect((await erase(id)).status).toBe(204);
+    expect(await erase(id)).toEqual(unknown);
+    expect((await read(link)).error).toBe(unknown.error);
+    expect((await read(id)).error).toBe(unknown.error);
+    const { rows } = await sql.query<{ exports: number; events: number }>(
+      `SELECT
+         (SELECT count(*) FROM export_requests WHERE id = $1)::int AS exports,
+         (SELECT count(*) FROM security_events
+          WHERE export_id = $1 AND action = 'export_deleted')::int AS events`,
+      [id],
+    );
+    expect(rows).toEqual([{ events: 1, exports: 0 }]);
+  });
 });

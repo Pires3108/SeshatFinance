@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 
 import {
+  DeleteOwnedExportUseCase,
   EXPORT_SETS,
   exportFailureCodes,
   exportFormats,
@@ -22,6 +23,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   Headers,
@@ -44,6 +46,7 @@ import {
   ApiBody,
   ApiConflictResponse,
   ApiHeader,
+  ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -196,13 +199,13 @@ const limitErrors: Readonly<
     new PublicErrorException(
       HttpStatus.CONFLICT,
       'EXPORT_ALREADY_ACTIVE',
-      'Já existe uma exportação em andamento. Aguarde a conclusão.',
+      'Já existe uma exportação em andamento. Aguarde a conclusão ou exclua-a.',
     ),
   files: () =>
     new PublicErrorException(
       HttpStatus.CONFLICT,
       'EXPORT_FILE_LIMIT',
-      'Você já tem o máximo de arquivos disponíveis. Aguarde um deles expirar.',
+      'Você já tem o máximo de arquivos disponíveis. Exclua um deles ou aguarde expirar.',
     ),
   system: () =>
     new PublicErrorException(
@@ -233,6 +236,8 @@ export class ExportController {
     private readonly issueLink: IssueExportDownloadLinkUseCase,
     @Inject(OpenOwnedExportFileUseCase)
     private readonly openFile: OpenOwnedExportFileUseCase,
+    @Inject(DeleteOwnedExportUseCase)
+    private readonly deleteExport: DeleteOwnedExportUseCase,
     @Inject(AuthenticatedActorContext)
     private readonly actors: AuthenticatedActorContext,
   ) {}
@@ -326,6 +331,33 @@ export class ExportController {
     const ownerId = this.actorId(request);
     try {
       return await this.getExport.execute({
+        exportId: parseExportId(exportId),
+        ownerId,
+      });
+    } catch (error) {
+      throw mapError(error);
+    }
+  }
+
+  @Delete(':exportId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Delete an export and its file, in any state, before it expires',
+  })
+  @ApiParam({ format: 'uuid', name: 'exportId', type: 'string' })
+  @ApiNoContentResponse({ description: 'Export deleted' })
+  @ApiNotFoundResponse({
+    description:
+      'The same answer for an unknown, foreign or already deleted export',
+  })
+  public async remove(
+    @Req() request: FastifyRequest,
+    @Param('exportId') exportId: string,
+  ): Promise<void> {
+    const ownerId = this.actorId(request);
+    try {
+      await this.deleteExport.execute({
         exportId: parseExportId(exportId),
         ownerId,
       });

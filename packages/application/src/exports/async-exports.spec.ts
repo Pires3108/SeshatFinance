@@ -33,6 +33,7 @@ import {
 } from './export-request.js';
 import { GenerateExportUseCase } from './generate-export.js';
 import {
+  DeleteOwnedExportUseCase,
   ExportAuditEvents,
   GetOwnedExportUseCase,
   IssueExportDownloadLinkUseCase,
@@ -64,6 +65,7 @@ class MemoryExports
   public auditFails = false;
   /** Runs right after the publication was stored, before its answer. */
   public afterPublish: () => void = () => undefined;
+  public dropFile: (fileId: string) => void = () => undefined;
   private readonly responses = new Map<string, string>();
 
   public findIdempotentResponse({
@@ -102,6 +104,15 @@ class MemoryExports
     if (this.auditFails) return Promise.reject(new Error('synthetic'));
     this.events.push(event);
     return Promise.resolve();
+  }
+
+  public deleteForOwner(event: ExportAuditEvent): Promise<boolean> {
+    const row = this.rows.get(event.exportId);
+    if (row?.ownerId !== event.ownerId) return Promise.resolve(false);
+    this.rows.delete(row.id);
+    if (row.fileId !== null) this.dropFile(row.fileId);
+    this.events.push(event);
+    return Promise.resolve(true);
   }
 
   public begin(
@@ -321,6 +332,9 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
     records = tags(3);
     exports = new MemoryExports();
     files = new MemoryFiles(exports);
+    exports.dropFile = (fileId): void => {
+      files.files.delete(fileId);
+    };
   });
 
   const request = (
@@ -373,6 +387,12 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
       ownerId,
     });
 
+  const remove = (exportId: string, ownerId = owner): Promise<void> =>
+    new DeleteOwnedExportUseCase(exports, clock, audit).execute({
+      exportId,
+      ownerId,
+    });
+
   const issue = (
     exportId: string,
     ownerId = owner,
@@ -415,6 +435,8 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
     expect(body.length).toBe(file.sizeBytes);
     return { body, fileName: file.fileName };
   };
+
+  const last = exportGenerationJob.maxAttempts;
 
   it('queues the frozen scope and puts only the export id in the job', async () => {
     const view = await request();
@@ -576,6 +598,56 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
     expect(files.files.size).toBe(0);
   });
 
+  it('deletes an export once, with its file, and only for its holder', async () => {
+    const { id } = await request();
+    await generate(id);
+    const link = await issue(id);
+    for (const [exportId, ownerId] of [
+      [id, other],
+      [uuid(1), owner],
+    ] as const)
+      await expect(remove(exportId, ownerId)).rejects.toThrow(
+        ExportNotFoundError,
+      );
+    expect((await get(id)).status).toBe('done');
+
+    await remove(id);
+    expect(files.files.size).toBe(0);
+    await expect(get(id)).rejects.toThrow(ExportNotFoundError);
+    await expect(openWith(id, link)).rejects.toThrow(ExportNotFoundError);
+    await expect(remove(id)).rejects.toThrow(ExportNotFoundError);
+    expect(
+      exports.events.filter(({ action }) => action === 'export_deleted'),
+    ).toMatchObject([
+      { exportId: id, ownerId: owner, occurredAt: new Date(now) },
+    ]);
+  });
+
+  it('does nothing when the export was deleted before the generation', async () => {
+    const { id } = await request();
+    await remove(id);
+    await generate(id);
+    expect(files.files.size).toBe(0);
+    expect(exports.rows.size).toBe(0);
+  });
+
+  it.each([
+    ['while writing', 1_000],
+    ['before the publication', 0],
+  ])('ends the job and leaves no file when deleted %s', async (_case, wait) => {
+    const { id } = await request();
+    const save = files.save.bind(files);
+    files.save = async (file, content): Promise<number> => {
+      await remove(id);
+      now += wait;
+      return save(file, content);
+    };
+    // Ends normally, even on the last attempt: there is nothing to retry.
+    await generate(id, { attempt: last });
+    expect(files.files.size).toBe(0);
+    expect(exports.rows.size).toBe(0);
+  });
+
   it.each([
     ['a limit', { maxRecords: 2 }, 'too_many_records'],
     ['a scope of nobody', { revoked: true }, 'access_revoked'],
@@ -589,7 +661,6 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
     expect(await get(id)).toMatchObject({ failureCode, status: 'failed' });
   });
 
-  const last = exportGenerationJob.maxAttempts;
   const interrupted = (cause: JobAbortCause): AbortSignal =>
     AbortSignal.abort(new JobAbortedError(cause));
 
