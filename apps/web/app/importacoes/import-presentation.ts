@@ -7,7 +7,13 @@ const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/u;
 const CIVIL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 
 export const IMPORT_FILE_MAX_BYTES = 5 * 1024 * 1024;
-export const acceptedExtensions = ['.ofx', '.csv', '.json', '.xlsx'] as const;
+export const acceptedExtensions = [
+  '.ofx',
+  '.csv',
+  '.json',
+  '.xlsx',
+  '.pdf',
+] as const;
 
 /** "1234.5" in BRL scale 2 → "1.234,50 BRL"; "—" when absent or malformed. */
 export function formatImportAmount(
@@ -46,7 +52,7 @@ export function fileProblem(
 ): string | null {
   const name = file.name.toLowerCase();
   if (!acceptedExtensions.some((extension) => name.endsWith(extension)))
-    return 'Escolha um arquivo .ofx, .csv, .json ou .xlsx.';
+    return 'Escolha um arquivo .ofx, .csv, .json, .xlsx ou .pdf.';
   if (file.size === 0) return 'O arquivo está vazio.';
   if (file.size > IMPORT_FILE_MAX_BYTES)
     return 'O arquivo excede o limite de 5 MB. Divida-o em arquivos menores.';

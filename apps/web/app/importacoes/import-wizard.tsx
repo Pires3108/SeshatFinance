@@ -921,8 +921,9 @@ export function ImportWizard(): ReactNode {
             Importar extrato
           </h1>
           <p>
-            Traga lançamentos de um arquivo OFX, CSV, JSON ou XLSX. Você revisa
-            uma prévia antes de qualquer lançamento; o arquivo não é guardado.
+            Traga lançamentos de um arquivo OFX, CSV, JSON, XLSX ou PDF digital.
+            Você revisa uma prévia antes de qualquer lançamento; o arquivo não é
+            guardado.
           </p>
         </div>
 
@@ -1030,7 +1031,8 @@ export function ImportWizard(): ReactNode {
                   type="file"
                 />
                 <p className="field-note" id={`${id}-file-note`}>
-                  Arquivos .ofx, .csv, .json ou .xlsx de até 5 MB.
+                  Arquivos .ofx, .csv, .json, .xlsx ou .pdf de até 5 MB. O PDF
+                  precisa ser digital, não escaneado.
                 </p>
                 {chooseError !== null && (
                   <p className="form-message error" role="alert">
@@ -1073,8 +1075,9 @@ export function ImportWizard(): ReactNode {
               />
             ) : (
               <p>
-                Arquivos {inspection.format.toUpperCase()} já trazem os campos
-                de cada lançamento: não é preciso mapear colunas.
+                {inspection.format === 'pdf'
+                  ? 'O texto do PDF é lido agora e o arquivo não é guardado. Confira a prévia com o extrato: o que não estiver claro fica para você corrigir.'
+                  : `Arquivos ${inspection.format.toUpperCase()} já trazem os campos de cada lançamento: não é preciso mapear colunas.`}
               </p>
             )}
             {sendError !== null && (

@@ -37,14 +37,15 @@ describe('row display', () => {
 });
 
 describe('file check before sending', () => {
-  it('accepts the four formats up to 5 MiB', () => {
+  it('accepts the five formats up to 5 MiB', () => {
     expect(fileProblem({ name: 'Extrato.CSV', size: 10 })).toBeNull();
     expect(fileProblem({ name: 'a.xlsx', size: 5 * 1024 * 1024 })).toBeNull();
+    expect(fileProblem({ name: 'Extrato.PDF', size: 10 })).toBeNull();
   });
 
   it('refuses other extensions, empty and oversized files', () => {
-    expect(fileProblem({ name: 'a.pdf', size: 10 })).toBe(
-      'Escolha um arquivo .ofx, .csv, .json ou .xlsx.',
+    expect(fileProblem({ name: 'a.docx', size: 10 })).toBe(
+      'Escolha um arquivo .ofx, .csv, .json, .xlsx ou .pdf.',
     );
     expect(fileProblem({ name: 'a.csv', size: 0 })).toBe(
       'O arquivo está vazio.',

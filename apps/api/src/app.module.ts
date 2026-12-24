@@ -268,6 +268,7 @@ import {
 import {
   CsvStatementParser,
   JsonStatementParser,
+  PdfStatementParser,
   XlsxStatementParser,
   OfxStatementParser,
   Sha256ContentDigest,
@@ -294,6 +295,7 @@ import { ImportController } from './imports/import.controller.js';
 import { ImportMappingTemplateController } from './imports/import-mapping-template.controller.js';
 import { LazyImportBatchRepository } from './imports/lazy-import-batch-repository.js';
 import { LazyImportMappingTemplateRepository } from './imports/lazy-import-mapping-template-repository.js';
+import { pdfConcurrentReads } from './imports/pdf-reader-configuration.js';
 import { GoalContributionController } from './goals/goal-contribution.controller.js';
 import { LazyGoalContributionRepository } from './goals/lazy-goal-contribution-repository.js';
 import { AccountReserveController } from './reserves/account-reserve.controller.js';
@@ -405,6 +407,12 @@ import { UserProfileController } from './users/user-profile.controller.js';
 import { HolidaySettingsController } from './users/holiday-settings.controller.js';
 import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-repository.js';
 
+/** One reader for the process: it bounds how many PDFs are read at once. */
+const configuredReads = pdfConcurrentReads();
+const pdfStatementParser = new PdfStatementParser(
+  configuredReads === undefined ? {} : { maxConcurrentReads: configuredReads },
+);
+
 /** ADR-051 / US-073: every statement format the importer reads. */
 function statementParsers(): StatementParserRegistry {
   return new StatementParserRegistry([
@@ -412,6 +420,7 @@ function statementParsers(): StatementParserRegistry {
     new CsvStatementParser(),
     new JsonStatementParser(),
     new XlsxStatementParser(),
+    pdfStatementParser,
   ]);
 }
 

@@ -184,6 +184,7 @@ const treatments: Readonly<Record<string, Treatment>> = {
       ...versionControl,
       ...currencyAlone,
       content_sha256: 'technical fingerprint of the original file',
+      document: 'PDF pages to check in the preview, before confirming',
       mapping_template_id: 'no foreign key; the mapping itself is exported',
     },
     renamed: { currency_code: 'currency' },

@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceita em 22/12/2026 por decisão do product owner (D1), para as US-077 e US-078. Implementação pendente. A entrada da US-078 em produção está bloqueada por uma decisão em aberto do product owner (ver "Decisão em aberto"). Altera a [ADR-051](0051-importacao-estruturada.md) somente para o PDF escaneado que precisa de OCR; todo o resto da ADR-051 continua valendo.
+Aceita em 22/12/2026 por decisão do product owner (D1), para as US-077 e US-078. O PDF digital está detalhado na [ADR-056](0056-extracao-de-pdf-digital.md); a implementação do OCR está pendente. Em 24/12/2026, o product owner aprovou o limiar de imagem e a exceção ao limite de 1 hora da US-078 (ver "Exceção ao limite de 1 hora"), que deixa de bloquear a entrada dela em produção. Altera a [ADR-051](0051-importacao-estruturada.md) somente para o PDF escaneado que precisa de OCR; todo o resto da ADR-051 continua valendo.
 
 ## Contexto
 
@@ -20,7 +20,7 @@ O RF-074 pede a importação de PDF digital e de PDF escaneado com OCR. A ADR-05
 Os itens abaixo preenchem detalhes que a decisão deixou abertos, com a opção mais conservadora compatível com os requisitos existentes. Podem ser revistos sem mudar a decisão acima.
 
 - **Quando o PDF precisa de OCR.** A API tenta primeiro ler o texto em memória. Um PDF com qualquer texto extraível é digital e nunca é armazenado. O OCR só se aplica quando nenhuma página tem texto extraível. Esta regra fica dentro da aprovação, porque guarda o menor número possível de arquivos.
-- **PDF misto.** Segue a regra do digital. Antes da confirmação, o usuário é informado das páginas não lidas ou possivelmente incompletas: toda página sem linhas de movimentação reconhecidas, mesmo que tenha algum texto, e toda página com linhas reconhecidas em que imagens cobrem uma parte relevante. Um logotipo pequeno numa página com linhas reconhecidas não gera aviso. O limiar de "parte relevante" é definido e testado na US-077. Nenhuma página é ignorada em silêncio.
+- **PDF misto.** Segue a regra do digital. Antes da confirmação, o usuário é informado das páginas não lidas ou possivelmente incompletas: toda página sem linhas de movimentação reconhecidas, mesmo que tenha algum texto, e toda página com linhas reconhecidas em que imagens cobrem uma parte relevante. Um logotipo pequeno numa página com linhas reconhecidas não gera aviso. O limiar de "parte relevante" é de 10% da área da página (ADR-056), aprovado pelo product owner em 24/12/2026. Nenhuma página é ignorada em silêncio.
 - **Limites.** Continuam os 5 MiB e as 10 000 linhas da ADR-051 (ver "Desvio do RNF-010"). Arquivo recusado na validação (RNF-030) nunca é gravado.
 - **Cifra.** A API cifra em memória, antes da gravação, com AES-256-GCM e nonce aleatório por arquivo. O id do lote e o do titular entram como dados autenticados, para que um conteúdo não possa ser trocado entre lotes.
 - **Chave.** É um segredo próprio, fornecido por ambiente à API e ao worker, fora do código e do banco (RNF-031). O identificador da chave acompanha os bytes cifrados, para permitir rotação. A chave antiga é destruída depois da rotação, assim que não houver bytes cifrados com ela. Sem chave válida, o PDF escaneado é recusado: nunca há gravação em claro. Os outros formatos continuam funcionando.
@@ -33,20 +33,22 @@ Os itens abaixo preenchem detalhes que a decisão deixou abertos, com a opção 
 - **Backup.** O `pg_dump` inclui por padrão os dados de tabelas `UNLOGGED`. Por isso, o backup lógico usa `--no-unlogged-table-data` ou `--exclude-table-data` para essa tabela, com um teste que comprove a ausência dos dados. A chave nunca fica num backup que contenha os bytes.
 - **Acesso.** Nenhum endpoint devolve os bytes. Logs, erros e auditoria não contêm conteúdo, nome do arquivo nem material de chave.
 
-### Decisão em aberto
+### Exceção ao limite de 1 hora
 
-O limite de 1 hora aprovado é absoluto. O desenho acima **não consegue garanti-lo** nestes casos:
+**Aprovada pelo product owner em 24/12/2026 (opção 1).** Os bytes cifrados do OCR podem passar de 1 hora se os serviços ou o banco estiverem fora do ar.
+
+O limite aprovado em 22/12/2026 era absoluto. O desenho acima **não consegue garanti-lo** nestes casos:
 
 - a API e o worker estão parados ao mesmo tempo, o que é esperado em camadas gratuitas que adormecem (RNF-006);
 - o banco está parado ou inacessível;
 - a limpeza falha repetidamente.
 
-Nesses casos, os bytes continuam cifrados e não são mais decifrados pela aplicação, mas a exclusão pode passar de 1 hora. O product owner ainda precisa escolher entre:
+Nesses casos, os bytes continuam cifrados e não são mais decifrados pela aplicação, mas a exclusão pode passar de 1 hora. As opções apresentadas foram:
 
-1. aceitar essa exceção ao limite; ou
-2. exigir uma limpeza independente dos dois processos. Uma limpeza externa cobre a API e o worker parados, mas não apaga nada enquanto o banco estiver inacessível. Esse caso restante também precisa de uma decisão.
+1. aceitar essa exceção ao limite (**escolhida**); ou
+2. exigir uma limpeza independente dos dois processos. Uma limpeza externa cobre a API e o worker parados, mas não apaga nada enquanto o banco estiver inacessível.
 
-Nenhuma das opções foi aceita. **A US-078 não entra em produção até essa decisão.** A US-077 (PDF digital) não depende dela, porque não armazena bytes.
+A exceção vale só enquanto durar a indisponibilidade: a limpeza roda na partida de cada processo e apaga o que venceu. Uma limpeza que falha com os serviços e o banco no ar não foi citada na aprovação; é tratada como defeito e gera o alerta operacional descrito acima. A US-077 (PDF digital) não depende desta decisão, porque não armazena bytes.
 
 ### Desvio do RNF-010
 
