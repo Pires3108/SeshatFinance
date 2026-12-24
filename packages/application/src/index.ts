@@ -970,6 +970,7 @@ export type {
   StatementPreviewResult,
   StatementSheetPreview,
 } from './imports/import-ports.js';
+export { StatementReaderBusyError } from './imports/import-ports.js';
 export {
   ClearNotificationMarkUseCase,
   DeliverPendingNotificationUseCase,
