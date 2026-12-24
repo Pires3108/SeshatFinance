@@ -38,13 +38,14 @@ export class PrismaExportFileStore implements ExportFileStore {
     content: AsyncIterable<Uint8Array>,
   ): Promise<number> {
     let sizeBytes = 0;
+    const sink: { failure?: Error } = {};
     const counted = async function* (): AsyncGenerator<Uint8Array> {
       for await (const chunk of content) {
         sizeBytes += chunk.byteLength;
         yield chunk;
       }
     };
-    await pipeline(
+    const written = pipeline(
       Readable.from(counted(), { objectMode: false }),
       createGzip(),
       async (compressed: AsyncIterable<Buffer>): Promise<void> => {
@@ -53,11 +54,17 @@ export class PrismaExportFileStore implements ExportFileStore {
         let stored = 0;
         const write = async (part: Buffer, final: boolean): Promise<void> => {
           stored += part.length;
-          if (stored > this.maxStoredBytes) throw new ExportFileTooLargeError();
-          await this.insert(
-            file.fileId,
-            this.cipher.encrypt(file, position, final, part),
-          );
+          try {
+            if (stored > this.maxStoredBytes)
+              throw new ExportFileTooLargeError();
+            await this.insert(
+              file.fileId,
+              this.cipher.encrypt(file, position, final, part),
+            );
+          } catch (error) {
+            if (error instanceof Error) sink.failure = error;
+            throw error;
+          }
           position += 1;
         };
         for await (const chunk of compressed) {
@@ -70,6 +77,13 @@ export class PrismaExportFileStore implements ExportFileStore {
         await write(pending, true);
       },
     );
+    try {
+      await written;
+    } catch (error) {
+      // Leaving the loop above aborts the pipeline, which hides the cause.
+      if (sink.failure !== undefined) throw sink.failure;
+      throw error;
+    }
     return sizeBytes;
   }
 

@@ -1051,6 +1051,7 @@ export {
   defaultExportLimits,
   EXPORT_DEADLINE_MS,
   EXPORT_LIFETIME_MS,
+  EXPORT_LINK_LIFETIME_MS,
   exportFailureCodes,
   ExportFileTooLargeError,
   exportGenerationJob,
@@ -1060,6 +1061,7 @@ export {
   exportStatuses,
   type ClosedExports,
   type ExportAccessReader,
+  type ExportDownloadSigner,
   type ExportFailureCode,
   type ExportFileReference,
   type ExportFileStore,
@@ -1078,11 +1080,13 @@ export {
 } from './exports/generate-export.js';
 export {
   GetOwnedExportUseCase,
+  IssueExportDownloadLinkUseCase,
   ListOwnedExportsUseCase,
   OpenOwnedExportFileUseCase,
   PurgeExportsUseCase,
   RequestExportUseCase,
   type ExportDownload,
+  type ExportDownloadLink,
   type ExportPurgeReport,
 } from './exports/manage-exports.js';
 export type {

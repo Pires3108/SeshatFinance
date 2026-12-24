@@ -1,4 +1,4 @@
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { crc32, gunzipSync, gzipSync, inflateRawSync } from 'node:zlib';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -10,11 +10,13 @@ import type { ExportRecord, ExportSnapshotReader } from './export-ports.js';
 import {
   EXPORT_DEADLINE_MS,
   EXPORT_LIFETIME_MS,
+  EXPORT_LINK_LIFETIME_MS,
   EXPORT_SNAPSHOT_LIMIT_MS,
   exportGenerationJob,
   ExportNotFoundError,
   ExportScopeUnavailableError,
   type ClosedExports,
+  type ExportDownloadSigner,
   type ExportFailureCode,
   type ExportFileReference,
   type ExportFileStore,
@@ -27,10 +29,13 @@ import {
 import { GenerateExportUseCase } from './generate-export.js';
 import {
   GetOwnedExportUseCase,
+  IssueExportDownloadLinkUseCase,
   ListOwnedExportsUseCase,
   OpenOwnedExportFileUseCase,
   PurgeExportsUseCase,
   RequestExportUseCase,
+  type ExportDownload,
+  type ExportDownloadLink,
 } from './manage-exports.js';
 
 const owner = '11111111-1111-4111-8111-111111111111';
@@ -220,6 +225,39 @@ class MemoryFiles implements ExportFileStore {
   }
 }
 
+/** Reads a ZIP by its central directory, as other programs do. */
+function unzip(archive: Buffer): ReadonlyMap<string, string> {
+  const end = archive.length - 22;
+  expect(archive.readUInt32LE(end)).toBe(0x06054b50);
+  const entries = new Map<string, string>();
+  let at = archive.readUInt32LE(end + 16);
+  for (let left = archive.readUInt16LE(end + 10); left > 0; left -= 1) {
+    expect(archive.readUInt32LE(at)).toBe(0x02014b50);
+    const nameLength = archive.readUInt16LE(at + 28);
+    const local = archive.readUInt32LE(at + 42);
+    const start = local + 30 + archive.readUInt16LE(local + 26);
+    const data = inflateRawSync(
+      archive.subarray(start, start + archive.readUInt32LE(at + 20)),
+    );
+    expect(data.length).toBe(archive.readUInt32LE(at + 24));
+    expect(crc32(data)).toBe(archive.readUInt32LE(at + 16));
+    entries.set(
+      archive.subarray(at + 46, at + 46 + nameLength).toString('utf8'),
+      data.toString('utf8'),
+    );
+    at += 46 + nameLength;
+  }
+  return entries;
+}
+
+/** Not a real signature: the adapter has its own tests. */
+const signer: ExportDownloadSigner = {
+  sign: ({ exportId, fileId, ownerId }, expiresAt) =>
+    [exportId, fileId, ownerId, String(expiresAt.getTime())].join('|'),
+  verify: (file, expiresAt, signature) =>
+    signer.sign(file, expiresAt) === signature,
+};
+
 function tags(count: number): readonly ExportRecord[] {
   return Array.from({ length: count }, (_, index) => ({
     key: uuid(index),
@@ -313,16 +351,40 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
       ownerId,
     });
 
+  const issue = (
+    exportId: string,
+    ownerId = owner,
+  ): Promise<ExportDownloadLink> =>
+    new IssueExportDownloadLinkUseCase(
+      exports,
+      access,
+      files,
+      signer,
+      clock,
+    ).execute({ exportId, ownerId });
+
+  const openWith = (
+    exportId: string,
+    link: ExportDownloadLink,
+    ownerId = owner,
+  ): Promise<ExportDownload> =>
+    new OpenOwnedExportFileUseCase(
+      exports,
+      access,
+      files,
+      signer,
+      clock,
+    ).execute({ exportId, link, ownerId });
+
   const download = async (
     exportId: string,
     ownerId = owner,
   ): Promise<Readonly<{ fileName: string; body: Buffer }>> => {
-    const file = await new OpenOwnedExportFileUseCase(
-      exports,
-      access,
-      files,
-      clock,
-    ).execute({ exportId, ownerId });
+    const file = await openWith(
+      exportId,
+      await issue(exportId, ownerId),
+      ownerId,
+    );
     const parts: Uint8Array[] = [];
     for await (const chunk of file.content) parts.push(chunk);
     const body = Buffer.concat(parts);
@@ -381,8 +443,10 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
     } else {
       expect(fileName).toBe('seshat-exportacao-2026-12-22.zip');
       expect(body.subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004');
-      expect(body.includes('manifest.json')).toBe(true);
-      expect(body.includes('tags.csv')).toBe(true);
+      const entries = unzip(body);
+      expect([...entries.keys()]).toEqual(['manifest.json', 'tags.csv']);
+      // A header and three records.
+      expect(entries.get('tags.csv')?.trimEnd().split('\r\n')).toHaveLength(4);
     }
   });
 
@@ -476,8 +540,13 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
     const { id } = await request();
     await expect(
       generate(id, { runUntil: new Date(now + EXPORT_SNAPSHOT_LIMIT_MS - 1) }),
-    ).rejects.toMatchObject({ code: 'timed_out', retryable: true });
+    ).rejects.toMatchObject({ code: 'timed_out', retryable: false });
     expect(exports.progress).toEqual([]);
+    // Final at once: the holder can ask again without waiting.
+    expect(await get(id)).toMatchObject({
+      failureCode: 'timed_out',
+      status: 'failed',
+    });
   });
 
   it('shows an export its worker never finished as failed', async () => {
@@ -519,19 +588,44 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
   it('stops a slow download when the file expires', async () => {
     const { id } = await request();
     await generate(id);
-    const file = await new OpenOwnedExportFileUseCase(
-      exports,
-      access,
-      files,
-      clock,
-    ).execute({ exportId: id, ownerId: owner });
+    const file = await openWith(id, await issue(id));
     now += EXPORT_LIFETIME_MS;
     await expect(
       (async (): Promise<void> => {
-        for await (const chunk of file.content)
-          expect(chunk).toBeUndefined();
+        for await (const chunk of file.content) expect(chunk).toBeUndefined();
       })(),
     ).rejects.toThrow(ExportNotFoundError);
+  });
+
+  it('issues links that end in a minute and never outlive the file', async () => {
+    const { id } = await request();
+    await expect(issue(id)).rejects.toThrow(ExportNotFoundError);
+    await generate(id);
+    const link = await issue(id);
+    expect(link.expiresAt).toEqual(new Date(now + EXPORT_LINK_LIFETIME_MS));
+    now += EXPORT_LINK_LIFETIME_MS - 1;
+    await expect(openWith(id, link)).resolves.toBeDefined();
+    now += 1;
+    await expect(openWith(id, link)).rejects.toThrow(ExportNotFoundError);
+    // A later expiry does not match the signature.
+    await expect(
+      openWith(id, { ...link, expiresAt: new Date(now + 1) }),
+    ).rejects.toThrow(ExportNotFoundError);
+
+    now = start.getTime() + EXPORT_LIFETIME_MS - 1_000;
+    const last = await issue(id);
+    expect(last.expiresAt).toEqual(new Date(now + 1_000));
+  });
+
+  it('stops a link already issued when the access is revoked', async () => {
+    const { id } = await request();
+    await generate(id);
+    const link = await issue(id);
+    await expect(openWith(id, link, other)).rejects.toThrow(
+      ExportNotFoundError,
+    );
+    allowed = false;
+    await expect(openWith(id, link)).rejects.toThrow(ExportNotFoundError);
   });
 
   it('gives the same answer for foreign, unfinished, revoked and lost files', async () => {

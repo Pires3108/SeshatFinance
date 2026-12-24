@@ -13,6 +13,7 @@ import {
   GenerateExportUseCase,
   GetOwnedExportUseCase,
   IdempotencyConflictError,
+  IssueExportDownloadLinkUseCase,
   JobFactory,
   OpenOwnedExportFileUseCase,
   PurgeExportsUseCase,
@@ -28,6 +29,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { createPrismaClient } from '../prisma/create-prisma-client.js';
+import { HmacExportDownloadSigner } from './export-download-signer.js';
 import { PrismaExportAccessReader } from './prisma-export-access-reader.js';
 import { PrismaExportFileStore } from './prisma-export-file-store.js';
 import { PrismaExportRequestRepository } from './prisma-export-request-repository.js';
@@ -166,12 +168,22 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
     });
 
   async function download(exportId: string, ownerId: string): Promise<string> {
-    const { content } = await new OpenOwnedExportFileUseCase(
+    const access = new PrismaExportAccessReader(prisma());
+    const signer = new HmacExportDownloadSigner(keys);
+    const link = await new IssueExportDownloadLinkUseCase(
       repository(),
-      new PrismaExportAccessReader(prisma()),
+      access,
       store(),
+      signer,
       clock,
     ).execute({ exportId, ownerId });
+    const { content } = await new OpenOwnedExportFileUseCase(
+      repository(),
+      access,
+      store(),
+      signer,
+      clock,
+    ).execute({ exportId, link, ownerId });
     const parts: Uint8Array[] = [];
     for await (const chunk of content) parts.push(chunk);
     return Buffer.concat(parts).toString('utf8');
@@ -318,7 +330,11 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
   });
 
   it('splits a large file, detects a missing part and enforces the size', async () => {
-    const file = { exportId: randomUUID(), fileId: randomUUID(), ownerId: owner };
+    const file = {
+      exportId: randomUUID(),
+      fileId: randomUUID(),
+      ownerId: owner,
+    };
     const content = randomBytes(1_000_000);
     // eslint-disable-next-line @typescript-eslint/require-await -- in memory
     const chunks = async function* (): AsyncGenerator<Uint8Array> {
@@ -374,7 +390,6 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
     await expect(download(id, owner)).resolves.toContain('Entidade sintética');
     await prisma().counterparty.update({
       data: {
-        anonymizedAt: start,
         eliminatedAt: start,
         name: 'Eliminada',
         status: 'eliminated',
@@ -402,7 +417,11 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
     const { id } = await request(owner);
     await generate(id, owner);
     const abandoned = await request(other);
-    const kept = { exportId: randomUUID(), fileId: randomUUID(), ownerId: owner };
+    const kept = {
+      exportId: randomUUID(),
+      fileId: randomUUID(),
+      ownerId: owner,
+    };
     now += EXPORT_LIFETIME_MS - 1;
     await expect(download(id, owner)).resolves.toContain('Etiqueta');
     now += 1;

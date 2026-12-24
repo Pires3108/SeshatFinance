@@ -10,6 +10,7 @@ import {
   defaultExportLimits,
   EXPORT_DEADLINE_MS,
   EXPORT_HISTORY_MS,
+  EXPORT_LINK_LIFETIME_MS,
   exportGenerationJob,
   ExportNotFoundError,
   ExportScopeUnavailableError,
@@ -18,6 +19,8 @@ import {
   MAX_LISTED_EXPORTS,
   type ClosedExports,
   type ExportAccessReader,
+  type ExportDownloadSigner,
+  type ExportFileReference,
   type ExportFileStore,
   type ExportLimits,
   type ExportMaintenanceRepository,
@@ -145,52 +148,123 @@ export type ExportDownload = Readonly<{
   content: AsyncIterable<Uint8Array>;
 }>;
 
+/** What a link carries; it is useless without a session of the holder. */
+export type ExportDownloadLink = Readonly<{
+  expiresAt: Date;
+  signature: string;
+}>;
+
+/** Issues a short-lived link, only while the file can be downloaded. */
+export class IssueExportDownloadLinkUseCase {
+  public constructor(
+    private readonly exports: ExportRequestRepository,
+    private readonly access: ExportAccessReader,
+    private readonly files: Pick<ExportFileStore, 'existing'>,
+    private readonly signer: ExportDownloadSigner,
+    private readonly clock: Clock,
+  ) {}
+
+  public async execute(
+    command: Readonly<{ exportId: string; ownerId: string }>,
+  ): Promise<ExportDownloadLink> {
+    const now = this.clock.now();
+    const { expiresAt: fileExpiresAt, file } = await authorizedFile(
+      this.exports,
+      this.access,
+      command,
+      now,
+    );
+    if (!(await this.files.existing([file.fileId])).has(file.fileId))
+      throw new ExportNotFoundError();
+    const expiresAt = new Date(
+      Math.min(
+        now.getTime() + EXPORT_LINK_LIFETIME_MS,
+        fileExpiresAt.getTime(),
+      ),
+    );
+    return { expiresAt, signature: this.signer.sign(file, expiresAt) };
+  }
+}
+
 /**
- * Authorizes every download again (RN-045, INV-035): the export must be of
- * the holder, finished and not expired, and its scope still available. Any
- * other case gets the same answer.
+ * Opens the file of a link. Besides the signature, it authorizes the download
+ * again (RN-045, INV-035), so a revoked access also stops links already
+ * issued. Any refusal gets the same answer.
  */
 export class OpenOwnedExportFileUseCase {
   public constructor(
     private readonly exports: ExportRequestRepository,
     private readonly access: ExportAccessReader,
     private readonly files: Pick<ExportFileStore, 'open'>,
+    private readonly signer: ExportDownloadSigner,
     private readonly clock: Clock,
   ) {}
 
   public async execute(
-    command: Readonly<{ exportId: string; ownerId: string }>,
+    command: Readonly<{
+      exportId: string;
+      ownerId: string;
+      link: ExportDownloadLink;
+    }>,
   ): Promise<ExportDownload> {
-    const { exportId, ownerId } = command;
-    const stored = await this.exports.findByIdForOwner(exportId, ownerId);
-    if (
-      stored === null ||
-      stored.fileId === null ||
-      stored.sizeBytes === null ||
-      stored.completedAt === null ||
-      stored.expiresAt === null ||
-      exportView(stored, this.clock.now()).status !== 'done' ||
-      !(await this.access.isAvailable(
-        ownerId,
-        parseExportSelection(stored.selection),
-      ))
-    )
+    const { link } = command;
+    const now = this.clock.now();
+    if (link.expiresAt.getTime() <= now.getTime())
       throw new ExportNotFoundError();
-    const content = await this.files.open({
-      exportId,
-      fileId: stored.fileId,
-      ownerId,
-    });
+    const { completedAt, expiresAt, file, format, sizeBytes } =
+      await authorizedFile(this.exports, this.access, command, now);
+    if (!this.signer.verify(file, link.expiresAt, link.signature))
+      throw new ExportNotFoundError();
+    const content = await this.files.open(file);
     if (content === null) throw new ExportNotFoundError();
-    const { contentType, extension } = exportFormatWriters[stored.format];
+    const { contentType, extension } = exportFormatWriters[format];
     return {
-      content: untilExpiry(content, stored.expiresAt, this.clock),
+      content: untilExpiry(content, expiresAt, this.clock),
       contentType,
       // Only a date: never a name, a filter or an identifier.
-      fileName: `seshat-exportacao-${stored.completedAt.toISOString().slice(0, 10)}.${extension}`,
-      sizeBytes: stored.sizeBytes,
+      fileName: `seshat-exportacao-${completedAt.toISOString().slice(0, 10)}.${extension}`,
+      sizeBytes,
     };
   }
+}
+
+/**
+ * The published file of the holder, if the export is finished, not expired
+ * and its scope is still available at this instant.
+ */
+async function authorizedFile(
+  exports: ExportRequestRepository,
+  access: ExportAccessReader,
+  { exportId, ownerId }: Readonly<{ exportId: string; ownerId: string }>,
+  now: Date,
+): Promise<
+  Readonly<{
+    file: ExportFileReference;
+    format: ExportFormat;
+    sizeBytes: number;
+    completedAt: Date;
+    expiresAt: Date;
+  }>
+> {
+  const stored = await exports.findByIdForOwner(exportId, ownerId);
+  if (stored === null || exportView(stored, now).status !== 'done')
+    throw new ExportNotFoundError();
+  const { completedAt, expiresAt, fileId, format, sizeBytes } = stored;
+  if (
+    fileId === null ||
+    sizeBytes === null ||
+    completedAt === null ||
+    expiresAt === null ||
+    !(await access.isAvailable(ownerId, parseExportSelection(stored.selection)))
+  )
+    throw new ExportNotFoundError();
+  return {
+    completedAt,
+    expiresAt,
+    file: { exportId, fileId, ownerId },
+    format,
+    sizeBytes,
+  };
 }
 
 export type ExportPurgeReport = ClosedExports &

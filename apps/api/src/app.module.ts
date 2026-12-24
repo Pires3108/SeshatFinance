@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import {
   GetOwnedExportUseCase,
+  IssueExportDownloadLinkUseCase,
   JobFactory,
   ListOwnedExportsUseCase,
   OpenOwnedExportFileUseCase,
@@ -348,6 +349,7 @@ import { ExportController } from './exports/export.controller.js';
 import { ExportsEnabledGuard } from './exports/exports-enabled.guard.js';
 import {
   LazyExportAccessReader,
+  LazyExportDownloadSigner,
   LazyExportFileReader,
   LazyExportRequestRepository,
 } from './exports/lazy-export-adapters.js';
@@ -457,6 +459,7 @@ function statementParsers(): StatementParserRegistry {
     LazyExportRequestRepository,
     LazyExportAccessReader,
     LazyExportFileReader,
+    LazyExportDownloadSigner,
     {
       inject: [LazyExportRequestRepository, LazyExportAccessReader],
       provide: RequestExportUseCase,
@@ -495,17 +498,42 @@ function statementParsers(): StatementParserRegistry {
         LazyExportRequestRepository,
         LazyExportAccessReader,
         LazyExportFileReader,
+        LazyExportDownloadSigner,
+      ],
+      provide: IssueExportDownloadLinkUseCase,
+      useFactory: (
+        exports: LazyExportRequestRepository,
+        access: LazyExportAccessReader,
+        files: LazyExportFileReader,
+        signer: LazyExportDownloadSigner,
+      ): IssueExportDownloadLinkUseCase =>
+        new IssueExportDownloadLinkUseCase(
+          exports,
+          access,
+          files,
+          signer,
+          new SystemClock(),
+        ),
+    },
+    {
+      inject: [
+        LazyExportRequestRepository,
+        LazyExportAccessReader,
+        LazyExportFileReader,
+        LazyExportDownloadSigner,
       ],
       provide: OpenOwnedExportFileUseCase,
       useFactory: (
         exports: LazyExportRequestRepository,
         access: LazyExportAccessReader,
         files: LazyExportFileReader,
+        signer: LazyExportDownloadSigner,
       ): OpenOwnedExportFileUseCase =>
         new OpenOwnedExportFileUseCase(
           exports,
           access,
           files,
+          signer,
           new SystemClock(),
         ),
     },

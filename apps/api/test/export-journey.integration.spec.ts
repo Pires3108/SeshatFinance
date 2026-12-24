@@ -155,6 +155,22 @@ describe('US-085 export journey', () => {
     };
   };
 
+  /** Asks for a link and follows it, like the holder would. */
+  async function linkOf(exportId: string, actor = owner): Promise<string> {
+    const answer = await application.inject({
+      headers: { authorization: `Bearer ${actor}` },
+      method: 'POST',
+      url: `/api/v1/exports/${exportId}/download-link`,
+    });
+    if (answer.statusCode !== 200) {
+      const { error } = answer.json<{
+        error: { code: string; message: string };
+      }>();
+      return `${error.code} ${error.message}`;
+    }
+    return answer.json<{ url: string }>().url.replace('/api/v1/exports/', '');
+  }
+
   /** What the worker does with the job of this export. */
   async function generate(exportId: string): Promise<void> {
     const configuration = readExportConfiguration(environment);
@@ -178,8 +194,7 @@ describe('US-085 export journey', () => {
 
   it('generates in the background and downloads only the own scope', async () => {
     const { id } = await request();
-    const unfinished = await read(`${id}/file`);
-    expect(unfinished.status).toBe(404);
+    expect(await linkOf(id)).toMatch(/^NOT_FOUND /u);
     await generate(id);
     const status = JSON.parse((await read(id)).body) as ExportView;
     expect(status).toMatchObject({
@@ -187,7 +202,7 @@ describe('US-085 export journey', () => {
       recordsWritten: 1,
       status: 'done',
     });
-    const file = await read(`${id}/file`);
+    const file = await read(await linkOf(id));
     expect(file.status).toBe(200);
     expect(file.body).toContain('Etiqueta da titular');
     expect(file.body).not.toContain('Etiqueta alheia');
@@ -197,9 +212,18 @@ describe('US-085 export journey', () => {
   it('gives one safe answer to a foreign, revoked, expired or closed file', async () => {
     const { id } = await request();
     await generate(id);
-    const foreign = await read(`${id}/file`, other);
-    const unknown = await read(`${randomUUID()}/file`);
-    expect(foreign).toMatchObject({ error: unknown.error, status: 404 });
+    const link = await linkOf(id);
+    const unknown = await read(link.replace(id, randomUUID()));
+    expect(unknown.status).toBe(404);
+    // The link of the holder is useless to anyone else, or without signature.
+    for (const refused of [
+      await read(link, other),
+      await read(`${id}/file`),
+      await read(link.replace(/expires=\d/u, 'expires=9')),
+    ])
+      expect(refused).toMatchObject({ error: unknown.error, status: 404 });
+    expect(await linkOf(id, other)).toBe(unknown.error);
+    expect(await linkOf(randomUUID())).toBe(unknown.error);
 
     const confirm = (confirmed: boolean): Promise<unknown> =>
       sql.query(
@@ -207,12 +231,14 @@ describe('US-085 export journey', () => {
         [owner, confirmed],
       );
     await confirm(false);
-    expect((await read(`${id}/file`)).error).toBe(unknown.error);
+    expect((await read(link)).error).toBe(unknown.error);
+    expect(await linkOf(id)).toBe(unknown.error);
     await confirm(true);
-    expect((await read(`${id}/file`)).status).toBe(200);
+    expect((await read(link)).status).toBe(200);
 
     vi.stubEnv('EXPORTS_ENABLED', 'false');
-    expect((await read(`${id}/file`)).error).toBe(unknown.error);
+    expect((await read(link)).error).toBe(unknown.error);
+    expect(await linkOf(id)).toBe(unknown.error);
     expect((await read(id)).error).toBe(unknown.error);
     vi.stubEnv('EXPORTS_ENABLED', 'true');
 
@@ -223,7 +249,8 @@ describe('US-085 export journey', () => {
        WHERE id = $1`,
       [id],
     );
-    expect((await read(`${id}/file`)).error).toBe(unknown.error);
+    expect((await read(link)).error).toBe(unknown.error);
+    expect(await linkOf(id)).toBe(unknown.error);
     expect((JSON.parse((await read(id)).body) as ExportView).status).toBe(
       'expired',
     );

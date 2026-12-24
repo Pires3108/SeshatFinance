@@ -98,7 +98,8 @@ export class GenerateExportUseCase {
       runUntil.getTime() - this.clock.now().getTime() <
       EXPORT_SNAPSHOT_LIMIT_MS
     )
-      throw new JobFailedError('timed_out');
+      // Only the deadline leaves so little time, so a retry has even less.
+      throw new JobFailedError('timed_out', { retryable: false });
     const selection = parseExportSelection(stored.selection);
     if (!(await this.access.isAvailable(file.ownerId, selection)))
       throw new ExportScopeUnavailableError();
@@ -224,9 +225,12 @@ function failureOf(
     return { code: 'access_revoked', retryable: false };
   if (error instanceof InvalidExportSelectionError)
     return { code: 'generation_failed', retryable: false };
-  const declared =
-    error instanceof JobFailedError
-      ? exportFailureCodes.find((code) => code === error.code)
-      : undefined;
-  return { code: declared ?? 'generation_failed', retryable: true };
+  if (error instanceof JobFailedError)
+    return {
+      code:
+        exportFailureCodes.find((code) => code === error.code) ??
+        'generation_failed',
+      retryable: error.retryable,
+    };
+  return { code: 'generation_failed', retryable: true };
 }

@@ -1,5 +1,6 @@
 import type {
   ExportAccessReader,
+  ExportDownloadSigner,
   ExportFileReference,
   ExportFileStore,
   ExportRequestRepository,
@@ -7,10 +8,12 @@ import type {
   StoredExport,
 } from '@seshat/application';
 import {
+  HmacExportDownloadSigner,
   PrismaExportAccessReader,
   PrismaExportFileStore,
   PrismaExportRequestRepository,
   readExportConfiguration,
+  type ExportConfiguration,
 } from '@seshat/database';
 import { Injectable } from '@nestjs/common';
 
@@ -85,10 +88,25 @@ export class LazyExportFileReader implements Pick<
   }
 
   private store(): PrismaExportFileStore {
-    const configuration = readExportConfiguration(process.env);
-    return new PrismaExportFileStore(
-      this.prisma.get(),
-      configuration.status === 'enabled' ? configuration.keys : [],
-    );
+    return new PrismaExportFileStore(this.prisma.get(), currentKeys());
   }
+}
+
+@Injectable()
+export class LazyExportDownloadSigner implements ExportDownloadSigner {
+  public sign(file: ExportFileReference, expiresAt: Date): string {
+    return new HmacExportDownloadSigner(currentKeys()).sign(file, expiresAt);
+  }
+
+  public verify(...input: Parameters<ExportDownloadSigner['verify']>): boolean {
+    return new HmacExportDownloadSigner(currentKeys()).verify(...input);
+  }
+}
+
+function currentKeys(): Extract<
+  ExportConfiguration,
+  { status: 'enabled' }
+>['keys'] {
+  const configuration = readExportConfiguration(process.env);
+  return configuration.status === 'enabled' ? configuration.keys : [];
 }

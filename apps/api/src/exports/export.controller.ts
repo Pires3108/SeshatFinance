@@ -10,6 +10,7 @@ import {
   exportStatuses,
   GetOwnedExportUseCase,
   InvalidExportSelectionError,
+  IssueExportDownloadLinkUseCase,
   ListOwnedExportsUseCase,
   MAX_EXPORT_FILTER_IDS,
   OpenOwnedExportFileUseCase,
@@ -30,6 +31,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   StreamableFile,
   UnauthorizedException,
@@ -47,6 +49,7 @@ import {
   ApiOperation,
   ApiParam,
   ApiProduces,
+  ApiQuery,
   ApiServiceUnavailableResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
@@ -82,6 +85,11 @@ const requestSchema = z.strictObject({
   states: z.array(z.enum(recordStates)).min(1).max(3).optional(),
   timeZone: z.string().min(1).max(64),
   toExclusive: z.iso.date().nullable().optional(),
+});
+/** Refused like an unknown export, without saying what is wrong. */
+const linkSchema = z.object({
+  expires: z.string().regex(/^\d{13}$/u),
+  signature: z.string().regex(/^[A-Za-z0-9_-]{43}$/u),
 });
 type ExportRequestBody = z.infer<typeof requestSchema>;
 
@@ -166,6 +174,21 @@ const exportSchema: SchemaObject = {
   type: 'object',
 };
 
+const linkProperties: Record<string, SchemaObject> = {
+  expiresAt: {
+    description: 'The link stops working at this instant.',
+    format: 'date-time',
+    type: 'string',
+  },
+  url: {
+    description:
+      'Path in this API. It also needs the session of the holder, and must not be logged.',
+    type: 'string',
+  },
+};
+
+type ExportLinkResponse = Readonly<{ expiresAt: string; url: string }>;
+
 const limitErrors: Readonly<
   Record<ExportLimitReason, () => PublicErrorException>
 > = {
@@ -206,6 +229,8 @@ export class ExportController {
     private readonly listExports: ListOwnedExportsUseCase,
     @Inject(GetOwnedExportUseCase)
     private readonly getExport: GetOwnedExportUseCase,
+    @Inject(IssueExportDownloadLinkUseCase)
+    private readonly issueLink: IssueExportDownloadLinkUseCase,
     @Inject(OpenOwnedExportFileUseCase)
     private readonly openFile: OpenOwnedExportFileUseCase,
     @Inject(AuthenticatedActorContext)
@@ -309,27 +334,75 @@ export class ExportController {
     }
   }
 
-  @Get(':exportId/file')
+  @Post(':exportId/download-link')
+  @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'private, no-store')
-  @Header('X-Content-Type-Options', 'nosniff')
   @ApiOperation({
-    summary: 'Download the file, authorized again on every request',
+    summary: 'Issue a signed download link that works for 60 seconds',
   })
   @ApiParam({ format: 'uuid', name: 'exportId', type: 'string' })
-  @ApiProduces('application/zip', 'application/json')
-  @ApiOkResponse({ schema: { format: 'binary', type: 'string' } })
+  @ApiOkResponse({
+    schema: {
+      properties: linkProperties,
+      required: Object.keys(linkProperties),
+      type: 'object',
+    },
+  })
   @ApiNotFoundResponse({
     description:
       'The same answer for an unknown, foreign, unfinished, expired or no longer authorized export',
   })
+  public async link(
+    @Req() request: FastifyRequest,
+    @Param('exportId') exportId: string,
+  ): Promise<ExportLinkResponse> {
+    const ownerId = this.actorId(request);
+    try {
+      const id = parseExportId(exportId);
+      const { expiresAt, signature } = await this.issueLink.execute({
+        exportId: id,
+        ownerId,
+      });
+      return {
+        expiresAt: expiresAt.toISOString(),
+        url: `/api/v1/exports/${id}/file?expires=${String(expiresAt.getTime())}&signature=${signature}`,
+      };
+    } catch (error) {
+      throw mapError(error);
+    }
+  }
+
+  @Get(':exportId/file')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @ApiOperation({
+    summary: 'Download the file of a link, authorized again on every request',
+  })
+  @ApiParam({ format: 'uuid', name: 'exportId', type: 'string' })
+  @ApiQuery({ name: 'expires', required: true, type: 'string' })
+  @ApiQuery({ name: 'signature', required: true, type: 'string' })
+  @ApiProduces('application/zip', 'application/json')
+  @ApiOkResponse({ schema: { format: 'binary', type: 'string' } })
+  @ApiNotFoundResponse({
+    description:
+      'The same answer for an unknown, foreign, unfinished, expired or no longer authorized export, and for an invalid or expired link',
+  })
   public async download(
     @Req() request: FastifyRequest,
     @Param('exportId') exportId: string,
+    @Query() query: unknown,
   ): Promise<StreamableFile> {
     const ownerId = this.actorId(request);
     try {
+      const link = linkSchema.safeParse(query);
+      if (!link.success) throw new ExportNotFoundError();
       const file = await this.openFile.execute({
         exportId: parseExportId(exportId),
+        link: {
+          expiresAt: new Date(Number(link.data.expires)),
+          signature: link.data.signature,
+        },
         ownerId,
       });
       return new StreamableFile(

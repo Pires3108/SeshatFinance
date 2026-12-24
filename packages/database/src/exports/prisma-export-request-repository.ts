@@ -158,7 +158,12 @@ export class PrismaExportRequestRepository
     return this.updateAttempt(
       file,
       failureCode === null
-        ? { fileId: null, recordsWritten: 0, status: 'queued' }
+        ? {
+            fileId: null,
+            recordsTotal: null,
+            recordsWritten: 0,
+            status: 'queued',
+          }
         : { completedAt: at, failureCode, fileId: null, status: 'failed' },
     );
   }

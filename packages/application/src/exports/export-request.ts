@@ -13,6 +13,8 @@ export const EXPORT_LIFETIME_MS = 24 * 60 * 60 * 1000;
 export const EXPORT_DEADLINE_MS = 2 * 60 * 60 * 1000;
 /** Waiting for a connection plus the longest snapshot (ADR-060). */
 export const EXPORT_SNAPSHOT_LIMIT_MS = 615_000;
+/** A download link works for this long, and never after the file expires. */
+export const EXPORT_LINK_LIFETIME_MS = 60 * 1000;
 /** Rows of finished exports, without their files, are kept this long. */
 export const EXPORT_HISTORY_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_LISTED_EXPORTS = 20;
@@ -192,6 +194,16 @@ export interface ExportFileStore {
   deleteUnreferenced(): Promise<number>;
 }
 
+/** Signs the short-lived links; the signature reveals nothing about the file. */
+export interface ExportDownloadSigner {
+  sign(file: ExportFileReference, expiresAt: Date): string;
+  verify(
+    file: ExportFileReference,
+    expiresAt: Date,
+    signature: string,
+  ): boolean;
+}
+
 export interface ExportAccessReader {
   /** True while the holder is active and still owns every selected id. */
   isAvailable(ownerId: string, selection: ExportSelection): Promise<boolean>;
@@ -205,7 +217,7 @@ export class ExportScopeUnavailableError extends Error {
   }
 }
 
-/** The same answer for unknown, foreign, unfinished and expired exports. */
+/** One answer for unknown, foreign, unfinished and expired exports or links. */
 export class ExportNotFoundError extends Error {
   public constructor() {
     super('The export was not found.');
