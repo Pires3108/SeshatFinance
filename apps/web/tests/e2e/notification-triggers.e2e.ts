@@ -97,23 +97,23 @@ test.afterAll(async (): Promise<void> => {
 /** Registered after the launch, so what holds for them notifies. */
 async function createOwner(): Promise<Owner> {
   if (sql === undefined) throw new Error('The database is not ready.');
-  const owner = {
-    id: randomUUID(),
-    token: randomBytes(32).toString('base64url'),
-  };
+  const id = randomUUID();
   await sql.query(
     'INSERT INTO user_profiles (id, updated_at) VALUES ($1, now())',
-    [owner.id],
+    [id],
   );
+  return createSession(id);
+}
+
+/** Stands for a login, which needs the identity provider. */
+async function createSession(id: string): Promise<Owner> {
+  if (sql === undefined) throw new Error('The database is not ready.');
+  const token = randomBytes(32).toString('base64url');
   await sql.query(
     'INSERT INTO user_sessions (id, user_id, token_hash, created_at, last_seen_at) VALUES ($1, $2, $3, now(), now())',
-    [
-      randomUUID(),
-      owner.id,
-      createHash('sha256').update(owner.token).digest('hex'),
-    ],
+    [randomUUID(), id, createHash('sha256').update(token).digest('hex')],
   );
-  return owner;
+  return { id, token };
 }
 
 async function signIn(context: BrowserContext, owner: Owner): Promise<void> {
@@ -530,4 +530,69 @@ test('a balance that turns negative notifies its owner once and stays as it was'
   } finally {
     await otherContext.close();
   }
+});
+
+test('closing all sessions gives one security notice at the next sign-in', async ({
+  browser,
+  context,
+  page,
+  request,
+}) => {
+  const owner = await createOwner();
+  const elsewhere = await createSession(owner.id);
+  await signIn(context, owner);
+  const otherContext = await browser.newContext();
+  let closedFrom: string;
+  let closedUntil: string;
+  try {
+    await signIn(otherContext, elsewhere);
+    const otherPage = await otherContext.newPage();
+    const otherCenter = otherPage.getByRole('region', {
+      name: 'Suas notificações',
+    });
+    await otherPage.goto('/notificacoes');
+    await expect(otherCenter).toContainText('Você não tem notificações.');
+
+    await page.goto('/seguranca');
+    const sessions = page.getByRole('region', { name: 'Sessões ativas' });
+    await expect(sessions.getByRole('listitem')).toHaveCount(2);
+    await sessions
+      .getByRole('button', { name: 'Encerrar todas as sessões' })
+      .click();
+    closedFrom = ownerToday();
+    await sessions.getByRole('button', { name: 'Sim, encerrar todas' }).click();
+    await page.waitForURL('**/entrar');
+    closedUntil = ownerToday();
+
+    // The other browser lost its access too.
+    await otherPage.reload();
+    await expect(otherCenter.getByRole('alert')).toContainText(
+      'Sua sessão terminou ou foi encerrada.',
+    );
+  } finally {
+    await otherContext.close();
+  }
+
+  const again = await createSession(owner.id);
+  expect(await noticesOf(request, again)).toEqual([]);
+  await runWorker(new Date());
+  await runWorker(new Date());
+  const notices = await noticesOf(request, again);
+  // The day may turn while the sessions are being closed.
+  const date = notices[0]?.split(' ')[1] ?? '';
+  expect([closedFrom, closedUntil]).toContain(date);
+  expect(notices).toEqual([`all_sessions_revoked ${date}`]);
+
+  await signIn(context, again);
+  await page.goto('/notificacoes');
+  const text = `Todas as sessões da sua conta foram encerradas em ${br(date)}.`;
+  await expect(cards(page)).toHaveCount(1);
+  await expect(cards(page).getByRole('heading')).toHaveText(`${text} Não lida`);
+  await expect(cards(page)).toContainText('Segurança · Recebida em');
+  await openNotice(page, text);
+  await page.waitForURL('**/seguranca');
+  // Only the new session is open.
+  await expect(
+    page.getByRole('region', { name: 'Sessões ativas' }).getByRole('listitem'),
+  ).toHaveCount(1);
 });

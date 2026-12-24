@@ -620,6 +620,37 @@ test.describe('with route fixtures', () => {
     await expectNoHorizontalScroll(page);
   });
 
+  test('a password change says what to do and opens the security page', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    const server = await mockServer(page);
+    server.items = [
+      item(1, 'password_changed', 'security'),
+      item(2, 'mystery', 'security'),
+    ];
+    await page.route(/\/api\/notifications\/[\w-]+\/target$/u, (route) =>
+      route.fulfill({
+        json: { status: 'available', target: { kind: 'security' } },
+      }),
+    );
+    await openCenter(page);
+    const changed = cards(page).first();
+    await expect(changed.getByRole('heading')).toHaveText(
+      'A senha da sua conta foi alterada em 22/12/2026. Não lida',
+    );
+    await expect(changed).toContainText('Segurança · Recebida em');
+    await expect(
+      changed.getByRole('link', { name: 'Redefina sua senha' }),
+    ).toHaveAttribute('href', '/recuperar-senha');
+    // A code this page does not know gets no advice.
+    await expect(cards(page).nth(1).getByRole('link')).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+
+    await openButton(changed).click();
+    await page.waitForURL('**/seguranca');
+  });
+
   test('loads older notifications and moves the focus to the first of them', async ({
     page,
   }) => {
@@ -835,6 +866,9 @@ test.describe('with route fixtures', () => {
     // Security is stated as always on and has no control.
     await expect(section.getByRole('checkbox')).toHaveCount(4);
     await expect(section).toContainText('Segurança: sempre ligada.');
+    await expect(section).toContainText(
+      'quando a senha da sua conta é alterada e quando todas as sessões são encerradas',
+    );
     await expect(
       section.getByRole('checkbox', { name: /Segurança/u }),
     ).toHaveCount(0);

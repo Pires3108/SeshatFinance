@@ -9,6 +9,7 @@ import {
   parseDestination,
   parseNotificationPage,
   parseUnreadCount,
+  suggestsPasswordReset,
   unreadSummary,
   type NotificationItem,
 } from './notification-contract';
@@ -32,6 +33,11 @@ describe('notification text', () => {
     ['obligation_due_soon', 'Uma obrigação vence em 22/12/2026.'],
     ['obligation_overdue', 'Uma obrigação venceu em 22/12/2026.'],
     ['goal_deadline_soon', 'O prazo de uma meta termina em 22/12/2026.'],
+    ['password_changed', 'A senha da sua conta foi alterada em 22/12/2026.'],
+    [
+      'all_sessions_revoked',
+      'Todas as sessões da sua conta foram encerradas em 22/12/2026.',
+    ],
   ])('has one fixed text for %s', (trigger, text) => {
     expect(notificationText({ ...item, trigger })).toBe(text);
   });
@@ -43,8 +49,16 @@ describe('notification text', () => {
         'Há uma notificação sobre um dos seus registros, com data de 22/12/2026.',
       );
       expect(notificationTypeLabel(trigger)).toBe('Notificação');
+      expect(suggestsPasswordReset(trigger)).toBe(false);
     },
   );
+
+  it('names the security type and says what to do about an access change', () => {
+    expect(notificationTypeLabel('security')).toBe('Segurança');
+    expect(suggestsPasswordReset('password_changed')).toBe(true);
+    expect(suggestsPasswordReset('all_sessions_revoked')).toBe(true);
+    expect(suggestsPasswordReset('balance_negative')).toBe(false);
+  });
 
   it('omits a date it cannot read', () => {
     expect(notificationText({ ...item, referenceDate: 'amanhã' })).toBe(
@@ -136,6 +150,7 @@ describe('notification destination', () => {
       },
       '/previsoes',
     ],
+    [{ kind: 'security' }, '/seguranca'],
   ])('leads to the page of the kind (%#)', (target, href) => {
     expect(parseDestination({ status: 'available', target })).toEqual({
       href,

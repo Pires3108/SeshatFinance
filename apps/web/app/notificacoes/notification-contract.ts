@@ -30,6 +30,7 @@ const typeLabels: ReadonlyMap<string, string> = new Map([
   ['card_invoice', 'Fatura de cartão'],
   ['obligation', 'Obrigação'],
   ['goal', 'Meta'],
+  ['security', 'Segurança'],
 ]);
 
 /** One fixed text per trigger, always followed by the absolute date. */
@@ -40,6 +41,14 @@ const triggerTexts: ReadonlyMap<string, string> = new Map([
   ['obligation_due_soon', 'Uma obrigação vence em'],
   ['obligation_overdue', 'Uma obrigação venceu em'],
   ['goal_deadline_soon', 'O prazo de uma meta termina em'],
+  ['password_changed', 'A senha da sua conta foi alterada em'],
+  ['all_sessions_revoked', 'Todas as sessões da sua conta foram encerradas em'],
+]);
+
+/** What someone else could have done with the password of the user. */
+const accessTriggers: ReadonlySet<string> = new Set([
+  'password_changed',
+  'all_sessions_revoked',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -123,6 +132,11 @@ export function notificationText(
     : `${text} ${date}.`;
 }
 
+/** Whether the notice says what to do when it was not the user. */
+export function suggestsPasswordReset(trigger: string): boolean {
+  return accessTriggers.has(trigger);
+}
+
 /**
  * The most specific page of each kind. Accounts and goals open on the record;
  * the other pages list it, but cannot focus it from the address yet.
@@ -140,6 +154,8 @@ function hrefOf(target: unknown): string | null {
       return '/previsoes/eventos';
     case 'recurrence_occurrence':
       return '/previsoes';
+    case 'security':
+      return '/seguranca';
     default:
       return null;
   }
