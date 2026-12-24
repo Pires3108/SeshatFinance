@@ -23,9 +23,10 @@ Todos os arquivos de teste são sintéticos e gerados em código. Nenhum extrato
 
 ## Lacunas
 
-- Um CSV com os títulos `date`, `title` e `amount`, sem coluna de tipo nem de débito e crédito, exige a direção linha a linha. Perguntar uma vez se os valores positivos são despesas depende do product owner.
-- As RN-081, RN-082 e RN-083 e o limiar de 10% de imagem aguardam confirmação do product owner.
-- A fatura não é comparada com as compras registradas em Cartões (`card_purchases`): a mesma compra pode ser registrada duas vezes. Há só um aviso na prévia; a solução definitiva aguarda o product owner.
+- Um CSV com os títulos `date`, `title` e `amount`, sem coluna de tipo nem de débito e crédito, exige a direção linha a linha. A coluna mapeada em "Tipo" evita isso; aceita `despesa`/`receita`, `débito`/`crédito`, `debit`/`credit`, `expense`/`income` e `D`/`C`, sem diferenciar maiúsculas. A pergunta única sobre a direção fica na SESHAT-147.
+- As RN-081, RN-082 e RN-083, o limiar de 10% de imagem e o uso do modelo, com aviso, no CSV sem o nome do banco foram aprovados pelo product owner em 24/12/2026.
+- A fatura não é comparada com as compras registradas em Cartões (`card_purchases`): a mesma compra pode ser registrada duas vezes. Há só um aviso na prévia; a solução definitiva fica na SESHAT-146.
+- A exigência de conta de cartão para a fatura em OFX de qualquer banco, além do Nubank, fica na SESHAT-148.
 - No PDF do Nubank, o total do bloco comprova o conjunto de valores fora da linha, não a ordem.
 - A cobertura por conta, cartão e investimento, com os casos não suportados, está na ADR-057.
 - Nenhum teste usa um extrato emitido por banco. As posições dos PDFs reais não foram conferidas.

@@ -2,7 +2,16 @@
 
 ## Status
 
-Proposta em 24/12/2026 para a US-079 (SESHAT-95). Segue a [ADR-051](0051-importacao-estruturada.md) e a [ADR-056](0056-extracao-de-pdf-digital.md). O conteúdo é **definição técnica, não decidida pelo product owner**, exceto o conjunto de modelos iniciais, escolhido pelo titular do produto em 22/12/2026. As regras de produto novas são propostas nas RN-082 e RN-083.
+Aceita em 24/12/2026 para a US-079 (SESHAT-95). Segue a [ADR-051](0051-importacao-estruturada.md) e a [ADR-056](0056-extracao-de-pdf-digital.md). O conteúdo é **definição técnica, não decidida pelo product owner**, exceto o conjunto de modelos iniciais, escolhido pelo titular do produto em 22/12/2026. As regras de produto novas são as RN-082 e RN-083.
+
+Em 24/12/2026, o product owner aprovou:
+
+- RN-082: o saldo impresso que não confere só gera aviso, sem bloquear a confirmação;
+- RN-083: a fatura só entra numa conta de cartão de crédito;
+- o CSV sem o nome do banco usa o modelo, com aviso;
+- a comparação da fatura com as compras registradas em Cartões, em história própria (SESHAT-146);
+- a pergunta única sobre a direção dos valores no CSV, em ajuste separado (SESHAT-147);
+- a exigência de conta de cartão para a fatura em OFX de qualquer banco, em ajuste separado (SESHAT-148).
 
 ## Contexto
 
@@ -68,7 +77,7 @@ Os saldos por linha e por dia, os totais de bloco e os do período são comparad
 - Os três bloqueiam a confirmação até o titular decidir. Nenhum layout validado mostra estorno, parcela ou total, por isso o modelo não os interpreta.
 - A fatura só entra numa conta do tipo cartão de crédito. Em outra, o lote falha com `card_account_required`: a despesa seria contada na compra e de novo no pagamento da fatura.
 - **Recusar o modelo não desfaz essas regras.** O OFX declara que é uma fatura: a conta de cartão é exigida e os bloqueios valem com o modelo aplicado, recusado ou de layout alterado. O CSV só se parece com uma fatura: sem o modelo, também quando a API recebe `mapping` ou `templateId`, o sinal do valor não basta para dar direção à linha (`ambiguous_sign`) e a conta de cartão não é exigida. A direção só vale quando o mapeamento a traz: tipo preenchido na linha ou colunas de débito e crédito. Isso atende o CSV de outro aplicativo que usa os mesmos títulos.
-- **Limitação:** as linhas são comparadas com as movimentações da conta, não com as compras registradas em Cartões (ADR-038). A mesma compra pode ficar registrada nos dois lugares. A prévia da fatura avisa; a solução definitiva depende do product owner.
+- **Limitação:** as linhas são comparadas com as movimentações da conta, não com as compras registradas em Cartões (ADR-038). A mesma compra pode ficar registrada nos dois lugares. A prévia da fatura avisa; a solução definitiva fica na SESHAT-146.
 
 ### O que fica fora
 
@@ -87,7 +96,7 @@ Os saldos por linha e por dia, os totais de bloco e os do período são comparad
 - **Escolha manual do banco:** um engano aplicaria o modelo errado. O titular pode recusar, não forçar.
 - **Corrigir o sinal pelo saldo:** mudaria o que está impresso. O modelo avisa e o titular decide.
 - **Descartar o pagamento da fatura:** a linha sumiria sem o titular saber.
-- **Bloquear a confirmação quando os saldos divergem:** impediria importar um extrato parcial. Depende do product owner.
+- **Bloquear a confirmação quando os saldos divergem:** impediria importar um extrato parcial. O product owner confirmou em 24/12/2026 que o saldo só avisa.
 
 ## Referências e rastreabilidade
 
