@@ -283,6 +283,15 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
     await expect(
       request(owner, { limits: { ...wide, filesPerOwner: 1 } }),
     ).rejects.toMatchObject({ reason: 'files' });
+    // A crash of the database empties the unlogged table of the files.
+    await prisma().$executeRaw`TRUNCATE export_file_chunks`;
+    expect(await get(id, owner)).toMatchObject({
+      failureCode: 'file_unavailable',
+      status: 'failed',
+    });
+    await expect(
+      request(owner, { limits: { ...wide, filesPerOwner: 1 } }),
+    ).resolves.toMatchObject({ status: 'queued' });
   });
 
   it('recovers from a crash in the middle of the file', async () => {

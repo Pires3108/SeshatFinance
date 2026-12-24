@@ -233,11 +233,19 @@ async function assertLimits(
     limits.activePerOwner
   )
     throw new ExportLimitError('active');
-  if (
-    (await client.exportRequest.count({
-      where: { expiresAt: { gt: requestedAt }, ownerId, status: 'done' },
-    })) >= limits.filesPerOwner
-  )
+  // A crash of the database empties the unlogged parts: lost files do not count.
+  const [available] = await client.$queryRaw<readonly { files: number }[]>`
+    SELECT count(*)::int AS files
+    FROM export_requests request
+    WHERE request.owner_id = ${ownerId}::uuid
+      AND request.status = 'done'
+      AND request.expires_at > ${requestedAt}::timestamptz
+      AND EXISTS (
+        SELECT 1 FROM export_file_chunks part
+        WHERE part.file_id = request.file_id AND part.position = 0
+      )
+  `;
+  if ((available?.files ?? 0) >= limits.filesPerOwner)
     throw new ExportLimitError('files');
   if (
     (await client.exportRequest.count({ where: active })) >=
