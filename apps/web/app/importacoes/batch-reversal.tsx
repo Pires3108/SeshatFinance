@@ -292,6 +292,7 @@ export function BatchReversal({
                     onConfirm={(count) =>
                       void reverse(view.impact.batch, count)
                     }
+                    takeFocus={feedback === null}
                   />
                 ) : (
                   <button
@@ -484,12 +485,15 @@ function ReversalConfirmation({
   impact,
   busy,
   error,
+  takeFocus,
   onConfirm,
   onCancel,
 }: Readonly<{
   impact: ImportReversalImpact;
   busy: boolean;
   error: string | null;
+  /** False when a refusal reopened it: the refusal keeps the focus. */
+  takeFocus: boolean;
   onConfirm: (count: number) => void;
   onCancel: () => void;
 }>): ReactNode {
@@ -504,8 +508,8 @@ function ReversalConfirmation({
   const errorRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
-    headingRef.current?.focus();
-  }, []);
+    if (takeFocus) headingRef.current?.focus();
+  }, [takeFocus]);
 
   useEffect(() => {
     if (error !== null) errorRef.current?.focus();
