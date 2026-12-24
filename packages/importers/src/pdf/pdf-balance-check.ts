@@ -73,11 +73,7 @@ export function proveByBalance(
       other.signs.size - one.signs.size,
   );
   if (first === undefined) return nothing;
-  if (
-    second !== undefined &&
-    second.contradicted.size === first.contradicted.size
-  ) {
-    return nothing;
-  }
-  return first;
+  return second?.contradicted.size === first.contradicted.size
+    ? nothing
+    : first;
 }

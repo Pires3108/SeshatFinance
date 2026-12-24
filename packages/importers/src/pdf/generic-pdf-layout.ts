@@ -51,7 +51,7 @@ type ReadLine = Readonly<{
   texts: readonly PdfCell[];
 }>;
 
-type Movement = {
+interface Movement {
   page: number;
   y: number;
   left: number;
@@ -69,7 +69,7 @@ type Movement = {
   /** The last line that belongs to it, for wrapped descriptions. */
   lastY: number;
   continuations: number;
-};
+}
 
 /** What the page holds from top to bottom, movements and day headings. */
 type Entry =

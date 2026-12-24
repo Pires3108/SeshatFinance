@@ -31,7 +31,11 @@ export type PdfExtraction =
 
 class PdfLimitError extends Error {}
 
-type Budget = { items: number; characters: number; sawText: boolean };
+interface Budget {
+  items: number;
+  characters: number;
+  sawText: boolean;
+}
 
 type LibraryTextItem = Readonly<{
   str: string;
@@ -94,12 +98,12 @@ async function readItems(
 }
 
 /** The one internal of the pinned library this reader depends on. */
-type OperatorChunks = {
+interface OperatorChunks {
   _renderPageChunk: (
     chunk: Readonly<{ lastChunk?: boolean }>,
     state: unknown,
   ) => void;
-};
+}
 
 /**
  * Images are never drawn. One the library refuses to read (too many pixels,
@@ -111,16 +115,16 @@ type OperatorChunks = {
 async function readImageShare(page: PDFPageProxy): Promise<number> {
   const chunks = page as unknown as OperatorChunks;
   const receive = chunks._renderPageChunk.bind(page);
-  let complete = false;
+  const received = { all: false };
   chunks._renderPageChunk = (chunk, state): void => {
-    complete ||= chunk.lastChunk === true;
+    received.all ||= chunk.lastChunk === true;
     receive(chunk, state);
   };
   try {
     const operators = await page.getOperatorList({
       annotationMode: AnnotationMode.DISABLE,
     });
-    if (!complete) return 1;
+    if (!received.all) return 1;
     return imageShareOf(
       operators,
       page.view as [number, number, number, number],

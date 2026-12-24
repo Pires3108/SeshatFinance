@@ -213,7 +213,9 @@ describe('US-077 digital PDF statements (HTTP)', () => {
     path = '/api/v1/imports',
   ): ReturnType<NestFastifyApplication['inject']> {
     const body = multipart([
-      { name: 'accountId', value: accountA },
+      ...(path.endsWith('/inspect')
+        ? []
+        : [{ name: 'accountId', value: accountA }]),
       { content: Buffer.from(content), filename, name: 'file' },
     ]);
     return app.inject({
