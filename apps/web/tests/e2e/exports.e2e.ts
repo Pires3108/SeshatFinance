@@ -302,7 +302,7 @@ test('an export is requested, followed, downloaded without showing its link and 
   expect(urls.filter((url) => /signature|expires=/u.test(url))).toEqual([]);
   expect(new URL(page.url()).search).toBe('');
   const stored = await page.evaluate(() =>
-    JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+    JSON.stringify([localStorage, sessionStorage]),
   );
   expect(stored).not.toMatch(/signature|expires=/u);
 
