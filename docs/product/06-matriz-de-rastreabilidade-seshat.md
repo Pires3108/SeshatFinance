@@ -78,6 +78,15 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 - **US-067 / SESHAT-83:** RF-066, CA-018 e RNF-043. A ADR-050 registra as séries por mês ou ano (`GET /wealth/series`), com uma série por moeda e sem conversão. Receitas e despesas reconciliam com os totais do diário da ADR-049 e o último saldo reconcilia com o saldo contábil da visão geral da ADR-047. A tabela mostra os fluxos registrados de investimento e marca a posição histórica como indisponível quando não há avaliação até o fim do período.
 - **US-070 / SESHAT-86:** CA-012, CA-018 e INV-022, com INV-006, INV-009, INV-010, INV-012, INV-015, INV-029, INV-036 e INV-049. A suíte `packages/database/src/finance/s11-invariants.integration.spec.ts` verifica, num único conjunto de dados de dois titulares, que cenários não alteram fatos reais, a projeção-base nem outro cenário; que ids, termos e cursores de outro titular não chegam à pesquisa, ao diário, às séries, à visão geral nem aos cenários; e que séries, totais do diário, páginas, visão geral, resumo de saldos e pesquisa reconciliam. O pagamento de fatura conta como despesa no diário e nas séries e fica fora da visão do período; um teste fixa essa diferença. Evidências e lacunas na [matriz 20](../quality/20-matriz-de-rastreabilidade-s11-cenarios-e-painel.md).
 
+### Escopo detalhado da S14
+
+- **US-085 / SESHAT-101:** RF-081 a RF-083 (JSON e CSV), RN-045, CA-017, RNF-011, RNF-035, RNF-039 e INV-035, conforme a ADR-062. A funcionalidade está desligada por configuração, porque as RN-076 a RN-079 aguardam confirmação.
+  - **Exportação em segundo plano:** `apps/api/test/export-journey.integration.spec.ts` pede, gera e baixa pela API com PostgreSQL, e confere que o arquivo só tem dados do titular. A geração é chamada pelo teste, sem o processo do worker.
+  - **Acesso revogado antes do download:** a mesma suíte e `prisma-export-request-repository.integration.spec.ts`, com cadastro não confirmado e com entidade eliminada.
+  - **Resultado expirado:** as mesmas suítes, no instante exato e 1 ms antes, e com a limpeza repetida.
+  - **Volume:** `export-volume.integration.spec.ts`, com 100 mil movimentações sintéticas.
+  - **Sem prova automatizada:** a tela (outro PR) e o Playwright pedido na história.
+
 ### Escopo detalhado da S15
 
 - **US-091 / SESHAT-107:** RF-005, a parte de sessão da CA-001, RNF-026 e RNF-032, com INV-036, INV-041 e INV-042, conforme a ADR-065. Cada comportamento tem o teste que o verifica:

@@ -1,0 +1,80 @@
+# ADR-062 — Exportação assíncrona, expiração e download
+
+## Status
+
+Proposta para a US-085 (SESHAT-101). **A funcionalidade nasce desligada.** Ligá-la depende de o product owner confirmar as regras RN-076 a RN-079, ainda propostas (ADR-060, RII-021), e as escolhas listadas em "Decisões a confirmar".
+
+## Contexto
+
+O RNF-011 pede até 100 mil registros em segundo plano, com progresso e resultado recuperável. A SESHAT-101 pede escopo congelado, autorização conferida na geração e em cada download, URL assinada curta, arquivo privado por 24 horas e limpeza que possa ser repetida. O ADR-060 define o conteúdo e exige que o arquivo seja gravado em um destino próprio e só publicado depois de pronto.
+
+## Decisão
+
+**Chave geral.** `EXPORTS_ENABLED` só liga a funcionalidade com o valor exato `true`, e vale separadamente na API e no worker. Desligada, toda rota responde 404 antes da autenticação e o worker não reserva jobs de exportação. A limpeza continua, para que arquivos deixados para trás expirem. Ligada sem chave de cifra válida, a API responde 503 e o worker registra `export_configuration_invalid`: nunca há gravação em claro.
+
+**Pedido.** `POST /exports` valida a seleção e a autorização, e grava na mesma transação o pedido, o job `export.generate` (ADR-053) e a resposta idempotente (ADR-035). O escopo fica congelado no pedido. O job leva só o id da exportação.
+
+**Limites.** Uma exportação em andamento por titular, 5 arquivos disponíveis por titular e 10 exportações em andamento no total. Um lock transacional faz pedidos simultâneos respeitarem os limites. Uma exportação não terminada 2 horas depois do pedido é dada como falha e deixa de contar.
+
+**Geração.** O worker usa um `JobWorker` só para exportações, uma por vez em cada processo. São até 3 tentativas de 12 minutos. Cada tentativa:
+
+1. assume a exportação com um id de arquivo novo, o que tira o direito de publicar de qualquer tentativa anterior;
+2. confere de novo o titular e cada id do filtro;
+3. lê um único snapshot (ADR-060) e grava o arquivo em partes, com o progresso atualizado no máximo uma vez por segundo;
+4. publica o arquivo com um único comando, depois de fechar o snapshot.
+
+Um arquivo parcial nunca é alcançável. Repetir o job de uma exportação terminada não faz nada.
+
+**Falhas.** Excesso de registros ou de tamanho e acesso revogado são finais. Também é final a falta de tempo até o prazo, porque uma nova tentativa teria ainda menos. As demais falhas voltam à fila até a última tentativa. Só códigos são gravados. Se o processo cair na última tentativa, a exportação aparece em andamento até o prazo de 2 horas; depois, como falha por tempo.
+
+**Tamanho.** O limite é de 200 mil registros (ADR-060) e de 100 MiB gravados, já comprimidos. Acima deles a exportação é recusada inteira, nunca truncada.
+
+**Formatos.** JSON em um arquivo, ou um ZIP com um CSV por conjunto e o `manifest.json`. O ZIP é escrito com `node:zlib`, sem dependência nova. O Excel entra depois da US-083, como mais um formato.
+
+**Armazenamento.** As partes ficam cifradas em uma tabela própria do PostgreSQL, como na ADR-052. São comprimidas e cifradas com AES-256-GCM e nonce aleatório. Exportação, titular, arquivo, posição e marca de fim entram como dados autenticados: uma parte trocada, reordenada ou faltando é detectada. A tabela é `UNLOGGED`; se uma queda do banco a esvaziar, a exportação aparece como falha e pode ser pedida de novo.
+
+**Chaves.** `EXPORT_FILE_KEYS` traz pares `id:chave`, com 32 bytes aleatórios em base64url, iguais na API e no worker. A primeira cifra; as demais só leem. Para trocar de chave, coloque a nova na frente e remova a antiga depois de 24 horas.
+
+**Download.** `POST /exports/:id/download-link` confere titular, estado, prazo, escopo e existência do arquivo, e devolve um link assinado que vale 60 segundos, sem passar da expiração do arquivo. `GET /exports/:id/file` exige as três coisas: a assinatura, a sessão do titular e a mesma conferência de autorização. Um link vazado não serve a outra pessoa, e revogar o acesso para os links já emitidos. A assinatura é HMAC-SHA256, com chave derivada da chave de cifra. Um download lento é interrompido quando o arquivo expira.
+
+**Respostas.** Exportação inexistente, de outro titular, inacabada, expirada ou sem autorização, e link inválido ou vencido recebem o mesmo 404. O estado mostra apenas datas, contagens, tamanho, código de falha e os filtros escolhidos.
+
+**Expiração.** O arquivo vale 24 horas a partir da publicação, e o banco recusa prazo maior. A expiração vale na leitura e não depende da limpeza. O worker limpa na partida e a cada 5 minutos: encerra o que venceu, apaga partes sem dono e remove, depois de 7 dias do pedido, o registro das exportações expiradas ou com falha. O log traz só contagens e o maior atraso.
+
+## Medição
+
+`export-volume.integration.spec.ts` gera 100 mil movimentações sintéticas de um titular, em JSON e em CSV, e registra no log do CI o tempo, a memória, o tamanho e o maior bloqueio da thread principal. O teste falha se o bloqueio alcançar os 20 segundos da renovação do lease.
+
+Primeira execução no CI, em 24/12/2026 (UTC), com o JSON gerado antes do CSV no mesmo processo:
+
+| Formato | Tempo  | Arquivo baixado | Gravado | Maior bloqueio | Aumento da memória do processo |
+| ------- | ------ | --------------- | ------- | -------------- | ------------------------------ |
+| JSON    | 11,5 s | 66 MiB          | 3 MiB   | 154 ms         | 492 MiB                        |
+| CSV     | 12,6 s | 3 MiB           | 3 MiB   | 144 ms         | 58 MiB                         |
+
+O tempo fica longe do prazo de 10 minutos do snapshot, e por isso o prazo e o limite de 200 mil registros não mudam. Dados sintéticos são repetitivos e comprimem mais que dados reais.
+
+## Decisões a confirmar
+
+1. RN-076 a RN-079, antes de ligar a funcionalidade.
+2. **Reautenticação.** O download exige sessão, mas não pede a senha nem um segundo fator. O AGENTS.md pede reautenticação em operações sensíveis, e um arquivo com todo o histórico é uma delas. Recomendação: exigi-la ao emitir o link quando a US-089 e a US-090 existirem.
+3. **Limites** de 1 exportação em andamento e 5 arquivos por titular.
+
+## Consequências
+
+- **Backup:** o `pg_dump` inclui tabelas `UNLOGGED` por padrão. O backup lógico deve usar `--no-unlogged-table-data` ou excluir os dados de `export_file_chunks`.
+- **Risco residual em disco:** apagar as linhas não sobrescreve de imediato as páginas físicas, e um snapshot do provedor pode guardar o conteúdo cifrado. A proteção é manter a chave fora do banco e trocá-la.
+- O doc 10 prevê object storage para exportações temporárias. Esta decisão usa o PostgreSQL enquanto não houver um provedor escolhido; a porta `ExportFileStore` permite trocar.
+- Proxies e servidores à frente da API não devem registrar a query string das rotas de exportação.
+- A tela, com o progresso e a nova tentativa, fica em outro PR.
+
+## Alternativas consideradas
+
+- **URL assinada que dispensa a sessão.** Permitiria baixar direto do storage, mas quem obtivesse o link leria todo o arquivo.
+- **Object storage.** Acrescenta um provedor e outro ciclo de exclusão para um arquivo que vive 24 horas.
+- **Arquivo no disco do worker.** A API e o worker podem estar em máquinas diferentes.
+- **Gerar durante a requisição.** Manteria o snapshot aberto na velocidade do navegador e não atende o RNF-011.
+
+## Referências e rastreabilidade
+
+RF-081 a RF-083; RN-045, RN-076 a RN-079; CA-017; INV-035, INV-036; RNF-011, RNF-035, RNF-039; RII-021; ADR-035, ADR-052, ADR-053, ADR-060. Verificação: `async-exports.spec.ts`, `export-file-cipher.spec.ts`, `export-download-signer.spec.ts`, `prisma-export-request-repository.integration.spec.ts`, `export-volume.integration.spec.ts`, `export-http.e2e.spec.ts`, `export-journey.integration.spec.ts` e `exports.spec.ts` (worker).
