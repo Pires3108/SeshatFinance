@@ -1,0 +1,231 @@
+import 'reflect-metadata';
+
+import { randomUUID } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+
+import {
+  exportGenerationJob,
+  GenerateExportUseCase,
+  ResolveAuthenticatedActorUseCase,
+  type ExportView,
+} from '@seshat/application';
+import {
+  createPrismaClient,
+  PrismaExportAccessReader,
+  PrismaExportFileStore,
+  PrismaExportRequestRepository,
+  PrismaExportSnapshotReader,
+  readExportConfiguration,
+} from '@seshat/database';
+import {
+  startPostgresTestDatabase,
+  type PostgresTestDatabase,
+} from '@seshat/test-support';
+import {
+  FastifyAdapter,
+  type NestFastifyApplication,
+} from '@nestjs/platform-fastify';
+import { Test } from '@nestjs/testing';
+import { Client } from 'pg';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+
+import { AppModule } from '../src/app.module.js';
+import { configureApplication } from '../src/platform/configure-application.js';
+
+const environment = {
+  EXPORT_FILE_KEYS: `k1:${Buffer.alloc(32, 7).toString('base64url')}`,
+  EXPORTS_ENABLED: 'true',
+};
+
+/** US-085 scenarios over HTTP, with the storage and queue of PostgreSQL. */
+describe('US-085 export journey', () => {
+  let database: PostgresTestDatabase;
+  let sql: Client;
+  let prisma: ReturnType<typeof createPrismaClient>;
+  let application: NestFastifyApplication;
+  let owner: string;
+  let other: string;
+
+  beforeAll(async (): Promise<void> => {
+    database = await startPostgresTestDatabase();
+    sql = new Client({ connectionString: database.connectionString });
+    await sql.connect();
+    const migrations = new URL(
+      '../../../packages/database/prisma/migrations/',
+      import.meta.url,
+    );
+    for (const name of (await readdir(migrations)).sort())
+      if (/^\d/u.test(name))
+        await sql.query(
+          await readFile(new URL(`${name}/migration.sql`, migrations), 'utf8'),
+        );
+    prisma = createPrismaClient(database.connectionString);
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ResolveAuthenticatedActorUseCase)
+      // The synthetic token is the user id.
+      .useValue({ execute: (id: string) => Promise.resolve({ id }) })
+      .compile();
+    application = module.createNestApplication<NestFastifyApplication>(
+      new FastifyAdapter(),
+      { logger: false },
+    );
+    configureApplication(application);
+    await application.init();
+    await application.getHttpAdapter().getInstance().ready();
+  }, 180_000);
+
+  afterAll(async (): Promise<void> => {
+    await application.close();
+    await prisma.$disconnect();
+    await sql.end();
+    await database.stop();
+  });
+
+  beforeEach(async (): Promise<void> => {
+    vi.stubEnv('DATABASE_URL', database.connectionString);
+    vi.stubEnv('EXPORTS_ENABLED', environment.EXPORTS_ENABLED);
+    vi.stubEnv('EXPORT_FILE_KEYS', environment.EXPORT_FILE_KEYS);
+    owner = await holder('Etiqueta da titular');
+    other = await holder('Etiqueta alheia');
+  });
+
+  afterEach((): void => {
+    vi.unstubAllEnvs();
+  });
+
+  async function holder(tag: string): Promise<string> {
+    const id = randomUUID();
+    await sql.query(
+      'INSERT INTO user_profiles (id, updated_at) VALUES ($1, now())',
+      [id],
+    );
+    await sql.query(
+      'INSERT INTO tags (id, owner_id, name, updated_at) VALUES ($1, $2, $3, now())',
+      [randomUUID(), id, tag],
+    );
+    return id;
+  }
+
+  async function request(): Promise<ExportView> {
+    const answer = await application.inject({
+      headers: {
+        authorization: `Bearer ${owner}`,
+        'idempotency-key': randomUUID(),
+      },
+      method: 'POST',
+      payload: {
+        format: 'json',
+        sets: ['tags'],
+        timeZone: 'America/Sao_Paulo',
+      },
+      url: '/api/v1/exports',
+    });
+    expect(answer.statusCode).toBe(202);
+    return answer.json<ExportView>();
+  }
+
+  const read = async (
+    path: string,
+    actor = owner,
+  ): Promise<
+    Readonly<{ status: number; body: string; error: string | undefined }>
+  > => {
+    const answer = await application.inject({
+      headers: { authorization: `Bearer ${actor}` },
+      method: 'GET',
+      url: `/api/v1/exports/${path}`,
+    });
+    const error =
+      answer.statusCode === 200
+        ? undefined
+        : answer.json<{ error: { code: string; message: string } }>().error;
+    return {
+      body: answer.body,
+      error: error && `${error.code} ${error.message}`,
+      status: answer.statusCode,
+    };
+  };
+
+  /** What the worker does with the job of this export. */
+  async function generate(exportId: string): Promise<void> {
+    const configuration = readExportConfiguration(environment);
+    if (configuration.status !== 'enabled') throw new Error('No key.');
+    const clock = { now: (): Date => new Date() };
+    await new GenerateExportUseCase(
+      new PrismaExportRequestRepository(prisma),
+      new PrismaExportAccessReader(prisma),
+      new PrismaExportSnapshotReader(prisma),
+      new PrismaExportFileStore(prisma, configuration.keys),
+      clock,
+      { generate: () => randomUUID() },
+    ).execute({
+      exportId,
+      lastAttempt: true,
+      ownerId: owner,
+      runUntil: new Date(Date.now() + exportGenerationJob.timeoutMs),
+      signal: new AbortController().signal,
+    });
+  }
+
+  it('generates in the background and downloads only the own scope', async () => {
+    const { id } = await request();
+    const unfinished = await read(`${id}/file`);
+    expect(unfinished.status).toBe(404);
+    await generate(id);
+    const status = JSON.parse((await read(id)).body) as ExportView;
+    expect(status).toMatchObject({
+      recordsTotal: 1,
+      recordsWritten: 1,
+      status: 'done',
+    });
+    const file = await read(`${id}/file`);
+    expect(file.status).toBe(200);
+    expect(file.body).toContain('Etiqueta da titular');
+    expect(file.body).not.toContain('Etiqueta alheia');
+    expect(Buffer.byteLength(file.body)).toBe(status.sizeBytes);
+  });
+
+  it('gives one safe answer to a foreign, revoked, expired or closed file', async () => {
+    const { id } = await request();
+    await generate(id);
+    const foreign = await read(`${id}/file`, other);
+    const unknown = await read(`${randomUUID()}/file`);
+    expect(foreign).toMatchObject({ error: unknown.error, status: 404 });
+
+    const confirm = (confirmed: boolean): Promise<unknown> =>
+      sql.query(
+        'UPDATE user_profiles SET registration_confirmed = $2 WHERE id = $1',
+        [owner, confirmed],
+      );
+    await confirm(false);
+    expect((await read(`${id}/file`)).error).toBe(unknown.error);
+    await confirm(true);
+    expect((await read(`${id}/file`)).status).toBe(200);
+
+    vi.stubEnv('EXPORTS_ENABLED', 'false');
+    expect((await read(`${id}/file`)).error).toBe(unknown.error);
+    expect((await read(id)).error).toBe(unknown.error);
+    vi.stubEnv('EXPORTS_ENABLED', 'true');
+
+    await sql.query(
+      `UPDATE export_requests SET
+         completed_at = completed_at - interval '24 hours',
+         expires_at = expires_at - interval '24 hours'
+       WHERE id = $1`,
+      [id],
+    );
+    expect((await read(`${id}/file`)).error).toBe(unknown.error);
+    expect((JSON.parse((await read(id)).body) as ExportView).status).toBe(
+      'expired',
+    );
+  });
+});

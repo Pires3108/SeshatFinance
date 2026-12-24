@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 
 import {
+  GetOwnedExportUseCase,
+  JobFactory,
+  ListOwnedExportsUseCase,
+  OpenOwnedExportFileUseCase,
+  RequestExportUseCase,
   EliminateOwnedTrashItemUseCase,
   TrashEliminator,
   type TrashEliminationRepository,
@@ -339,6 +344,13 @@ import { ForecastRealizationController } from './forecasts/forecast-realization.
 import { LazyForecastOccurrenceResolutionRepository } from './forecasts/lazy-forecast-occurrence-resolution-repository.js';
 import { RecurrenceRuleController } from './forecasts/recurrence-rule.controller.js';
 import { LazyRecurrenceRuleRepository } from './forecasts/lazy-recurrence-rule-repository.js';
+import { ExportController } from './exports/export.controller.js';
+import { ExportsEnabledGuard } from './exports/exports-enabled.guard.js';
+import {
+  LazyExportAccessReader,
+  LazyExportFileReader,
+  LazyExportRequestRepository,
+} from './exports/lazy-export-adapters.js';
 import { LazyManualExchangeQuoteRepository } from './money/lazy-manual-exchange-quote-repository.js';
 import { ManualExchangeQuoteController } from './money/manual-exchange-quote.controller.js';
 import { CorrelationContext } from './platform/correlation-context.js';
@@ -438,8 +450,65 @@ function statementParsers(): StatementParserRegistry {
     FinancialAuditController,
     TrashEliminationController,
     SearchController,
+    ExportController,
   ],
   providers: [
+    ExportsEnabledGuard,
+    LazyExportRequestRepository,
+    LazyExportAccessReader,
+    LazyExportFileReader,
+    {
+      inject: [LazyExportRequestRepository, LazyExportAccessReader],
+      provide: RequestExportUseCase,
+      useFactory: (
+        exports: LazyExportRequestRepository,
+        access: LazyExportAccessReader,
+      ): RequestExportUseCase =>
+        new RequestExportUseCase(
+          exports,
+          access,
+          new JobFactory(new SystemClock(), new SystemIdentifierGenerator()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+        ),
+    },
+    {
+      inject: [LazyExportRequestRepository, LazyExportFileReader],
+      provide: GetOwnedExportUseCase,
+      useFactory: (
+        exports: LazyExportRequestRepository,
+        files: LazyExportFileReader,
+      ): GetOwnedExportUseCase =>
+        new GetOwnedExportUseCase(exports, files, new SystemClock()),
+    },
+    {
+      inject: [LazyExportRequestRepository, LazyExportFileReader],
+      provide: ListOwnedExportsUseCase,
+      useFactory: (
+        exports: LazyExportRequestRepository,
+        files: LazyExportFileReader,
+      ): ListOwnedExportsUseCase =>
+        new ListOwnedExportsUseCase(exports, files, new SystemClock()),
+    },
+    {
+      inject: [
+        LazyExportRequestRepository,
+        LazyExportAccessReader,
+        LazyExportFileReader,
+      ],
+      provide: OpenOwnedExportFileUseCase,
+      useFactory: (
+        exports: LazyExportRequestRepository,
+        access: LazyExportAccessReader,
+        files: LazyExportFileReader,
+      ): OpenOwnedExportFileUseCase =>
+        new OpenOwnedExportFileUseCase(
+          exports,
+          access,
+          files,
+          new SystemClock(),
+        ),
+    },
     OwnedRecordSearchReaders,
     LazySearchRateLimiter,
     {
