@@ -734,7 +734,7 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
   });
 
   it('RN-042: edited amounts, dates and descriptions are counted once per entry and withdrawn too', async () => {
-    const rows = [1, 2, 3, 4, 5].map((rowNumber) => ({
+    const rows = [1, 2, 3, 4, 5, 6].map((rowNumber) => ({
       amount: '-10.00',
       date: `2026-11-1${String(rowNumber)}`,
       description: `Synthetic edit ${String(rowNumber)}`,
@@ -746,6 +746,7 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
       values: Partial<{
         amount: string;
         description: string;
+        kind: 'expense' | 'income';
         observations: string;
         occurredAt: Date;
       }>,
@@ -776,6 +777,7 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
     await edit(1, { amount: '12.00', description: 'Synthetic twice' });
     await edit(2, { occurredAt: new Date('2026-11-20T15:00:00.000Z') });
     await edit(3, { description: 'Synthetic renamed' });
+    await edit(6, { kind: 'income' });
     // Notes and classification leave the imported facts alone.
     await edit(4, { observations: 'Synthetic note' });
     const category = randomUUID();
@@ -792,12 +794,12 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
         transactionId: batch.entry(5),
       },
     });
-    expect(await balance(batch.accountId)).toBe('948.00');
+    expect(await balance(batch.accountId)).toBe('958.00');
     expect(await impact(batch)).toMatchObject({
-      entries: { editedCount: 3, toReverse: 5 },
+      entries: { editedCount: 4, toReverse: 6 },
       reversible: true,
     });
-    expect(await reverse(batch)).toMatchObject({ reversedCount: 5 });
+    expect(await reverse(batch)).toMatchObject({ reversedCount: 6 });
     expect(await balance(batch.accountId)).toBe('1000.00');
   });
 

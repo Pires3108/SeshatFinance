@@ -2794,11 +2794,12 @@ test('the reversal asks for the number of entries by keyboard, warns about the e
         amount: '50.00',
         description: 'Mercado corrigido',
         kind: 'expense',
+        observations: null,
         occurredAt: '2026-10-05T12:00:00.000Z',
       },
     },
   );
-  expect(edited.ok()).toBe(true);
+  expect(edited.status()).toBe(200);
   await changeLifecycle(request, bakery, 'move-to-trash');
   expect(await balanceOf(request, accountId)).toBe('3950.00');
 

@@ -17385,6 +17385,51 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "document": {
+                          "description": "Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files.",
+                          "nullable": true,
+                          "properties": {
+                            "notices": {
+                              "items": {
+                                "properties": {
+                                  "lines": {
+                                    "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                    "items": {
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "page": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "reason": {
+                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
+                                    "enum": [
+                                      "unreadable",
+                                      "no_rows",
+                                      "images",
+                                      "slanted_text",
+                                      "summary_lines",
+                                      "unmatched_lines"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["page", "reason"],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "pageCount": {
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["pageCount", "notices"],
+                          "type": "object"
+                        },
                         "failureCode": {
                           "description": "Why a readable file produced no staged rows.",
                           "enum": [
@@ -17393,7 +17438,10 @@
                             "unknown_columns",
                             "unsupported_version",
                             "unsafe_content",
-                            "no_rows"
+                            "no_rows",
+                            "password_protected",
+                            "no_extractable_text",
+                            "resource_limit_exceeded"
                           ],
                           "nullable": true,
                           "type": "string"
@@ -17404,7 +17452,7 @@
                           "type": "string"
                         },
                         "format": {
-                          "enum": ["ofx", "csv", "json", "xlsx"],
+                          "enum": ["ofx", "csv", "json", "xlsx", "pdf"],
                           "type": "string"
                         },
                         "id": {
@@ -17562,6 +17610,7 @@
                         "currencyCode",
                         "currencyMinorUnitScale",
                         "discardedAt",
+                        "document",
                         "failureCode",
                         "fileName",
                         "format",
@@ -17824,6 +17873,51 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "document": {
+                          "description": "Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files.",
+                          "nullable": true,
+                          "properties": {
+                            "notices": {
+                              "items": {
+                                "properties": {
+                                  "lines": {
+                                    "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                    "items": {
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "page": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "reason": {
+                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
+                                    "enum": [
+                                      "unreadable",
+                                      "no_rows",
+                                      "images",
+                                      "slanted_text",
+                                      "summary_lines",
+                                      "unmatched_lines"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["page", "reason"],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "pageCount": {
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["pageCount", "notices"],
+                          "type": "object"
+                        },
                         "failureCode": {
                           "description": "Why a readable file produced no staged rows.",
                           "enum": [
@@ -17832,7 +17926,10 @@
                             "unknown_columns",
                             "unsupported_version",
                             "unsafe_content",
-                            "no_rows"
+                            "no_rows",
+                            "password_protected",
+                            "no_extractable_text",
+                            "resource_limit_exceeded"
                           ],
                           "nullable": true,
                           "type": "string"
@@ -17843,7 +17940,7 @@
                           "type": "string"
                         },
                         "format": {
-                          "enum": ["ofx", "csv", "json", "xlsx"],
+                          "enum": ["ofx", "csv", "json", "xlsx", "pdf"],
                           "type": "string"
                         },
                         "id": {
@@ -18001,6 +18098,7 @@
                         "currencyCode",
                         "currencyMinorUnitScale",
                         "discardedAt",
+                        "document",
                         "failureCode",
                         "fileName",
                         "format",

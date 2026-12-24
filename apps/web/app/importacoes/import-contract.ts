@@ -27,17 +27,15 @@ export type ImportRowEdit = NonNullable<
 export type ImportConfirmation = Json<
   paths['/api/v1/imports/{batchId}/confirm']['post']
 >;
-/** The API sends the same batch here; its contract still omits the PDF fields. */
-type WithBatch<T> = Omit<T, 'batch'> & Readonly<{ batch: ImportBatch }>;
 /** What reversing a confirmed batch would withdraw (US-080). */
-export type ImportReversalImpact = WithBatch<
-  Json<paths['/api/v1/imports/{batchId}/reversal-impact']['get']>
+export type ImportReversalImpact = Json<
+  paths['/api/v1/imports/{batchId}/reversal-impact']['get']
 >;
 export type ImportReversalDependency =
   ImportReversalImpact['dependencies']['items'][number];
 export type ImportReversalDependencyKind = ImportReversalDependency['kind'];
-export type ImportReversal = WithBatch<
-  Json<paths['/api/v1/imports/{batchId}/reverse']['post']>
+export type ImportReversal = Json<
+  paths['/api/v1/imports/{batchId}/reverse']['post']
 >;
 export type ImportRowError = ImportRow['errors'][number];
 /** Duplicate suspicion of a staged row (US-075); null when none. */
