@@ -61,9 +61,10 @@ Os arquivos cifrados com ela deixam de abrir já na etapa 1, e os links já emit
 **Tela.** `/exportacoes` pede, acompanha, baixa e exclui exportações.
 
 - O servidor do Next pede o link assinado e o segue na mesma requisição. O navegador recebe só o conteúdo do arquivo: o link não chega à página, à barra de endereço, ao histórico, ao armazenamento local nem aos logs da web. O arquivo fica na memória do navegador até ser salvo, e só é salvo se o tamanho recebido for o informado pela API.
-- A lista é relida a cada 10 segundos, e só enquanto a aba está visível e há exportação em andamento. Depois de falhas, o intervalo cresce até 1 minuto.
-- Cada pedido usa uma chave de idempotência nova. A mesma chave só é repetida quando a resposta do mesmo pedido se perdeu.
+- A lista é relida a cada 10 segundos, e só enquanto a aba está visível e há exportação em andamento ou a última leitura falhou. Depois de falhas, o intervalo cresce até 1 minuto.
+- Cada pedido usa uma chave de idempotência nova. A mesma chave só é repetida quando a resposta do mesmo pedido se perdeu. Se a exportação devolvida já terminou ou não está mais na lista, a tela avisa e não cria outra sozinha.
 - O 404 da lista indica exportação desligada: a tela explica e não oferece nenhuma ação.
+- Junto dos filtros, a tela avisa que o cadastro sem o dado filtrado entra inteiro, inclusive as entidades com e-mail e telefone completos.
 - O titular escolhe grupos de conjuntos, e não cada um dos conjuntos do contrato. O que ficou de fora por causa da lixeira é contado no manifesto do arquivo; a API não informa esse número na lista.
 
 **Auditoria (INV-041, RF-088).** O pedido, a emissão do link, a abertura do download e a exclusão pelo titular gravam um evento cada em `security_events` (ADR-065), com titular, id da exportação, ação, resultado, instante e correlação. Não há filtros, contagens, link nem valores.

@@ -345,7 +345,7 @@ Uma história está concluída quando:
 
 **Objetivo:** fechar controles obrigatórios antes do release candidate.
 
-- **US-089 [EP-01, L]** Implementar MFA TOTP e recuperação segura.
+- **US-089 [EP-01, L]** Implementar MFA TOTP e recuperação segura, com confirmação da senha em `POST /exports/:id/download-link` (condição da ADR-062 para ligar a exportação em produção).
 - **US-090 [EP-01, L]** Implementar step-up 2FA por e-mail.
 - **US-091 [EP-01, M]** Implementar lista e encerramento de sessões.
 - **US-092 [EP-01, L]** Implementar pacote de portabilidade e eliminação.
