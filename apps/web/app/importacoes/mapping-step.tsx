@@ -111,7 +111,7 @@ export function MappingStep({
 
   return (
     <div className="import-mapping">
-      <fieldset className="import-fieldset">
+      <fieldset className="import-fieldset" disabled={busy}>
         <legend>Modelos de mapeamento</legend>
         {templatesState === 'loading' && (
           <p role="status">Carregando modelos…</p>
@@ -224,7 +224,7 @@ export function MappingStep({
         )}
       </fieldset>
 
-      <fieldset className="import-fieldset account-form">
+      <fieldset className="import-fieldset account-form" disabled={busy}>
         <legend>Colunas do arquivo</legend>
         {isXlsx && inspection.sheets.length > 0 && (
           <>

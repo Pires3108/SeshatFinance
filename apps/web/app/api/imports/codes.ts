@@ -8,6 +8,7 @@ export const importUploadCodes = [
   'IMPORT_TOO_MANY_ROWS',
   'IMPORT_FORMAT_UNAVAILABLE',
   'IMPORT_TEMPLATE_FORMAT_MISMATCH',
+  'IMPORT_READER_BUSY',
 ] as const;
 
 export const importTemplateCodes = [
@@ -35,4 +36,12 @@ export const importConfirmCodes = [
   'IMPORT_ACCOUNT_UNAVAILABLE',
   'IMPORT_BATCH_HAS_UNDECIDED_DUPLICATES',
   'IMPORT_BATCH_DUPLICATES_CHANGED',
+] as const;
+
+/** Reversal refusals the reversal screen explains (US-080). */
+export const importReversalCodes = [
+  'IMPORT_BATCH_VERSION_CONFLICT',
+  'IMPORT_BATCH_NOT_REVERSIBLE',
+  'IMPORT_BATCH_HAS_DEPENDENCIES',
+  'IMPORT_BATCH_COUNT_MISMATCH',
 ] as const;

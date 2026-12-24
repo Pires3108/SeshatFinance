@@ -16,6 +16,7 @@ import {
   undoneText,
 } from '../previsoes/realization-presentation';
 import { RealizationUndo } from '../previsoes/realization-undo';
+import { displayDescription } from '../transactions/transaction-description';
 import {
   formatMoney,
   isCivilDate,
@@ -337,7 +338,9 @@ export function TemporalJournal(): ReactNode {
                           const occurrenceId =
                             transaction.forecastOccurrenceId ?? null;
                           const label =
-                            transaction.description?.trim() ??
+                            displayDescription(
+                              transaction.description,
+                            )?.trim() ??
                             (transaction.kind === 'income'
                               ? 'Receita'
                               : 'Despesa');

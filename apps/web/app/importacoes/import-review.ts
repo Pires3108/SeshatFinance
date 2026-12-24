@@ -1,3 +1,4 @@
+import { displayDescription } from '../transactions/transaction-description';
 import type {
   ImportBatch,
   ImportBatchDetails,
@@ -416,6 +417,26 @@ export function confirmedImport(
   };
 }
 
+/**
+ * What the preview says about the ledger. A confirmed batch did post, and a
+ * reversed one posted and was withdrawn (US-080): "nothing yet" is false.
+ */
+export function ledgerNotice(status: ImportBatch['status']): string | null {
+  if (status === 'confirmed') return null;
+  if (status === 'reversed')
+    return 'Esta importação foi confirmada e depois revertida: os lançamentos dela não contam mais nos saldos.';
+  return 'Nada foi lançado ainda: a prévia não altera saldos.';
+}
+
+/** A batch that reached the ledger is kept: its mapping cannot be redone. */
+export function canChangeMapping(status: ImportBatch['status']): boolean {
+  return status !== 'confirmed' && status !== 'reversed';
+}
+
+/** A resumed preview has no file in the browser to map again. */
+export const REMAP_NOTE =
+  'O arquivo não fica guardado. Para mudar o mapeamento, descarte esta prévia e envie o arquivo de novo.';
+
 export type ReviewControlIds = Readonly<{
   filter: string;
   duplicateFilter: string;
@@ -597,7 +618,7 @@ export function comparisonLines(
     },
     {
       compared: true,
-      existing: text(candidate.description),
+      existing: text(displayDescription(candidate.description)),
       field: 'description',
       incoming: text(row.description),
       label: comparisonLabels.description,

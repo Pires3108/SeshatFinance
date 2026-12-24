@@ -1,6 +1,7 @@
 import type { paths } from '@seshat/contracts';
 
 import type { NavigationMatch } from '../../lib/navigation-catalog';
+import { displayDescription } from '../transactions/transaction-description';
 
 export type SearchPage =
   paths['/api/v1/search']['post']['responses'][200]['content']['application/json'];
@@ -121,7 +122,10 @@ export function recordResult(record: SearchRecord): SearchResult {
   return {
     key: `${record.type}:${record.id}`,
     group: record.type,
-    title: record.title,
+    title:
+      record.type === 'transaction'
+        ? (displayDescription(record.title) ?? record.title)
+        : record.title,
     subtitle: record.subtitle,
     lifecycle: record.lifecycle,
     route: record.route,

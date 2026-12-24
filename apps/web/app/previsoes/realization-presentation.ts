@@ -384,13 +384,16 @@ export const FORECAST_ENTRY_LABEL = 'Registrado a partir de uma previsão';
 export const FORECAST_ENTRY_GUIDANCE =
   'Movimentações registradas a partir de uma previsão só mudam pela previsão: para corrigir, desfaça o registro e registre de novo.';
 
+/** Where the holder undoes a record made from a forecast. */
+export const FORECAST_UNDO_GUIDANCE =
+  'desfaça o registro em Movimentações ou em Previsões › Eventos futuros › Realizados';
+
 /**
  * The transaction routes answer a bare 409 for an entry recorded from a
  * forecast (no public code tells it apart from a stale version), so the
  * direct actions explain both cases.
  */
-export const FORECAST_CONFLICT_HINT =
-  'Se ela foi registrada a partir de uma previsão, só muda pela previsão: desfaça o registro em Movimentações ou em Previsões › Eventos futuros › Realizados e registre de novo.';
+export const FORECAST_CONFLICT_HINT = `Se ela foi registrada a partir de uma previsão, só muda pela previsão: ${FORECAST_UNDO_GUIDANCE} e registre de novo.`;
 
 /**
  * Restoring an entry whose record was undone answers the same bare 409: it

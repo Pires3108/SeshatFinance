@@ -35,6 +35,7 @@ import {
 import {
   candidateLabel,
   duplicateStateLabel,
+  ledgerNotice,
   matchesFilter,
   needsDecision,
   needsReview,
@@ -68,8 +69,8 @@ type Props = Readonly<{
   ids: ReviewControlIds;
   accountName: (accountId: string) => string;
   /**
-   * A review call (edit, exclude, include) or the confirmation is in flight:
-   * row actions wait for it.
+   * A review call (edit, exclude, include), the confirmation or another page
+   * is in flight: row actions and paging wait for it.
    */
   reviewBusy: boolean;
   feedback: ReviewFeedback | null;
@@ -165,6 +166,7 @@ export function BatchPreview({
   const notices =
     batch.document === null ? [] : documentNotices(batch.document);
   const reviewable = batch.status === 'preview';
+  const notice = ledgerNotice(batch.status);
   const first = rows.totalCount === 0 ? 0 : offset + 1;
   const last = Math.min(offset + rows.items.length, rows.totalCount);
   const pageNeedingReview = rows.items.filter(needsReview).length;
@@ -206,11 +208,7 @@ export function BatchPreview({
 
   return (
     <>
-      {batch.status !== 'confirmed' && (
-        <p className="form-message warning">
-          Nada foi lançado ainda: a prévia não altera saldos.
-        </p>
-      )}
+      {notice !== null && <p className="form-message warning">{notice}</p>}
       <dl className="import-summary">
         <div>
           <dt>Arquivo</dt>
@@ -259,7 +257,7 @@ export function BatchPreview({
           </>
         )}
       </dl>
-      {notices.length > 0 && (
+      {notices.length > 0 && batch.status !== 'reversed' && (
         <div className="form-message warning">
           <p id={noticesId}>
             Confira estas páginas no extrato antes de confirmar. Pode haver
@@ -272,7 +270,7 @@ export function BatchPreview({
           </ul>
         </div>
       )}
-      {batch.status !== 'failed' && (
+      {batch.status !== 'failed' && batch.status !== 'reversed' && (
         <section
           aria-labelledby={ids.summaryHeading}
           className="import-mapping-summary"
@@ -571,7 +569,7 @@ export function BatchPreview({
           {rows.totalCount > ROWS_PAGE_SIZE && (
             <nav aria-label="Páginas da prévia" className="account-filters">
               <button
-                disabled={loadingRows || offset === 0}
+                disabled={loadingRows || reviewBusy || offset === 0}
                 onClick={() => {
                   onPage(Math.max(0, offset - ROWS_PAGE_SIZE));
                 }}
@@ -583,7 +581,7 @@ export function BatchPreview({
                 Página {page} de {pages}
               </span>
               <button
-                disabled={loadingRows || last >= rows.totalCount}
+                disabled={loadingRows || reviewBusy || last >= rows.totalCount}
                 onClick={() => {
                   onPage(offset + ROWS_PAGE_SIZE);
                 }}

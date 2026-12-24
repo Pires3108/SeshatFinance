@@ -3,13 +3,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MULTIPART_MAX_BYTES } from '../../../lib/forward-multipart-to-api';
 import { POST as confirm } from './[batchId]/confirm/route';
 import { POST as discard } from './[batchId]/discard/route';
+import { GET as reversalImpact } from './[batchId]/reversal-impact/route';
+import { POST as reverse } from './[batchId]/reverse/route';
 import { POST as decideDuplicate } from './[batchId]/rows/[rowId]/duplicate-decision/route';
 import { POST as excludeRow } from './[batchId]/rows/[rowId]/exclude/route';
 import { POST as includeRow } from './[batchId]/rows/[rowId]/include/route';
 import { PUT as editRow } from './[batchId]/rows/[rowId]/route';
 import { GET as getBatch } from './[batchId]/route';
 import { POST as inspect } from './inspect/route';
-import { POST as upload } from './route';
+import { GET as listBatches, POST as upload } from './route';
 import {
   GET as listTemplates,
   POST as createTemplate,
@@ -261,6 +263,7 @@ describe('import upload proxy', () => {
     [422, 'IMPORT_TOO_MANY_ROWS'],
     [422, 'IMPORT_FORMAT_UNAVAILABLE'],
     [422, 'IMPORT_TEMPLATE_FORMAT_MISMATCH'],
+    [503, 'IMPORT_READER_BUSY'],
   ])('passes the allow-listed %i %s', async (status, code) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(upstream(status, code)));
     const response = await upload(
@@ -724,5 +727,145 @@ describe('import duplicate decision proxy (US-075)', () => {
     expect(await missing.json()).toEqual({ error: 'not_found' });
     const down = await decideDuplicate(post(decision), rowParams);
     expect(down.status).toBe(503);
+  });
+});
+
+describe('import reversal proxies (US-080)', () => {
+  const params = { params: Promise.resolve({ batchId }) };
+  const badParams = { params: Promise.resolve({ batchId: '../accounts' }) };
+  const impactUrl = `http://localhost:3000/api/imports/${batchId}/reversal-impact`;
+
+  function impactRequest(withSession = true): Request {
+    return new Request(impactUrl, {
+      headers: withSession ? { cookie: `theme=dark; ${session}` } : {},
+    });
+  }
+
+  function reverseRequest(
+    headers: Record<string, string> = { 'idempotency-key': key },
+    body = '{"version":5,"confirmedCount":2}',
+  ): Request {
+    return new Request(`http://localhost:3000/api/imports/${batchId}/reverse`, {
+      body,
+      headers: { cookie: session, ...headers },
+      method: 'POST',
+    });
+  }
+
+  it('reads the impact with only the session cookie and no caching', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ reversible: true }));
+    vi.stubGlobal('fetch', fetch);
+    const response = await reversalImpact(impactRequest(), params);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const [url, init] = fetch.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe(`/api/v1/imports/${batchId}/reversal-impact`);
+    expect(init.method).toBe('GET');
+    expect(init.headers).toEqual({ Cookie: session });
+  });
+
+  it('requires a UUID v4 Idempotency-Key and forwards it with the version and the typed count', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ reversedCount: 2 }));
+    vi.stubGlobal('fetch', fetch);
+    expect((await reverse(reverseRequest({}), params)).status).toBe(400);
+    expect(
+      (await reverse(reverseRequest({ 'idempotency-key': 'x' }), params))
+        .status,
+    ).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+
+    const response = await reverse(reverseRequest(), params);
+    expect(response.status).toBe(200);
+    const [url, init] = fetch.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe(`/api/v1/imports/${batchId}/reverse`);
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe('{"version":5,"confirmedCount":2}');
+    expect(init.headers).toEqual({
+      Cookie: session,
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+    });
+  });
+
+  it('refuses a bad id, a missing session and a body that is not JSON', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    expect((await reversalImpact(impactRequest(), badParams)).status).toBe(400);
+    expect((await reversalImpact(impactRequest(false), params)).status).toBe(
+      401,
+    );
+    expect((await reverse(reverseRequest(), badParams)).status).toBe(400);
+    expect(
+      (
+        await reverse(
+          reverseRequest({ 'idempotency-key': key }, 'version=5'),
+          params,
+        )
+      ).status,
+    ).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [409, 'IMPORT_BATCH_VERSION_CONFLICT', 'conflict'],
+    [422, 'IMPORT_BATCH_NOT_REVERSIBLE', 'unprocessable'],
+    [422, 'IMPORT_BATCH_HAS_DEPENDENCIES', 'unprocessable'],
+    [422, 'IMPORT_BATCH_COUNT_MISMATCH', 'unprocessable'],
+  ])('passes the refusal %i %s', async (status, code, error) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(upstream(status, code)));
+    const response = await reverse(reverseRequest(), params);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ code, error });
+  });
+
+  it('hides other codes and reports outages', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(upstream(409, 'IDEMPOTENCY_CONFLICT'))
+        .mockResolvedValueOnce(upstream(404, 'IMPORT_BATCH_NOT_FOUND'))
+        .mockRejectedValueOnce(new Error('down')),
+    );
+    const conflict = await reverse(reverseRequest(), params);
+    expect(await conflict.json()).toEqual({ error: 'conflict' });
+    const missing = await reversalImpact(impactRequest(), params);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'not_found' });
+    expect((await reverse(reverseRequest(), params)).status).toBe(503);
+  });
+});
+
+describe('import history proxy (US-080)', () => {
+  const list = (query: string, withSession = true): Request =>
+    new Request(`http://localhost:3000/api/imports${query}`, {
+      headers: withSession ? { cookie: `theme=dark; ${session}` } : {},
+    });
+
+  it('forwards one page with only the session cookie and no caching', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ items: [], totalCount: 0 }));
+    vi.stubGlobal('fetch', fetch);
+    const response = await listBatches(list('?offset=10&limit=10'));
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const [url, init] = fetch.mock.calls[0] as [URL, RequestInit];
+    expect(url.pathname).toBe('/api/v1/imports');
+    expect(url.search).toBe('?offset=10&limit=10');
+    expect(init.headers).toEqual({ Cookie: session });
+  });
+
+  it('refuses other queries and a missing session', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    for (const query of ['?limit=201', '?offset=-1', '?status=confirmed'])
+      expect((await listBatches(list(query))).status, query).toBe(400);
+    expect((await listBatches(list('', false))).status).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

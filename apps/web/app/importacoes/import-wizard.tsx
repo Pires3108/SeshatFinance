@@ -13,6 +13,7 @@ import {
 
 import {
   isAccountWithBalance,
+  type Account,
   type AccountWithBalance,
 } from '../accounts/account-contract';
 import {
@@ -21,6 +22,13 @@ import {
   type ReviewFeedback,
 } from './batch-preview';
 import { ConfirmStep } from './confirm-step';
+import {
+  accountLabel,
+  findAccount,
+  inactiveAccountWarning,
+  readInactiveAccounts,
+} from './import-accounts';
+import { ImportHistoryList } from './import-history-list';
 import {
   isBatch,
   isBatchDetails,
@@ -44,9 +52,14 @@ import {
   type MappingDraft,
   type MappingIssue,
 } from './import-mapping';
-import { importErrorMessage, failureMessage } from './import-messages';
+import {
+  failureMessage,
+  importErrorMessage,
+  statusLabel,
+} from './import-messages';
 import { acceptedExtensions, fileProblem } from './import-presentation';
 import {
+  canChangeMapping,
   confirmBlocker,
   confirmedImport,
   confirmKeyFor,
@@ -54,6 +67,7 @@ import {
   entriesLabel,
   importedMessage,
   leavesFilteredView,
+  REMAP_NOTE,
   reloadsAfter,
   reviewControlIds,
   reviewErrorMessage,
@@ -66,43 +80,21 @@ import {
   type RowFilter,
 } from './import-review';
 import { MappingStep, type TemplateFeedback } from './mapping-step';
+import { publicErrorCode } from './public-error-code';
 
 type Phase = 'choose' | 'mapping' | 'preview' | 'done';
 /** `elsewhere`: a reload found the batch already confirmed. */
 type Confirmed = ConfirmedImport & Readonly<{ elsewhere: boolean }>;
 type Access = 'ok' | 'unauthorized' | 'forbidden';
 type LoadState = 'loading' | 'ready' | 'unavailable';
+const PREVIOUS_UPLOAD_NOTE =
+  'O envio anterior continua. Se for concluído, aparecerá no histórico.';
 const noFilter: RowFilter = { problems: false, undecided: false };
 
 type DecisionValues = Readonly<{
   decision: ImportDuplicateDecision;
   reason: string | null;
 }>;
-
-async function errorCode(response: Response): Promise<string | undefined> {
-  try {
-    const data: unknown = await response.json();
-    const code =
-      typeof data === 'object' && data !== null
-        ? (data as Record<string, unknown>).code
-        : undefined;
-    return typeof code === 'string' ? code : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** Summary shown while the first page of a new batch loads. */
-function pendingSummary(batch: ImportBatch): ImportBatchDetails['summary'] {
-  return {
-    effects: [],
-    duplicates: { exact: 0, keptExisting: 0, suspected: 0, undecided: 0 },
-    excluded: 0,
-    invalid: batch.totals.invalid,
-    rows: batch.totals.rows,
-    valid: batch.totals.valid,
-  };
-}
 
 /** Header names (row 1) of the sheet the batch was mapped from, if known. */
 function previewColumnNames(
@@ -146,8 +138,19 @@ export function ImportWizard(): ReactNode {
     useState<TemplateFeedback | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [uploading, setUploading] = useState(false);
+  /** Uploads still running for a file the owner has already replaced. */
+  const [replacedUploads, setReplacedUploads] = useState(0);
   const [sendError, setSendError] = useState<string | null>(null);
+  /** The batch in the preview step, known before its rows and summary. */
+  const [openBatch, setOpenBatch] = useState<ImportBatch | null>(null);
+  /** What the API returned for that batch; null until it has loaded. */
   const [details, setDetails] = useState<ImportBatchDetails | null>(null);
+  const [inactive, setInactive] = useState<ReadonlyMap<string, Account>>(
+    new Map(),
+  );
+  const [inactiveState, setInactiveState] = useState<LoadState>('loading');
+  /** Reads the history again when a batch was created out of its sight. */
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [offset, setOffset] = useState(0);
   const [rowsState, setRowsState] = useState<LoadState>('ready');
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -176,8 +179,23 @@ export function ImportWizard(): ReactNode {
   const alertRef = useRef<HTMLParagraphElement>(null);
   /** One key per send attempt; kept for a retry of that same attempt. */
   const uploadKeyRef = useRef<string | null>(null);
+  /** The upload in flight; `replaced` once another file was chosen. */
+  const uploadRef = useRef({ replaced: false });
   /** The batch an "Alterar mapeamento" replaces, discarded after the resend. */
   const replacedBatchRef = useRef<string | null>(null);
+  /**
+   * Counts what the owner has opened: a file, a mapping or a batch. A
+   * response asked for in an earlier visit must not touch the screen.
+   */
+  const visitRef = useRef(0);
+  /** Counts mapping changes and sends: a template saved before one is late. */
+  const draftRevisionRef = useRef(0);
+  /** Only the latest rows request of a visit may change the preview. */
+  const rowsRequestRef = useRef(0);
+  /** Offset of the latest rows request: what a retry asks for again. */
+  const rowsOffsetRef = useRef(0);
+  const inactiveRef = useRef<ReadonlyMap<string, Account>>(new Map());
+  const inactiveBusyRef = useRef(false);
 
   const expire = useCallback((status: number): boolean => {
     if (status !== 401 && status !== 403) return false;
@@ -185,6 +203,7 @@ export function ImportWizard(): ReactNode {
     setAccounts([]);
     setInspection(null);
     setDraft(null);
+    setOpenBatch(null);
     setDetails(null);
     setTemplates([]);
     return true;
@@ -211,6 +230,26 @@ export function ImportWizard(): ReactNode {
     }
   }, [expire]);
 
+  /** Archived and trashed accounts, read only when an import needs them. */
+  const loadInactive = useCallback(async (): Promise<void> => {
+    if (inactiveBusyRef.current) return;
+    inactiveBusyRef.current = true;
+    setInactiveState('loading');
+    const { accounts: found, complete } = await readInactiveAccounts();
+    inactiveBusyRef.current = false;
+    inactiveRef.current = new Map([...inactiveRef.current, ...found]);
+    setInactive(inactiveRef.current);
+    setInactiveState(complete ? 'ready' : 'unavailable');
+  }, []);
+
+  const needAccounts = useCallback(
+    (accountIds: readonly string[]): void => {
+      if (accountIds.some((item) => !inactiveRef.current.has(item)))
+        void loadInactive();
+    },
+    [loadInactive],
+  );
+
   const loadTemplates = useCallback(async (): Promise<void> => {
     setTemplatesState('loading');
     try {
@@ -233,6 +272,14 @@ export function ImportWizard(): ReactNode {
   useEffect(() => {
     void loadAccounts();
   }, [loadAccounts]);
+
+  // A resumed preview may belong to an account that is no longer active.
+  const openAccountId = openBatch?.accountId;
+  useEffect(() => {
+    if (openAccountId === undefined || accountsState !== 'ready') return;
+    if (accounts.some(({ account }) => account.id === openAccountId)) return;
+    void loadInactive();
+  }, [accounts, accountsState, loadInactive, openAccountId]);
 
   useEffect(() => {
     const target =
@@ -272,13 +319,32 @@ export function ImportWizard(): ReactNode {
     setSendError(null);
   }
 
+  /** Whatever was still loading belongs to what the owner just left. */
+  function beginVisit(): void {
+    visitRef.current += 1;
+    setInspecting(false);
+    setUploading(false);
+  }
+
+  function replaceDraft(next: MappingDraft | null): void {
+    draftRevisionRef.current += 1;
+    setDraft(next);
+  }
+
   function chooseFile(next: File | null): void {
+    // Another statement does not replace the batch whose mapping was reopened.
+    replacedBatchRef.current = null;
+    beginVisit();
     newAttempt();
     setNotice(null);
+    if (uploading) {
+      uploadRef.current.replaced = true;
+      setReplacedUploads((count) => count + 1);
+    }
     setFile(next);
     setChooseError(next === null ? null : fileProblem(next));
     setInspection(null);
-    setDraft(null);
+    replaceDraft(null);
     setIssues([]);
     setAppliedTemplate(null);
     setTemplateFeedback(null);
@@ -306,6 +372,8 @@ export function ImportWizard(): ReactNode {
     }
     setChooseError(null);
     setInspecting(true);
+    const visit = visitRef.current;
+    const left = (): boolean => visit !== visitRef.current;
     try {
       const form = new FormData();
       form.append('file', file, file.name);
@@ -314,18 +382,15 @@ export function ImportWizard(): ReactNode {
         cache: 'no-store',
         method: 'POST',
       });
-      if (expire(response.status)) return;
+      if (left() || expire(response.status)) return;
       if (!response.ok) {
-        setChooseError(
-          importErrorMessage(
-            'inspect',
-            response.status,
-            await errorCode(response),
-          ),
-        );
+        const code = await publicErrorCode(response);
+        if (!left())
+          setChooseError(importErrorMessage('inspect', response.status, code));
         return;
       }
       const data: unknown = await response.json();
+      if (left()) return;
       if (!isInspection(data)) {
         setChooseError(importErrorMessage('inspect', 503));
         return;
@@ -340,7 +405,7 @@ export function ImportWizard(): ReactNode {
       setAppliedTemplate(null);
       setTemplateFeedback(null);
       if (data.mappingApplicable) {
-        setDraft(
+        replaceDraft(
           draftFromMapping(
             data.suggestedMapping,
             data.format === 'xlsx' ? (data.sheets[0]?.name ?? null) : null,
@@ -348,19 +413,19 @@ export function ImportWizard(): ReactNode {
         );
         void loadTemplates();
       } else {
-        setDraft(null);
+        replaceDraft(null);
       }
       setPhase('mapping');
     } catch {
-      setChooseError(importErrorMessage('inspect', 503));
+      if (!left()) setChooseError(importErrorMessage('inspect', 503));
     } finally {
-      setInspecting(false);
+      if (!left()) setInspecting(false);
     }
   }
 
   function changeDraft(next: MappingDraft): void {
     newAttempt();
-    setDraft(next);
+    replaceDraft(next);
     setIssues([]);
     setAppliedTemplate(null);
     setTemplateFeedback(null);
@@ -379,7 +444,7 @@ export function ImportWizard(): ReactNode {
       return;
     }
     newAttempt();
-    setDraft(applied.draft);
+    replaceDraft(applied.draft);
     setIssues([]);
     setAppliedTemplate(template);
     setTemplateFeedback({
@@ -401,6 +466,9 @@ export function ImportWizard(): ReactNode {
     }
     setSavingTemplate(true);
     setTemplateFeedback(null);
+    const visit = visitRef.current;
+    const revision = draftRevisionRef.current;
+    const left = (): boolean => visit !== visitRef.current;
     try {
       const response = await fetch('/api/import-mapping-templates', {
         body: JSON.stringify({
@@ -414,37 +482,45 @@ export function ImportWizard(): ReactNode {
       });
       if (expire(response.status)) return false;
       if (!response.ok) {
-        setTemplateFeedback({
-          kind: 'error',
-          text: importErrorMessage(
-            'template',
-            response.status,
-            await errorCode(response),
-          ),
-        });
+        const code = await publicErrorCode(response);
+        if (!left())
+          setTemplateFeedback({
+            kind: 'error',
+            text: importErrorMessage('template', response.status, code),
+          });
         return false;
       }
       const created: unknown = await response.json();
       if (!isTemplate(created)) {
+        if (left()) return false;
         setTemplateFeedback({
           kind: 'error',
           text: importErrorMessage('template', 503),
         });
         return false;
       }
-      setTemplates((items) => [...items, created]);
-      setAppliedTemplate(created);
-      newAttempt();
+      // The list may have been read again meanwhile, with the new template.
+      setTemplates((items) => [
+        ...items.filter((item) => item.id !== created.id),
+        created,
+      ]);
+      if (left()) return true;
+      // The template holds the mapping as it was when the save started.
+      if (revision === draftRevisionRef.current) {
+        setAppliedTemplate(created);
+        newAttempt();
+      }
       setTemplateFeedback({
         kind: 'success',
         text: `Modelo “${created.name}” salvo.`,
       });
       return true;
     } catch {
-      setTemplateFeedback({
-        kind: 'error',
-        text: importErrorMessage('template', 503),
-      });
+      if (!left())
+        setTemplateFeedback({
+          kind: 'error',
+          text: importErrorMessage('template', 503),
+        });
       return false;
     } finally {
       setSavingTemplate(false);
@@ -457,16 +533,29 @@ export function ImportWizard(): ReactNode {
       nextOffset: number,
       quiet = false,
     ): Promise<boolean> => {
+      rowsRequestRef.current += 1;
+      const request = rowsRequestRef.current;
+      rowsOffsetRef.current = nextOffset;
+      const visit = visitRef.current;
+      const stale = (): boolean =>
+        visit !== visitRef.current || request !== rowsRequestRef.current;
+      // A quiet read may have replaced a visible one: that one ends too.
+      const fail = (): void => {
+        setRowsState((current) =>
+          quiet && current !== 'loading' ? current : 'unavailable',
+        );
+      };
       if (!quiet) setRowsState('loading');
       try {
         const response = await fetch(
           `/api/imports/${batchId}?offset=${String(nextOffset)}&limit=${String(ROWS_PAGE_SIZE)}`,
           { cache: 'no-store' },
         );
-        if (expire(response.status)) return false;
+        if (stale() || expire(response.status)) return false;
         const data: unknown = response.ok ? await response.json() : null;
-        if (!isBatchDetails(data)) {
-          if (!quiet) setRowsState('unavailable');
+        if (stale()) return false;
+        if (!isBatchDetails(data) || data.batch.id !== batchId) {
+          fail();
           return false;
         }
         setDetails(data);
@@ -485,7 +574,7 @@ export function ImportWizard(): ReactNode {
         }
         return true;
       } catch {
-        if (!quiet) setRowsState('unavailable');
+        if (!stale()) fail();
         return false;
       }
     },
@@ -508,8 +597,19 @@ export function ImportWizard(): ReactNode {
     }
   }
 
+  /** Shows a batch in the preview step and loads its rows and summary. */
+  async function openPreview(batch: ImportBatch): Promise<void> {
+    beginVisit();
+    resetReview();
+    setDetails(null);
+    setOffset(0);
+    setOpenBatch(batch);
+    setPhase('preview');
+    await loadRows(batch.id, 0);
+  }
+
   async function send(): Promise<void> {
-    if (uploading || file === null || inspection === null) return;
+    if (uploading || inspecting || file === null || inspection === null) return;
     setSendError(null);
     const form = new FormData();
     form.append('accountId', accountId);
@@ -530,7 +630,18 @@ export function ImportWizard(): ReactNode {
     form.append('file', file, file.name);
     const key = uploadKeyRef.current ?? crypto.randomUUID();
     uploadKeyRef.current = key;
+    draftRevisionRef.current += 1;
+    const upload = { replaced: false };
+    uploadRef.current = upload;
     setUploading(true);
+    const visit = visitRef.current;
+    const left = (): boolean => visit !== visitRef.current;
+    /** The batch exists, but the owner moved on: only the list shows it. */
+    const leftBehind = (): boolean => {
+      if (!left()) return false;
+      setHistoryRevision((value) => value + 1);
+      return true;
+    };
     try {
       const response = await fetch('/api/imports', {
         body: form,
@@ -538,18 +649,16 @@ export function ImportWizard(): ReactNode {
         headers: { 'Idempotency-Key': key },
         method: 'POST',
       });
+      if (response.ok ? leftBehind() : left()) return;
       if (expire(response.status)) return;
       if (!response.ok) {
-        setSendError(
-          importErrorMessage(
-            'upload',
-            response.status,
-            await errorCode(response),
-          ),
-        );
+        const code = await publicErrorCode(response);
+        if (!left())
+          setSendError(importErrorMessage('upload', response.status, code));
         return;
       }
       const batch: unknown = await response.json();
+      if (leftBehind()) return;
       if (!isBatch(batch)) {
         setSendError(importErrorMessage('upload', 503));
         return;
@@ -560,38 +669,35 @@ export function ImportWizard(): ReactNode {
       let replacedKept = false;
       if (replaced !== null && replaced !== batch.id)
         replacedKept = !(await discardQuietly(replaced));
+      if (leftBehind()) return;
       setPreviewError(
         replacedKept
           ? 'A prévia anterior não pôde ser descartada; ela expira sozinha e não altera saldos.'
           : null,
       );
-      resetReview();
-      setDetails({
-        batch,
-        rows: { items: [], limit: ROWS_PAGE_SIZE, offset: 0, totalCount: 0 },
-        summary: pendingSummary(batch),
-      });
-      setPhase('preview');
-      await loadRows(batch.id, 0);
+      await openPreview(batch);
     } catch {
-      setSendError(importErrorMessage('upload', 503));
+      if (!left()) setSendError(importErrorMessage('upload', 503));
     } finally {
-      setUploading(false);
+      if (!left()) setUploading(false);
+      if (upload.replaced) setReplacedUploads((count) => count - 1);
     }
   }
 
   function changeMapping(): void {
-    if (details === null) return;
-    replacedBatchRef.current = details.batch.id;
+    if (openBatch === null) return;
+    replacedBatchRef.current = openBatch.id;
+    beginVisit();
     newAttempt();
     resetReview();
+    setOpenBatch(null);
     setDetails(null);
     setPreviewError(null);
     setPhase('mapping');
   }
 
   async function discard(): Promise<void> {
-    if (details === null || discarding) return;
+    if (openBatch === null || discarding) return;
     if (
       !window.confirm(
         'Descartar esta importação? As linhas da prévia serão apagadas e nada será lançado.',
@@ -601,7 +707,7 @@ export function ImportWizard(): ReactNode {
     setDiscarding(true);
     setPreviewError(null);
     try {
-      const response = await fetch(`/api/imports/${details.batch.id}/discard`, {
+      const response = await fetch(`/api/imports/${openBatch.id}/discard`, {
         body: '{}',
         cache: 'no-store',
         headers: { 'Content-Type': 'application/json' },
@@ -616,6 +722,7 @@ export function ImportWizard(): ReactNode {
       }
       replacedBatchRef.current = null;
       resetReview();
+      setOpenBatch(null);
       setDetails(null);
       chooseFile(null);
       if (fileInputRef.current !== null) fileInputRef.current.value = '';
@@ -660,6 +767,8 @@ export function ImportWizard(): ReactNode {
     if (details === null || reviewBusy) return null;
     const { batch } = details;
     const base = `/api/imports/${batch.id}/rows/${row.id}`;
+    const visit = visitRef.current;
+    const left = (): boolean => visit !== visitRef.current;
     setReviewBusy(true);
     setFeedback(null);
     try {
@@ -674,22 +783,25 @@ export function ImportWizard(): ReactNode {
           method: action === 'edit' ? 'PUT' : 'POST',
         },
       );
-      if (expire(response.status)) return null;
+      if (left() || expire(response.status)) return null;
       if (!response.ok) {
         const message = reviewErrorMessage(
           action,
           response.status,
-          await errorCode(response),
+          await publicErrorCode(response),
         );
+        if (left()) return null;
         if (reloadsAfter(response.status)) {
           setEditingRowId(null);
           setDecidingRowId(null);
           await loadRows(batch.id, offset);
+          if (left()) return null;
         }
         setFeedback({ focus: true, kind: 'error', text: message });
         return null;
       }
       const data: unknown = await response.json();
+      if (left()) return null;
       if (!isRowReview(data)) {
         setFeedback({
           focus: true,
@@ -701,6 +813,7 @@ export function ImportWizard(): ReactNode {
       applyReview(data);
       return data;
     } catch {
+      if (left()) return null;
       setFeedback({
         focus: true,
         kind: 'error',
@@ -722,20 +835,23 @@ export function ImportWizard(): ReactNode {
    * rows of this page may have gained or lost a suspicion (or a decision),
    * so the page is re-read quietly when the batch has or had duplicates
    * (focus stays where the caller puts it; rows keep their keys).
+   * False when the owner left the batch meanwhile.
    */
   async function refreshSuspicions(
     hadDuplicates: boolean,
     result: ImportRowReview,
-  ): Promise<void> {
+  ): Promise<boolean> {
+    const visit = visitRef.current;
     if (hadDuplicates || hasSuspicions(result.summary))
       await loadRows(result.batch.id, offset, true);
+    return visit === visitRef.current;
   }
 
   async function saveRow(row: ImportRow, values: EditValues): Promise<void> {
     const hadDuplicates = details !== null && hasSuspicions(details.summary);
     const result = await review(row, 'edit', values);
     if (result === null) return;
-    await refreshSuspicions(hadDuplicates, result);
+    if (!(await refreshSuspicions(hadDuplicates, result))) return;
     const label = `Linha ${String(result.row.rowNumber)}`;
     if (result.row.errors.length === 0) {
       setEditingRowId(null);
@@ -764,7 +880,7 @@ export function ImportWizard(): ReactNode {
     if (result.row.excluded && editingRowId === row.id) setEditingRowId(null);
     if (result.row.excluded && decidingRowId === row.id) setDecidingRowId(null);
     // The toggled button keeps focus while the page is re-read.
-    await refreshSuspicions(hadDuplicates, result);
+    if (!(await refreshSuspicions(hadDuplicates, result))) return;
     setFeedback({
       // The toggled button stays unless the filter hides the row (R-02).
       focus: leavesFilteredView(result.row, filter),
@@ -786,7 +902,7 @@ export function ImportWizard(): ReactNode {
     const result = await review(row, 'decide', { decision, reason });
     if (result === null) return;
     setDecidingRowId(null);
-    await refreshSuspicions(hadDuplicates, result);
+    if (!(await refreshSuspicions(hadDuplicates, result))) return;
     setFeedback({
       focus: true,
       kind: 'success',
@@ -818,8 +934,12 @@ export function ImportWizard(): ReactNode {
       () => crypto.randomUUID(),
     );
     confirmKeyRef.current = key;
+    // A quiet read still on the way would report the batch as it was.
+    rowsRequestRef.current += 1;
     setConfirming(true);
     setConfirmError(null);
+    const visit = visitRef.current;
+    const left = (): boolean => visit !== visitRef.current;
     try {
       const response = await fetch(`/api/imports/${batch.id}/confirm`, {
         body: JSON.stringify({ version: key.version }),
@@ -830,16 +950,18 @@ export function ImportWizard(): ReactNode {
         },
         method: 'POST',
       });
-      if (expire(response.status)) return;
+      if (left() || expire(response.status)) return;
       if (!response.ok) {
         const message = reviewErrorMessage(
           'confirm',
           response.status,
-          await errorCode(response),
+          await publicErrorCode(response),
         );
+        if (left()) return;
         if (reloadsAfter(response.status)) {
           setConfirmOpen(false);
           await loadRows(batch.id, offset);
+          if (left()) return;
           setFeedback({ focus: true, kind: 'error', text: message });
           return;
         }
@@ -847,7 +969,8 @@ export function ImportWizard(): ReactNode {
         return;
       }
       const data: unknown = await response.json();
-      if (!isConfirmation(data)) {
+      if (left()) return;
+      if (!isConfirmation(data) || data.batch.id !== batch.id) {
         setConfirmError(reviewErrorMessage('confirm', 503));
         return;
       }
@@ -855,7 +978,9 @@ export function ImportWizard(): ReactNode {
       replacedBatchRef.current = null;
       setConfirmOpen(false);
       setDetails((current) =>
-        current === null ? current : { ...current, batch: data.batch },
+        current?.batch.id === batch.id
+          ? { ...current, batch: data.batch }
+          : current,
       );
       setConfirmed({
         accountId: data.batch.accountId,
@@ -865,7 +990,7 @@ export function ImportWizard(): ReactNode {
       });
       setPhase('done');
     } catch {
-      setConfirmError(reviewErrorMessage('confirm', 503));
+      if (!left()) setConfirmError(reviewErrorMessage('confirm', 503));
     } finally {
       setConfirming(false);
     }
@@ -873,25 +998,42 @@ export function ImportWizard(): ReactNode {
 
   function startOver(): void {
     resetReview();
+    setOpenBatch(null);
     setDetails(null);
     chooseFile(null);
     if (fileInputRef.current !== null) fileInputRef.current.value = '';
     headingRef.current?.focus();
   }
 
+  /**
+   * Back to a preview left open; its file is gone, so no remapping. The
+   * account chosen for the next upload stays as the owner left it.
+   */
+  function resume(batch: ImportBatch): void {
+    chooseFile(null);
+    if (fileInputRef.current !== null) fileInputRef.current.value = '';
+    replacedBatchRef.current = null;
+    setPreviewError(null);
+    void openPreview(batch);
+  }
+
   function accountName(accountIdToName: string): string {
     return (
-      accounts.find((item) => item.account.id === accountIdToName)?.account
-        .name ?? 'Conta da importação'
+      findAccount(accountIdToName, accounts, inactive)?.name ??
+      'Conta da importação'
     );
   }
 
   const blocker =
     details === null ? null : confirmBlocker(details.batch, details.summary);
 
-  const selectedAccount = accounts.find(
-    (item) => item.account.id === accountId,
-  );
+  const shownBatch = details?.batch ?? openBatch;
+  const shownAccount =
+    shownBatch === null
+      ? null
+      : findAccount(shownBatch.accountId, accounts, inactive);
+  const accountWarning = inactiveAccountWarning(shownAccount);
+  const namesState = accountsState === 'ready' ? inactiveState : accountsState;
 
   return (
     <div className="site-shell forecast-shell">
@@ -938,6 +1080,11 @@ export function ImportWizard(): ReactNode {
             Você não tem acesso a esta importação.
           </p>
         )}
+        {replacedUploads > 0 && access === 'ok' && (
+          <p className="form-message" role="status">
+            {PREVIOUS_UPLOAD_NOTE}
+          </p>
+        )}
         {notice !== null && access === 'ok' && (
           <p className="form-message" role="status">
             {notice}
@@ -967,6 +1114,11 @@ export function ImportWizard(): ReactNode {
               <Link href={`/contas/${confirmed.accountId}/movimentacoes`}>
                 Ver o extrato da conta
               </Link>
+              {details !== null && (
+                <Link href={`/importacoes/${details.batch.id}/reverter`}>
+                  Ver impacto e reverter a importação
+                </Link>
+              )}
               <button onClick={startOver} type="button">
                 Importar outro arquivo
               </button>
@@ -983,7 +1135,14 @@ export function ImportWizard(): ReactNode {
             {accountsState === 'unavailable' && (
               <p role="alert">
                 Não foi possível carregar as contas.{' '}
-                <button onClick={() => void loadAccounts()} type="button">
+                <button
+                  onClick={() => {
+                    // The button goes away while the accounts load.
+                    headingRef.current?.focus();
+                    void loadAccounts();
+                  }}
+                  type="button"
+                >
                   Tentar novamente
                 </button>
               </p>
@@ -1003,6 +1162,7 @@ export function ImportWizard(): ReactNode {
               >
                 <label htmlFor={`${id}-account`}>Conta</label>
                 <select
+                  disabled={uploading}
                   id={`${id}-account`}
                   onChange={(event) => {
                     newAttempt();
@@ -1042,7 +1202,7 @@ export function ImportWizard(): ReactNode {
                 <button
                   aria-busy={inspecting}
                   className="primary-action"
-                  disabled={inspecting}
+                  disabled={inspecting || uploading}
                   type="submit"
                 >
                   {inspecting ? 'Analisando arquivo…' : 'Analisar arquivo'}
@@ -1050,6 +1210,19 @@ export function ImportWizard(): ReactNode {
               </form>
             )}
           </section>
+        )}
+
+        {access === 'ok' && phase === 'choose' && (
+          <ImportHistoryList
+            accounts={accounts}
+            accountsReady={accountsState === 'ready'}
+            inactive={inactive}
+            namesState={namesState}
+            onAccountsNeeded={needAccounts}
+            onExpire={expire}
+            onResume={resume}
+            revision={historyRevision}
+          />
         )}
 
         {access === 'ok' && phase === 'mapping' && inspection !== null && (
@@ -1066,7 +1239,10 @@ export function ImportWizard(): ReactNode {
                 issues={issues}
                 onApplyTemplate={applyTemplate}
                 onChange={changeDraft}
-                onRetryTemplates={() => void loadTemplates()}
+                onRetryTemplates={() => {
+                  mappingHeadingRef.current?.focus();
+                  void loadTemplates();
+                }}
                 onSaveTemplate={saveTemplate}
                 savingTemplate={savingTemplate}
                 templateFeedback={templateFeedback}
@@ -1088,7 +1264,7 @@ export function ImportWizard(): ReactNode {
             <button
               aria-busy={uploading}
               className="primary-action"
-              disabled={uploading}
+              disabled={uploading || inspecting}
               onClick={() => void send()}
               type="button"
             >
@@ -1097,79 +1273,124 @@ export function ImportWizard(): ReactNode {
           </section>
         )}
 
-        {access === 'ok' && phase === 'preview' && details !== null && (
+        {access === 'ok' && phase === 'preview' && shownBatch !== null && (
           <section aria-labelledby={`${id}-preview`}>
             <h2 id={`${id}-preview`} ref={previewHeadingRef} tabIndex={-1}>
               3. Prévia da importação
             </h2>
-            {selectedAccount !== undefined && (
-              <p>Conta: {selectedAccount.account.name}</p>
+            <p>
+              Conta: {accountLabel(shownAccount, namesState)}
+              {shownAccount === null &&
+                accountsState === 'ready' &&
+                inactiveState === 'unavailable' && (
+                  <>
+                    {' '}
+                    <button
+                      onClick={() => {
+                        previewHeadingRef.current?.focus();
+                        void loadInactive();
+                      }}
+                      type="button"
+                    >
+                      Carregar o nome de novo
+                    </button>
+                  </>
+                )}
+            </p>
+            {accountWarning !== null && shownBatch.status === 'preview' && (
+              <p className="form-message warning">
+                {accountWarning} <Link href="/contas">Abrir Contas</Link>
+              </p>
             )}
+            {inspection === null &&
+              shownBatch.mapping !== null &&
+              canChangeMapping(shownBatch.status) && (
+                <p className="field-note">{REMAP_NOTE}</p>
+              )}
             {rowsState === 'loading' && <p role="status">Carregando linhas…</p>}
             {rowsState === 'unavailable' && (
               <p role="alert">
                 Não foi possível carregar as linhas da prévia.{' '}
                 <button
-                  onClick={() => void loadRows(details.batch.id, offset)}
+                  disabled={reviewBusy || confirming}
+                  onClick={() => {
+                    previewHeadingRef.current?.focus();
+                    void loadRows(shownBatch.id, rowsOffsetRef.current);
+                  }}
                   type="button"
                 >
                   Tentar novamente
                 </button>
               </p>
             )}
-            <BatchPreview
-              accountName={accountName}
-              columnNames={previewColumnNames(inspection, details)}
-              details={details}
-              editRevision={editRevision}
-              editingRowId={editingRowId}
-              feedback={feedback}
-              feedbackRef={feedbackRef}
-              ids={reviewIds}
-              loadingRows={rowsState === 'loading'}
-              offset={offset}
-              decidingRowId={decidingRowId}
-              filter={filter}
-              onCancelDecide={() => {
-                setDecidingRowId(null);
-              }}
-              onCancelEdit={() => {
-                setEditingRowId(null);
-              }}
-              onDecide={decideDuplicate}
-              onFilterChange={setFilter}
-              onPage={(next) => {
-                setEditingRowId(null);
-                setDecidingRowId(null);
-                void loadRows(details.batch.id, next);
-              }}
-              onSaveRow={saveRow}
-              onStartEdit={(rowId) => {
-                setFeedback(null);
-                setConfirmOpen(false);
-                setDecidingRowId(null);
-                setEditingRowId(rowId);
-              }}
-              onStartDecide={(rowId) => {
-                setFeedback(null);
-                setConfirmOpen(false);
-                setEditingRowId(null);
-                setDecidingRowId(rowId);
-              }}
-              onToggleExclusion={toggleExclusion}
-              reviewBusy={reviewBusy || confirming}
-              templateName={
-                templates.find(
-                  (template) => template.id === details.batch.mappingTemplateId,
-                )?.name ?? null
-              }
-            />
+            {details === null && (
+              <dl className="import-summary">
+                <div>
+                  <dt>Arquivo</dt>
+                  <dd>{shownBatch.fileName}</dd>
+                </div>
+                <div>
+                  <dt>Situação</dt>
+                  <dd>{statusLabel(shownBatch.status)}</dd>
+                </div>
+              </dl>
+            )}
+            {details !== null && (
+              <BatchPreview
+                accountName={accountName}
+                columnNames={previewColumnNames(inspection, details)}
+                details={details}
+                editRevision={editRevision}
+                editingRowId={editingRowId}
+                feedback={feedback}
+                feedbackRef={feedbackRef}
+                ids={reviewIds}
+                loadingRows={rowsState === 'loading'}
+                offset={offset}
+                decidingRowId={decidingRowId}
+                filter={filter}
+                onCancelDecide={() => {
+                  setDecidingRowId(null);
+                }}
+                onCancelEdit={() => {
+                  setEditingRowId(null);
+                }}
+                onDecide={decideDuplicate}
+                onFilterChange={setFilter}
+                onPage={(next) => {
+                  setEditingRowId(null);
+                  setDecidingRowId(null);
+                  void loadRows(details.batch.id, next);
+                }}
+                onSaveRow={saveRow}
+                onStartEdit={(rowId) => {
+                  setFeedback(null);
+                  setConfirmOpen(false);
+                  setDecidingRowId(null);
+                  setEditingRowId(rowId);
+                }}
+                onStartDecide={(rowId) => {
+                  setFeedback(null);
+                  setConfirmOpen(false);
+                  setEditingRowId(null);
+                  setDecidingRowId(rowId);
+                }}
+                onToggleExclusion={toggleExclusion}
+                reviewBusy={reviewBusy || confirming || rowsState === 'loading'}
+                templateName={
+                  templates.find(
+                    (template) =>
+                      template.id === details.batch.mappingTemplateId,
+                  )?.name ?? null
+                }
+              />
+            )}
             {previewError !== null && (
               <p className="form-message error" role="alert">
                 {previewError}
               </p>
             )}
-            {details.batch.status === 'preview' &&
+            {details?.batch.status === 'preview' &&
               rowsState !== 'loading' &&
               !confirmOpen && (
                 <div className="import-confirm-open">
@@ -1199,12 +1420,12 @@ export function ImportWizard(): ReactNode {
                   </button>
                 </div>
               )}
-            {details.batch.status === 'preview' && confirmOpen && (
+            {details?.batch.status === 'preview' && confirmOpen && (
               <ConfirmStep
                 accountName={accountName}
                 batch={details.batch}
                 blocker={blocker}
-                busy={confirming || reviewBusy}
+                busy={confirming || reviewBusy || rowsState === 'loading'}
                 confirming={confirming}
                 error={confirmError}
                 ids={reviewIds}
@@ -1215,7 +1436,7 @@ export function ImportWizard(): ReactNode {
             )}
             <div className="account-filters">
               {inspection?.mappingApplicable === true &&
-                details.batch.status !== 'confirmed' && (
+                canChangeMapping(shownBatch.status) && (
                   <button
                     disabled={discarding || confirming}
                     onClick={changeMapping}
@@ -1224,8 +1445,8 @@ export function ImportWizard(): ReactNode {
                     Alterar mapeamento
                   </button>
                 )}
-              {(details.batch.status === 'preview' ||
-                details.batch.status === 'failed') && (
+              {(shownBatch.status === 'preview' ||
+                shownBatch.status === 'failed') && (
                 <button
                   aria-busy={discarding}
                   disabled={discarding || confirming}
@@ -1233,6 +1454,20 @@ export function ImportWizard(): ReactNode {
                   type="button"
                 >
                   {discarding ? 'Descartando…' : 'Descartar'}
+                </button>
+              )}
+              {inspection === null && shownBatch.status !== 'reversed' && (
+                <button
+                  disabled={discarding || confirming || reviewBusy}
+                  onClick={startOver}
+                  type="button"
+                >
+                  Voltar às importações
+                </button>
+              )}
+              {shownBatch.status === 'reversed' && (
+                <button onClick={startOver} type="button">
+                  Importar outro arquivo
                 </button>
               )}
             </div>

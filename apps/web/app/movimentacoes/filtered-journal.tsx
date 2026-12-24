@@ -11,6 +11,7 @@ import {
 } from 'react';
 
 import { parseCounterparties } from '../entidades/counterparty-contract';
+import { displayDescription } from '../transactions/transaction-description';
 
 import {
   categoryTree,
@@ -716,7 +717,8 @@ export function FilteredJournal({
             <section aria-label="Movimentações" className="temporal-days">
               <ol className="journal-items">
                 {listing.items.map((item) => {
-                  const description = item.description?.trim() ?? '';
+                  const description =
+                    displayDescription(item.description)?.trim() ?? '';
                   const label =
                     description !== ''
                       ? description

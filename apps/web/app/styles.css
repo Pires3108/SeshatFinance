@@ -178,7 +178,8 @@ button:focus-visible {
 .primary-action:hover {
   background: #10534d;
 }
-.primary-action:disabled {
+.primary-action:disabled,
+.import-confirm .primary-action[aria-disabled='true'] {
   opacity: 0.7;
   cursor: wait;
 }
@@ -1218,6 +1219,41 @@ li[tabindex='-1']:focus {
 .import-duplicate textarea {
   min-height: 4rem;
   font: inherit;
+}
+/* What prevents a reversal (US-080): imported text may be one long token. */
+.import-dependencies {
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.import-dependencies h4 {
+  margin: 0;
+  font-size: 1rem;
+}
+.import-dependencies p {
+  margin: 0.4rem 0;
+}
+.import-dependencies > li + li {
+  margin-top: 1.25rem;
+}
+.import-dependencies ul {
+  padding-left: 1.1rem;
+}
+.import-dependencies ul a {
+  display: inline-block;
+  padding: 0.35rem 0;
+}
+/* Import history (US-080): one date per line; long file names wrap. */
+.import-history td[data-label='Datas'] > span {
+  display: block;
+}
+.forecast-page .import-history th[scope='row'] {
+  overflow-wrap: anywhere;
+}
+.import-history a {
+  display: inline-block;
+  padding: 0.35rem 0;
 }
 
 /* Sessões ativas (US-091): "Esta sessão" is written out, never color alone. */

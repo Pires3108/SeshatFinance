@@ -19,6 +19,7 @@ import {
   uuid,
   type Transaction,
 } from '../../../transactions/transaction-contract';
+import { displayDescription } from '../../../transactions/transaction-description';
 import {
   FORECAST_CONFLICT_HINT,
   FORECAST_RESTORE_HINT,
@@ -584,7 +585,7 @@ export function TransactionJournal({
                   </h3>
                   <p>
                     {new Date(item.occurredAt).toLocaleString('pt-BR')} ·{' '}
-                    {item.description ?? 'Sem descrição'}
+                    {displayDescription(item.description) ?? 'Sem descrição'}
                     {item.lifecycle === 'archived' && ' · Arquivada'}
                     {item.lifecycle === 'trashed' && ' · Na lixeira'}
                   </p>
