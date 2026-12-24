@@ -83,7 +83,7 @@ Aprovadas em 24/12/2026.
 | -------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | Conciliação                | um ajuste de saldo posterior na mesma conta impede a reversão | vale para qualquer data do ajuste                                              |
 | Lançamentos editados       | também são revertidos, com aviso de quantos                   | `entries.editedCount`; as revisões ficam                                       |
-| Linha pulada em outro lote | não é recriada                                                | sem aviso por enquanto; o aviso vai para o backlog                             |
+| Linha pulada em outro lote | não é recriada                                                | sem aviso por enquanto; o aviso está no backlog (SESHAT-145)                   |
 | Reversão sem volta         | é definitiva, inclusive para o que já estava na lixeira       | exceção aos 30 dias da RN-046; o caminho de volta é importar o arquivo de novo |
 | Confirmação                | o titular digita a quantidade de lançamentos a reverter       | `confirmedCount`, conferido no servidor, como na RII-026                       |
 | Resolver um vínculo        | mover o reembolso ou o ajuste para a lixeira basta            | não exige compensação (RII-014)                                                |
@@ -92,7 +92,7 @@ Aprovadas em 24/12/2026.
 ## Consequências e limites conhecidos
 
 - Um ajuste de saldo ainda pode receber 409 sem que o saldo tenha mudado, se duas gravações seguidas do titular coincidirem com as duas tentativas.
-- Se outro lote pulou uma linha (`keep_existing`) por causa de um lançamento revertido, o fato pode sumir dos dois lotes, e ainda não há aviso.
+- Se outro lote pulou uma linha (`keep_existing`) por causa de um lançamento revertido, o fato pode sumir dos dois lotes. O aviso ao titular está no backlog (SESHAT-145).
 - Todo novo módulo que referencie lançamentos precisa ser classificado no catálogo.
 - Um reembolso que está na lixeira quando a despesa é eliminada fica preso nela: não pode ser restaurado nem eliminado, porque a RII-026 exclui itens com reembolso. Ele não afeta saldos.
 - Um ajuste de saldo na lixeira pode ser restaurado depois da reversão. Ele volta a contar com o valor calculado sobre o saldo antigo.
