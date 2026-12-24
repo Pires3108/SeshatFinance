@@ -335,6 +335,46 @@ describe('authorized export in PostgreSQL (US-082, INV-035)', () => {
     ).toEqual([]);
   });
 
+  it('exports the notice preferences in JSON and CSV, and no notice', async () => {
+    const input = { sets: ['notification_preferences'] };
+    const { data, text } = await exportJson(prefixA, input);
+    const updatedAt = created.toISOString();
+    expect(data).toEqual({
+      notification_preferences: [
+        {
+          card_invoice: false,
+          goal: true,
+          inclusion: 'selected',
+          negative_balance: true,
+          obligation: true,
+          updated_at: updatedAt,
+        },
+      ],
+    });
+    expect(text).not.toContain(uid(prefixA, n.owner));
+    const csvOf = (prefix: string): Promise<string> =>
+      run(prefix, input, async (built) => {
+        const file = serializeExportCsv(built).find(
+          ({ name }) => name === 'notification_preferences.csv',
+        );
+        return file === undefined ? '' : joined(file.chunks());
+      });
+    const header =
+      'negative_balance,card_invoice,obligation,goal,updated_at,updated_at_br,inclusion';
+    const [first, row = ''] = (await csvOf(prefixA)).split('\r\n');
+    expect(first).toBe(header);
+    expect(row.startsWith(`true,false,true,true,${updatedAt},`)).toBe(true);
+    // A holder who never changed them has no row, and the set stays valid.
+    const untouched = '9999eeee';
+    await prisma().userProfile.create({
+      data: { id: uid(untouched, n.owner), updatedAt: created },
+    });
+    expect((await exportJson(untouched, input)).data).toEqual({
+      notification_preferences: [],
+    });
+    expect(await csvOf(untouched)).toBe(`${header}\r\n`);
+  });
+
   it('answers a foreign filter id exactly like an unknown one', async () => {
     const failures = await Promise.all(
       [uid(prefixB, n.account), randomUUID()].map((id) =>
@@ -783,6 +823,17 @@ async function seed(prisma: PrismaClient, prefix: string): Promise<void> {
       day: 25,
       month: 1,
       name: 'Feriado sintético',
+    },
+  });
+  await prisma.notificationPreferences.create({
+    data: {
+      cardInvoice: false,
+      goal: true,
+      negativeBalance: true,
+      obligation: true,
+      ownerId,
+      updatedAt: created,
+      version: 2,
     },
   });
   await prisma.manualExchangeQuoteVersion.create({

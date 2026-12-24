@@ -53,12 +53,17 @@ const treatments: Readonly<Record<string, Treatment>> = {
   },
   UserTimeZoneChange: { set: 'time_zone_changes' },
   BackgroundJob: { excluded: 'technical queue of the worker (ADR-053)' },
+  ExportRequest: { excluded: 'the export request itself (ADR-062)' },
+  ExportFileChunk: { excluded: 'temporary encrypted export file (ADR-062)' },
   NotificationMark: { excluded: 'technical control of notices (ADR-067)' },
   Notification: { excluded: 'notice kept for 90 days, not a record (ADR-067)' },
   NotificationLaunchOwner: {
     excluded: 'technical control of the first check (ADR-068)',
   },
-  NotificationPreferences: { excluded: 'setting of the notices (ADR-067)' },
+  NotificationPreferences: {
+    omitted: versionControl,
+    set: 'notification_preferences',
+  },
   NotificationPreferenceChange: { excluded: 'audit (ADR-067)' },
   UserSession: { excluded: 'session secret' },
   SecurityEvent: { excluded: 'security audit (ADR-065)' },

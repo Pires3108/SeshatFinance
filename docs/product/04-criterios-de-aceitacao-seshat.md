@@ -124,7 +124,9 @@ Os critérios validam as jornadas críticas sem repetir cada requisito funcional
 ### CA-017 — Exportação
 
 **Dado** filtros e formato, **quando** a exportação terminar, **então** conterá apenas dados autorizados e filtrados, com datas brasileiras, valores precisos e UTF-8.  
-**Referências:** RF-081 a RF-084; RN-045.
+**Dado** um arquivo pronto, **quando** o titular perder o acesso ao escopo ou passarem 24 horas, **então** o download será recusado.  
+**Dado** uma exportação em qualquer estado, **quando** o titular a excluir, **então** o arquivo e o registro serão apagados, os links deixarão de valer e a vaga será liberada.  
+**Referências:** RF-081 a RF-084; RN-045; RNF-011; INV-035; ADR-060, ADR-062.
 
 ### CA-018 — Pesquisa e painel
 

@@ -277,6 +277,21 @@ describe('JobWorker', () => {
     expect(events).toMatchObject([{ action: 'job_lease_lost' }]);
   });
 
+  it('tells the handler why it was interrupted', async () => {
+    queue.add();
+    const reasons: unknown[] = [];
+    const run = worker(async (execution) => {
+      try {
+        await untilAborted(execution);
+      } finally {
+        reasons.push(execution.signal.reason);
+      }
+    }).runOnce();
+    await vi.advanceTimersByTimeAsync(100_000);
+    await run;
+    expect(reasons).toMatchObject([{ abortCause: 'timeout' }]);
+  });
+
   it('gives up the lease when renewals fail until it expires', async () => {
     queue.add();
     queue.renewFails = true;
