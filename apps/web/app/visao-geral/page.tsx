@@ -32,6 +32,7 @@ export default async function WealthOverviewPage({
         <Link href="/contas">Contas</Link>
         <Link href="/previsoes">Previsões</Link>
         <Link href="/importacoes">Importações</Link>
+        <Link href="/exportacoes">Exportações</Link>
         <Link href="/entrar">Minha sessão</Link>
         <Link href="/pesquisa">Pesquisar</Link>
         <NotificationLink />

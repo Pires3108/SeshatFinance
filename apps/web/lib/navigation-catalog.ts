@@ -53,6 +53,12 @@ export const navigationCatalog: readonly NavigationEntry[] = [
     ],
   },
   {
+    route: '/exportacoes',
+    label: 'Exportar dados',
+    description: 'Cópia dos seus registros em CSV ou JSON para baixar.',
+    keywords: ['exportação', 'cópia', 'portabilidade', 'baixar', 'csv', 'json'],
+  },
+  {
     route: '/cartoes',
     label: 'Cartões',
     description: 'Cartões de crédito, compras, parcelas e faturas.',

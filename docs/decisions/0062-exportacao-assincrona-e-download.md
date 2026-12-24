@@ -4,7 +4,7 @@
 
 Aceita para a US-085 (SESHAT-101). O product owner aprovou em 24/12/2026 as regras RN-076 a RN-079 (ADR-060, RII-021), os limites, o armazenamento cifrado no PostgreSQL e a exclusão antes do prazo.
 
-**A funcionalidade continua desligada.** Ela só pode ser ligada em produção quando a emissão do link pedir a senha do titular, o que ainda não existe. Veja "Condição para ligar".
+**A funcionalidade continua desligada.** Ela só pode ser ligada em produção quando a emissão do link pedir a senha do titular, o que ainda não existe e cabe à US-089 (SESHAT-105). Veja "Condição para ligar".
 
 ## Contexto
 
@@ -49,14 +49,23 @@ Com suspeita de vazamento, não espere as 24 horas:
 
 Os arquivos cifrados com ela deixam de abrir já na etapa 1, e os links já emitidos deixam de valer. Sem a etapa 2, essas exportações continuariam aparecendo como prontas e ocupando o limite de 5 arquivos. Com ela, aparecem como falha (`file_unavailable`), deixam de contar e podem ser pedidas de novo. A chave nova precisa ter outro id, porque a etapa 2 apaga pelo id.
 
-**Download.** `POST /exports/:id/download-link` confere titular, estado, prazo, escopo e existência do arquivo, e devolve um link assinado que vale 60 segundos, sem passar da expiração do arquivo. `GET /exports/:id/file` exige as três coisas: a assinatura, a sessão do titular e a mesma conferência de autorização. Um link vazado não serve a outra pessoa, e revogar o acesso para os links já emitidos. A assinatura é HMAC-SHA256, com chave derivada da chave de cifra. Um download lento é interrompido quando o arquivo expira.
+**Download.** `POST /exports/:id/download-link` confere titular, estado, prazo, escopo e existência do arquivo, e devolve um link assinado que vale 60 segundos, sem passar da expiração do arquivo. `GET /exports/:id/file` exige as três coisas: a assinatura, a sessão do titular e a mesma conferência de autorização. Um link vazado não serve a outra pessoa, e revogar o acesso para os links já emitidos. A assinatura é HMAC-SHA256, com chave derivada da chave de cifra. Um download lento é interrompido quando o arquivo expira. A sessão, o titular e o escopo são conferidos só na abertura: um download já iniciado termina mesmo que o titular encerre todas as sessões ou perca o acesso durante a transferência. Depois da abertura, só a expiração e a exclusão da exportação o interrompem.
 
 **Exclusão pelo titular.** `DELETE /exports/:id` apaga, em uma única transação, o registro e as partes do arquivo, e grava o evento `export_deleted`. Vale em qualquer estado e responde 204.
 
 - Exportação inexistente, de outro titular ou já excluída recebe o mesmo 404. Repetir o pedido não muda nada nem gera outro evento.
-- Os links já emitidos deixam de valer. Um download em curso é interrompido na próxima parte que precisar ler, e o navegador recebe um arquivo incompleto, nunca um que pareça inteiro.
+- Os links já emitidos deixam de valer. Um download em curso é interrompido na próxima parte que precisar ler, e o navegador recebe um arquivo incompleto, nunca um que pareça inteiro. Se a última parte já tiver sido lida quando a exportação é excluída, esse download pode terminar inteiro.
 - Uma geração em curso percebe a exclusão ao informar o progresso ou ao publicar, apaga o que gravou e encerra o job sem nova tentativa. Se o processo cair antes disso, a limpeza apaga as partes sem dono. Um job ainda na fila não encontra a exportação e termina sem fazer nada.
 - A resposta idempotente do pedido original continua guardada por 24 horas (ADR-035). Repetir o `POST` com a mesma chave devolve a exportação já excluída, e não cria outra.
+
+**Tela.** `/exportacoes` pede, acompanha, baixa e exclui exportações.
+
+- O servidor do Next pede o link assinado e o segue na mesma requisição. O navegador recebe só o conteúdo do arquivo: o link não chega à página, à barra de endereço, ao histórico, ao armazenamento local nem aos logs da web. O arquivo fica na memória do navegador até ser salvo, e só é salvo se o tamanho recebido for o informado pela API.
+- A lista é relida a cada 10 segundos, e só enquanto a aba está visível e há exportação em andamento ou a última leitura falhou. Depois de falhas, o intervalo cresce até 1 minuto.
+- Cada pedido usa uma chave de idempotência nova. A mesma chave só é repetida quando a resposta do mesmo pedido se perdeu. Se a exportação devolvida já terminou ou não está mais na lista, a tela avisa e não cria outra sozinha.
+- O 404 da lista indica exportação desligada: a tela explica e não oferece nenhuma ação.
+- Junto dos filtros, a tela avisa que o cadastro sem o dado filtrado entra inteiro, inclusive as entidades com e-mail e telefone completos.
+- O titular escolhe grupos de conjuntos, e não cada um dos conjuntos do contrato. O que ficou de fora por causa da lixeira é contado no manifesto do arquivo; a API não informa esse número na lista.
 
 **Auditoria (INV-041, RF-088).** O pedido, a emissão do link, a abertura do download e a exclusão pelo titular gravam um evento cada em `security_events` (ADR-065), com titular, id da exportação, ação, resultado, instante e correlação. Não há filtros, contagens, link nem valores.
 
@@ -87,7 +96,7 @@ Duas execuções no CI, em 24/12/2026 (UTC), com os dois formatos no mesmo proce
 
 ## Condição para ligar
 
-**Confirmação por senha ao emitir o link.** Decisão do product owner de 24/12/2026: `EXPORTS_ENABLED` só pode ser `true` em produção depois que `POST /exports/:id/download-link` exigir a senha do titular. Hoje o download exige sessão, mas não pede a senha. O AGENTS.md pede reautenticação em operações sensíveis, e um arquivo com todo o histórico é uma delas. O código não impede ligar a funcionalidade sem isso: a condição precisa ser conferida antes de mudar a configuração.
+**Confirmação por senha ao emitir o link.** Decisão do product owner de 24/12/2026: `EXPORTS_ENABLED` só pode ser `true` em produção depois que `POST /exports/:id/download-link` exigir a senha do titular. A história responsável é a US-089 (SESHAT-105). Hoje o download exige sessão, mas não pede a senha. O AGENTS.md pede reautenticação em operações sensíveis, e um arquivo com todo o histórico é uma delas. O código não impede ligar a funcionalidade sem isso: a condição precisa ser conferida antes de mudar a configuração.
 
 ## Consequências
 
@@ -97,7 +106,7 @@ Duas execuções no CI, em 24/12/2026 (UTC), com os dois formatos no mesmo proce
 - **Risco residual em disco:** apagar as linhas não sobrescreve de imediato as páginas físicas, e um snapshot do provedor pode guardar o conteúdo cifrado. A proteção é manter a chave fora do banco e trocá-la.
 - O doc 10 prevê object storage para exportações temporárias. Esta decisão usa o PostgreSQL enquanto não houver um provedor escolhido; a porta `ExportFileStore` permite trocar.
 - Proxies e servidores à frente da API não devem registrar a query string das rotas de exportação.
-- A tela, com o progresso e a nova tentativa, fica em outro PR.
+- A tela ainda não pede a senha: a US-089 precisa mudar a emissão do link e o botão de baixar juntos.
 
 ## Alternativas consideradas
 
@@ -108,4 +117,4 @@ Duas execuções no CI, em 24/12/2026 (UTC), com os dois formatos no mesmo proce
 
 ## Referências e rastreabilidade
 
-RF-081 a RF-083, RF-088; RN-045, RN-076 a RN-079; CA-017; INV-035, INV-036, INV-041, INV-042; RNF-011, RNF-035, RNF-039, RNF-058; RII-021; ADR-035, ADR-052, ADR-053, ADR-060, ADR-065; US-092, US-101. Verificação: `async-exports.spec.ts`, `export-file-cipher.spec.ts`, `export-download-signer.spec.ts`, `prisma-export-request-repository.integration.spec.ts`, `export-volume.integration.spec.ts`, `export-http.e2e.spec.ts`, `export-journey.integration.spec.ts` e `exports.spec.ts` (worker).
+RF-081 a RF-083, RF-088; RN-045, RN-076 a RN-079; CA-017; INV-035, INV-036, INV-041, INV-042; RNF-011, RNF-035, RNF-039, RNF-058; RII-021; ADR-035, ADR-052, ADR-053, ADR-060, ADR-065; US-089, US-092, US-101. Verificação: `async-exports.spec.ts`, `export-file-cipher.spec.ts`, `export-download-signer.spec.ts`, `prisma-export-request-repository.integration.spec.ts`, `export-volume.integration.spec.ts`, `export-http.e2e.spec.ts`, `export-journey.integration.spec.ts`, `exports.spec.ts` (worker) e, na web, `app/api/exports/route.spec.ts`, os testes de `app/exportacoes` e `tests/e2e/exports.e2e.ts`.

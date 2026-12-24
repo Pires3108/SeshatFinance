@@ -907,6 +907,7 @@ export function ImportWizard(): ReactNode {
         <Link aria-current="page" href="/importacoes">
           Importações
         </Link>
+        <Link href="/exportacoes">Exportações</Link>
         <Link href="/entrar">Minha sessão</Link>
         <Link href="/pesquisa">Pesquisar</Link>
       </header>
