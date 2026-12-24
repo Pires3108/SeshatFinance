@@ -9217,15 +9217,29 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -9389,15 +9403,29 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
