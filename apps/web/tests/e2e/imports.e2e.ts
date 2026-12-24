@@ -2140,10 +2140,9 @@ test('late responses never replace the preview on screen nor change what is conf
   ]);
   rowsOfA.open();
   analysis.open();
-  for (const response of await arrived) {
-    expect(response.ok()).toBe(true);
-    await response.finished();
-  }
+  // The page drops these responses without reading their bodies, so they never
+  // reach `finished()`: waiting for the headers is as far as they go.
+  for (const response of await arrived) expect(response.ok()).toBe(true);
   // Give a wrong handler the time to change the screen.
   await page.waitForTimeout(500);
   await expect(page.getByText('Conta: Conta B retomada')).toBeVisible();
