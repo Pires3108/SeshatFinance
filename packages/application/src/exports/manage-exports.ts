@@ -1,3 +1,5 @@
+import { civilDateAt } from '@seshat/domain';
+
 import type { JobFactory } from '../jobs/job-factory.js';
 import type { Clock } from '../ports/clock.js';
 import {
@@ -211,7 +213,7 @@ export class OpenOwnedExportFileUseCase {
     const now = this.clock.now();
     if (link.expiresAt.getTime() <= now.getTime())
       throw new ExportNotFoundError();
-    const { completedAt, expiresAt, file, format, sizeBytes } =
+    const { completedAt, expiresAt, file, format, sizeBytes, timeZone } =
       await authorizedFile(this.exports, this.access, command, now);
     if (!this.signer.verify(file, link.expiresAt, link.signature))
       throw new ExportNotFoundError();
@@ -221,8 +223,8 @@ export class OpenOwnedExportFileUseCase {
     return {
       content: untilExpiry(content, expiresAt, this.clock),
       contentType,
-      // Only a date: never a name, a filter or an identifier.
-      fileName: `seshat-exportacao-${completedAt.toISOString().slice(0, 10)}.${extension}`,
+      // Only a date, in the zone of the export: never a name or an identifier.
+      fileName: `seshat-exportacao-${civilDateAt(completedAt, timeZone).toString()}.${extension}`,
       sizeBytes,
     };
   }
@@ -244,18 +246,20 @@ async function authorizedFile(
     sizeBytes: number;
     completedAt: Date;
     expiresAt: Date;
+    timeZone: string;
   }>
 > {
   const stored = await exports.findByIdForOwner(exportId, ownerId);
   if (stored === null || exportView(stored, now).status !== 'done')
     throw new ExportNotFoundError();
   const { completedAt, expiresAt, fileId, format, sizeBytes } = stored;
+  const selection = parseExportSelection(stored.selection);
   if (
     fileId === null ||
     sizeBytes === null ||
     completedAt === null ||
     expiresAt === null ||
-    !(await access.isAvailable(ownerId, parseExportSelection(stored.selection)))
+    !(await access.isAvailable(ownerId, selection))
   )
     throw new ExportNotFoundError();
   return {
@@ -264,6 +268,7 @@ async function authorizedFile(
     file: { exportId, fileId, ownerId },
     format,
     sizeBytes,
+    timeZone: selection.timeZone,
   };
 }
 

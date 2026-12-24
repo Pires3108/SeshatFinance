@@ -457,6 +457,16 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
     }
   });
 
+  it('names the file by the date in the zone of the export', async () => {
+    // Still December 22 in Sao Paulo, already December 23 in UTC.
+    now = new Date('2026-12-23T01:00:00.000Z').getTime();
+    const { id } = await request();
+    await generate(id, { expiresAt: new Date(now + EXPORT_DEADLINE_MS) });
+    expect((await download(id)).fileName).toBe(
+      'seshat-exportacao-2026-12-22.json',
+    );
+  });
+
   it('replaces the partial file of a failed attempt', async () => {
     const { id } = await request();
     files.failAfter = 2;
