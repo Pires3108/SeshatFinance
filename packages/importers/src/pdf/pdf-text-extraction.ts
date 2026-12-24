@@ -12,7 +12,7 @@ import type {
 } from './pdf-document.js';
 import { imageShareOf } from './pdf-image-share.js';
 import {
-  damagedPages,
+  findDamage,
   InflatedSizeError,
   watchDecompression,
 } from './pdf-stream-integrity.js';
@@ -152,9 +152,9 @@ async function readImageShare(page: PDFPageProxy): Promise<number> {
 export async function extractPdfText(
   bytes: Uint8Array,
 ): Promise<PdfExtraction> {
-  let damage: ReturnType<typeof damagedPages>;
+  let damage: ReturnType<typeof findDamage>;
   try {
-    damage = damagedPages(bytes);
+    damage = findDamage(bytes);
   } catch (error) {
     if (!(error instanceof InflatedSizeError)) throw error;
     return { ok: false, reason: 'resource_limit_exceeded' };
@@ -192,8 +192,7 @@ export async function extractPdfText(
         // the whole page.
         if (
           decompression.sawDamage() ||
-          damage.everyPage ||
-          damage.pages.has(page.ref?.num ?? -1)
+          damage.affects(page.ref?.num ?? null)
         ) {
           throw new DamagedPageError();
         }

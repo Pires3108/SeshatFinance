@@ -5,21 +5,25 @@ import { PDF_MAX_INFLATED_BYTES } from './pdf-limits.js';
 /**
  * The library reads a damaged compressed stream up to the damage and goes
  * on as if it were whole, so movements would vanish, or change, in silence.
- * Two checks cover it: `damagedPages` inflates the streams found in the
+ * Two checks cover it: `findDamage` inflates the streams found in the
  * file; `watchDecompression` checks what the library itself decompresses,
  * for the encrypted or encoded ones only it can reach.
  */
 export type StreamDamage = Readonly<{
-  /** Object numbers of the pages whose own content is damaged. */
-  pages: ReadonlySet<number>;
-  /** Damage in something shared, or whose page cannot be told. */
-  everyPage: boolean;
+  /** Whether damage reaches the text of the page with this object number. */
+  affects: (page: number | null) => boolean;
 }>;
 
 export class InflatedSizeError extends Error {}
 
-/** Whole, checksum included; bytes after the end are tolerated. */
+/**
+ * Whole, checksum included; bytes after the end are tolerated. No bytes at
+ * all, or only the line break before `endstream`, is an empty stream.
+ */
 function inflate(bytes: Uint8Array, maxBytes: number): Buffer | null {
+  if (bytes.length <= 2 && bytes.every((byte) => byte === 10 || byte === 13)) {
+    return Buffer.alloc(0);
+  }
   try {
     return inflateSync(bytes, { maxOutputLength: Math.max(1, maxBytes) });
   } catch (error) {
@@ -27,16 +31,6 @@ function inflate(bytes: Uint8Array, maxBytes: number): Buffer | null {
     if (code === 'ERR_BUFFER_TOO_LARGE') throw new InflatedSizeError();
     return null;
   }
-}
-
-/** `/Contents` of the page objects in a piece of PDF syntax. */
-function contentsOf(dictionary: string): number[] {
-  const value = /\/Contents\s*(\[[^\]]*\]|\d+\s+\d+\s+R)/u.exec(
-    dictionary,
-  )?.[1];
-  return [...(value ?? '').matchAll(/(\d+)\s+\d+\s+R/gu)].map((match) =>
-    Number.parseInt(match[1] ?? '', 10),
-  );
 }
 
 /** The objects inside a decompressed object stream. */
@@ -71,20 +65,45 @@ function objectsIn(
 
 /** Its content never becomes text or a position of text. */
 const harmlessStream =
-  /\/Subtype\s*\/Image\b|\/Type\s*\/(?:Metadata|EmbeddedFile)\b/u;
+  /\/Subtype\s*\/Image\b|\/Type\s*\/(?:Metadata|EmbeddedFile)\b|\/(?:FunctionType|ShadingType)\b/u;
 const flateFirst = /\/Filter\s*(?:\[\s*)?\/(?:FlateDecode|Fl)\b/u;
-const MAX_DICTIONARY_BYTES = 4096;
+const reference = String.raw`\d+\s+\d+\s+R\b`;
+/**
+ * References that lead from a page to no text of its own: other pages,
+ * annotations (never read) and colors.
+ */
+const unrelated = new RegExp(
+  [
+    String.raw`/(?:Kids|Annots|B|AA|A|Dest|Thumb|Metadata|PieceInfo|ICCBased)\s*(?:\[[^\]]*\]|${reference})`,
+    String.raw`/Indexed\s*(?:/\w+|${reference}|\[[^\]]*\])\s*\d+\s+${reference}`,
+  ].join('|'),
+  'gu',
+);
 
-export function damagedPages(bytes: Uint8Array): StreamDamage {
+/** The objects an object leads to on the way to the text of a page. */
+function referencesIn(body: string): number[] {
+  return [
+    ...body.replace(unrelated, ' ').matchAll(/(\d{1,9})\s+\d+\s+R\b/gu),
+  ].map((match) => Number.parseInt(match[1] ?? '', 10));
+}
+
+/**
+ * Finds the damaged streams and tells which pages use them, following the
+ * references of the file. What no page uses, and what only gives color,
+ * condemns nothing. Encrypted bytes cannot be judged here; the watch below
+ * does it.
+ */
+export function findDamage(bytes: Uint8Array): StreamDamage {
   const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  // Encrypted bytes cannot be judged here; the watch below does it.
-  if (view.includes('/Encrypt')) return { everyPage: false, pages: new Set() };
+  if (view.includes('/Encrypt')) return { affects: () => false };
   const damaged = new Set<number>();
-  const pageOf = new Map<number, number[]>();
+  const references = new Map<number, number[]>();
   const readObject = (number: number, body: string): void => {
-    for (const content of contentsOf(body)) {
-      pageOf.set(content, [...(pageOf.get(content) ?? []), number]);
-    }
+    // An updated file repeats a number; the older one counts as well.
+    references.set(number, [
+      ...(references.get(number) ?? []),
+      ...referencesIn(body),
+    ]);
   };
   let everyPage = false;
   let left = PDF_MAX_INFLATED_BYTES;
@@ -98,11 +117,9 @@ export function damagedPages(bytes: Uint8Array): StreamDamage {
     const start = at + 4;
     const end = view.indexOf('endobj', start);
     const limit = end === -1 ? view.length : end;
-    const head = view
-      .subarray(start, Math.min(limit, start + MAX_DICTIONARY_BYTES))
-      .toString('latin1');
-    const opening = /\bstream\r?\n/u.exec(head);
-    const dictionary = opening === null ? head : head.slice(0, opening.index);
+    const body = view.subarray(start, limit).toString('latin1');
+    const opening = /\bstream\r?\n/u.exec(body);
+    const dictionary = opening === null ? body : body.slice(0, opening.index);
     readObject(number, dictionary);
     let next = limit;
     if (opening !== null) {
@@ -112,27 +129,34 @@ export function damagedPages(bytes: Uint8Array): StreamDamage {
       next = to;
       if (flateFirst.test(dictionary) && !harmlessStream.test(dictionary)) {
         const data = inflate(view.subarray(from, to), left);
-        if (data === null) damaged.add(number);
-        else {
+        // The objects or the index of the file: anything may be missing.
+        const structural = /\/Type\s*\/(ObjStm|XRef)\b/u.exec(dictionary)?.[1];
+        if (data !== null) {
           left -= data.length;
-          if (/\/Type\s*\/ObjStm\b/u.test(dictionary)) {
+          if (structural === 'ObjStm') {
             for (const object of objectsIn(dictionary, data)) {
               readObject(object.number, object.body);
             }
           }
-        }
+        } else if (structural === undefined) damaged.add(number);
+        else everyPage = true;
       }
     }
     at = view.indexOf(' obj', next);
   }
-  const pages = new Set<number>();
-  for (const number of damaged) {
-    const owners = pageOf.get(number);
-    // A font, a form or an object stream may serve any page.
-    if (owners === undefined) everyPage = true;
-    else for (const page of owners) pages.add(page);
-  }
-  return { everyPage, pages };
+  const affects = (page: number | null): boolean => {
+    if (everyPage) return true;
+    if (damaged.size === 0) return false;
+    // A page this scan did not find: its references are unknown.
+    if (page === null || !references.has(page)) return true;
+    const seen = new Set([page]);
+    for (const number of seen) {
+      if (damaged.has(number)) return true;
+      for (const next of references.get(number) ?? []) seen.add(next);
+    }
+    return false;
+  };
+  return { affects };
 }
 
 export interface DecompressionWatch {

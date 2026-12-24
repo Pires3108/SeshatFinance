@@ -214,6 +214,52 @@ describe('PdfStatementParser (US-077)', () => {
     },
   );
 
+  const flate = (data: string, entries = ''): string =>
+    `<< ${entries} /Filter /FlateDecode /Length ${String(data.length)} >>\nstream\n${data}\nendstream`;
+  const noDeflate = 'not deflate at all!!';
+  const extra = `${String(EXTRA_OBJECT_BASE)} 0 R`;
+
+  it.each<[string, PdfFixtureOptions]>([
+    ['an object no page uses', { objects: [flate(noDeflate)] }],
+    ['an empty stream', { objects: [flate('')], page: `/Resources2 ${extra}` }],
+    [
+      'a color profile',
+      {
+        objects: [flate(noDeflate, '/N 3')],
+        page: `/Group << /S /Transparency /CS [/ICCBased ${extra}] >>`,
+      },
+    ],
+  ])('reads a file whose only damage is in %s', async (_name, options) => {
+    expect(await parse(pdfFixture([statement], options))).toMatchObject({
+      document: { notices: [] },
+      ok: true,
+      rows: { length: 2 },
+    });
+  });
+
+  it('reads the empty content of a page as a page without rows', async () => {
+    expect(
+      await parse(
+        pdfFixture([statement, { content: Buffer.from(flate(''), 'latin1') }]),
+      ),
+    ).toMatchObject({
+      document: { notices: [{ page: 2, reason: 'no_rows' }] },
+      ok: true,
+    });
+  });
+
+  it('condemns the pages that use a damaged object of their text', async () => {
+    // The fixture has no other way to give one page its own resources.
+    expect(
+      await parse(
+        pdfFixture([statement], {
+          objects: [flate(noDeflate, '/Type /CMap')],
+          page: `/Private << /ToUnicode ${extra} >>`,
+        }),
+      ),
+    ).toEqual(refused('unreadable_content'));
+  });
+
   it('refuses a file whose only page is damaged', async () => {
     expect(
       await parse(
