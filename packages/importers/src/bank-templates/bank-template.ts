@@ -78,9 +78,8 @@ export function withIssue(
 }
 
 /**
- * An invoice not read by its template, for its layout changed or the holder
- * refused it: the direction of its values is not known, so no row gets one
- * (ADR-057).
+ * An OFX invoice in an unknown layout: the direction of its values is no
+ * longer known, so no row gets one (ADR-057).
  */
 export function withoutDirection(
   rows: readonly RawStatementRow[],

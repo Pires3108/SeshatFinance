@@ -181,6 +181,13 @@ export function invoiceMessage(template: ImportBankTemplate): string | null {
     : null;
 }
 
+/** Step 2, for a CSV like an invoice that its template will not read. */
+export function directionMessage(template: ImportBankTemplate): string | null {
+  return template.template === 'nubank-card'
+    ? 'Cada linha pedirá se é receita ou despesa. Para evitar isso, se o arquivo tiver uma coluna de tipo, mapeie-a em “Tipo” (valores aceitos: despesa ou receita, débito ou crédito).'
+    : null;
+}
+
 /** What the printed balances say; null when there was nothing to compare. */
 export function balanceCheckMessage(
   template: ImportBankTemplate,

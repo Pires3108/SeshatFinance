@@ -67,7 +67,7 @@ Os saldos por linha e por dia, os totais de bloco e os do período são comparad
 - Título com nome de total, saldo, parcela ou estorno num débito recebe `card_entry_unclear`.
 - Os três bloqueiam a confirmação até o titular decidir. Nenhum layout validado mostra estorno, parcela ou total, por isso o modelo não os interpreta.
 - A fatura só entra numa conta do tipo cartão de crédito. Em outra, o lote falha com `card_account_required`: a despesa seria contada na compra e de novo no pagamento da fatura.
-- **Recusar o modelo não desfaz essas regras.** O OFX declara que é uma fatura: a conta de cartão é exigida e os bloqueios valem com o modelo aplicado, recusado ou de layout alterado. O CSV só se parece com uma fatura: sem o modelo, também quando a API recebe `mapping` ou `templateId`, nenhuma linha recebe direção (`ambiguous_sign`) e a conta de cartão não é exigida.
+- **Recusar o modelo não desfaz essas regras.** O OFX declara que é uma fatura: a conta de cartão é exigida e os bloqueios valem com o modelo aplicado, recusado ou de layout alterado. O CSV só se parece com uma fatura: sem o modelo, também quando a API recebe `mapping` ou `templateId`, o sinal do valor não basta para dar direção à linha (`ambiguous_sign`) e a conta de cartão não é exigida. A direção só vale quando o mapeamento a traz: tipo preenchido na linha ou colunas de débito e crédito. Isso atende o CSV de outro aplicativo que usa os mesmos títulos.
 - **Limitação:** as linhas são comparadas com as movimentações da conta, não com as compras registradas em Cartões (ADR-038). A mesma compra pode ficar registrada nos dois lugares. A prévia da fatura avisa; a solução definitiva depende do product owner.
 
 ### O que fica fora

@@ -430,6 +430,8 @@ export function mapTable(
   table: StatementTable,
   mapping: ImportMapping,
   maxRows: number,
+  /** False when a value without a kind does not tell its direction. */
+  signTells = true,
 ): StatementParseResult {
   const sheet =
     mapping.sheet === undefined
@@ -510,6 +512,14 @@ export function mapTable(
             textOf('kind', row) ?? undefined,
           );
     const issues: StagedRowIssue[] = [...formulaIssues, ...reading.issues];
+    // A kind or the debit and credit columns state it; a sign alone may not.
+    if (
+      !signTells &&
+      mapping.columns.amount !== undefined &&
+      normalizeLabel(textOf('kind', row) ?? '') === ''
+    ) {
+      issues.push('ambiguous_sign');
+    }
     return {
       amount: reading.amount,
       counterpartyName: textOf('counterparty', row),

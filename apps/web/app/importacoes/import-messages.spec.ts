@@ -4,6 +4,7 @@ import type { ImportBankTemplate } from './import-contract';
 import {
   balanceCheckMessage,
   bankTemplateMessage,
+  directionMessage,
   documentNotices,
   invoiceMessage,
   failureMessage,
@@ -126,6 +127,13 @@ describe('bank template messages (US-079)', () => {
         invoiceMessage({ ...template, status, template: 'nubank-card' }),
       ).toContain('registradas em Cartões não são comparadas');
     }
+  });
+
+  it('tells that a kind column settles the direction of a CSV like an invoice', () => {
+    expect(directionMessage(template)).toBeNull();
+    expect(
+      directionMessage({ ...template, template: 'nubank-card' }),
+    ).toContain('mapeie-a em “Tipo”');
   });
 
   it('asks for a card account and for excluding the payment', () => {

@@ -1049,6 +1049,7 @@ test('a Nubank invoice is read by its bank template, which the holder may refuse
   await expect(
     page.getByText('O arquivo será lido sem o modelo do banco.'),
   ).toHaveAttribute('role', 'status');
+  await expect(reading).toContainText('mapeie-a em “Tipo”');
   await page.getByRole('button', { name: 'Usar o modelo do banco' }).click();
 
   const rows = await sendForPreview(page);

@@ -46,6 +46,7 @@ import {
 } from './import-mapping';
 import {
   bankTemplateMessage,
+  directionMessage,
   failureMessage,
   importErrorMessage,
 } from './import-messages';
@@ -1091,6 +1092,10 @@ export function ImportWizard(): ReactNode {
                 {useBankTemplate && csvTemplate !== null
                   ? bankTemplateMessage(csvTemplate)
                   : 'O arquivo será lido sem o modelo do banco.'}
+                {csvTemplate !== null &&
+                  !readsWithTemplate &&
+                  directionMessage(csvTemplate) !== null &&
+                  ` ${directionMessage(csvTemplate) ?? ''}`}
               </p>
             )}
             {(readsWithTemplate || !useBankTemplate) && (

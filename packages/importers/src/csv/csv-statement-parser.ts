@@ -15,7 +15,6 @@ import {
   appliedTemplate,
   nothingToCheck,
   unusedTemplate,
-  withoutDirection,
 } from '../bank-templates/bank-template.js';
 import { detectCsvTemplate } from '../bank-templates/csv-bank-templates.js';
 
@@ -166,12 +165,11 @@ export class CsvStatementParser implements StatementParser {
       read.table,
       { ...mapping, sheet: undefined },
       input.maxRows,
+      // Only the template knows that a positive value is a purchase: without
+      // it, whoever refused it included, the sign alone tells nothing.
+      found?.detection.template !== 'nubank-card',
     );
-    // Only the template knows that a positive value is a purchase: without
-    // it, whoever refused it included, the holder tells each direction.
-    return result.ok && found?.detection.template === 'nubank-card'
-      ? { ...result, ...bankTemplate, rows: withoutDirection(result.rows) }
-      : { ...result, ...bankTemplate };
+    return { ...result, ...bankTemplate };
   }
 
   public preview(

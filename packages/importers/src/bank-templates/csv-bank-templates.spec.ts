@@ -254,6 +254,72 @@ describe('Nubank card invoice CSV', () => {
   });
 });
 
+describe('direction of a CSV that only resembles an invoice', () => {
+  const read = (
+    header: string,
+    lines: readonly string[],
+    columns: ImportMapping['columns'],
+  ): StatementParseResult =>
+    parser.parse({
+      bytes: encode([header, ...lines].join('\n')),
+      mapping: {
+        columns,
+        dateFormat: 'yyyy-mm-dd',
+        decimalConvention: 'pt-BR',
+        headerRow: 1,
+        version: 1,
+      },
+      maxRows: 100,
+    });
+  const facts = (
+    result: StatementParseResult,
+  ): (readonly [string | null, unknown])[] =>
+    result.ok ? result.rows.map(({ amount, issues }) => [amount, issues]) : [];
+
+  // Another application names the extra columns; a known header does not.
+  it.each([
+    ['layout_changed', 'date,title,amount,type'],
+    ['refused', 'date,title,amount'],
+  ])('takes it from a mapped kind, row by row (%s)', (status, header) => {
+    const result = read(
+      header,
+      [
+        '2026-12-30,Loja Sintetica,"82,35",debit',
+        '2026-12-30,Salario Sintetico,"10,00",Receita',
+        '2026-12-30,Sem tipo,"5,00",',
+        '2026-12-30,Tipo em branco,"5,00","  "',
+      ],
+      { amount: 2, date: 0, description: 1, kind: 3 },
+    );
+    expect(result.bankTemplate?.status).toBe(status);
+    expect(facts(result)).toEqual([
+      ['-82.35', undefined],
+      ['10.00', undefined],
+      ['5.00', ['ambiguous_sign']],
+      ['5.00', ['ambiguous_sign']],
+    ]);
+  });
+
+  it.each([
+    ['layout_changed', 'date,title,amount,debit,credit'],
+    ['refused', 'date,title,amount'],
+  ])('takes it from the debit and credit columns (%s)', (status, header) => {
+    const result = read(
+      header,
+      [
+        '2026-12-30,Loja Sintetica,"82,35","82,35",',
+        '2026-12-30,Salario Sintetico,"10,00",,"10,00"',
+      ],
+      { credit: 4, date: 0, debit: 3, description: 1 },
+    );
+    expect(result.bankTemplate?.status).toBe(status);
+    expect(facts(result)).toEqual([
+      ['-82.35', undefined],
+      ['10.00', undefined],
+    ]);
+  });
+});
+
 describe('CSV preview with a bank template', () => {
   it('tells which template the upload would use', () => {
     const preview = (text: string): StatementPreviewResult =>

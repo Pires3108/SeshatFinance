@@ -23,6 +23,7 @@ Todos os arquivos de teste são sintéticos e gerados em código. Nenhum extrato
 
 ## Lacunas
 
+- Um CSV com os títulos `date`, `title` e `amount`, sem coluna de tipo nem de débito e crédito, exige a direção linha a linha. Perguntar uma vez se os valores positivos são despesas depende do product owner.
 - As RN-081, RN-082 e RN-083 e o limiar de 10% de imagem aguardam confirmação do product owner.
 - A fatura não é comparada com as compras registradas em Cartões (`card_purchases`): a mesma compra pode ser registrada duas vezes. Há só um aviso na prévia; a solução definitiva aguarda o product owner.
 - No PDF do Nubank, o total do bloco comprova o conjunto de valores fora da linha, não a ordem.
