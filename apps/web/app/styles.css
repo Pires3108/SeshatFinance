@@ -1268,14 +1268,6 @@ li[tabindex='-1']:focus {
   flex-wrap: wrap;
   row-gap: 0.5rem;
 }
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 .notification-count {
   margin-left: 0.4rem;
   padding: 0 0.45rem;

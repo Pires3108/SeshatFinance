@@ -34,19 +34,15 @@ export function NotificationLink(): ReactNode {
     };
   }, []);
 
+  if (unread === null || unread === 0)
+    return <Link href="/notificacoes">Notificações</Link>;
   return (
-    <Link href="/notificacoes">
+    <Link
+      aria-label={`Notificações, ${String(unread)} ${unread === 1 ? 'não lida' : 'não lidas'}`}
+      href="/notificacoes"
+    >
       Notificações
-      {unread !== null && unread > 0 && (
-        <>
-          <span aria-hidden="true" className="notification-count">
-            {unread > 99 ? '99+' : unread}
-          </span>
-          <span className="visually-hidden">
-            {`, ${String(unread)} ${unread === 1 ? 'não lida' : 'não lidas'}`}
-          </span>
-        </>
-      )}
+      <span className="notification-count">{unread > 99 ? '99+' : unread}</span>
     </Link>
   );
 }
