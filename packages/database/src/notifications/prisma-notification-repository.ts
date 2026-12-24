@@ -3,6 +3,7 @@ import {
   type ClearedNotificationMarks,
   type ClearNotificationMarkCommand,
   type NotificationCenterRepository,
+  type NotificationCondition,
   type NotificationCursor,
   type NotificationDeliveryRepository,
   type NotificationDeliveryResult,
@@ -19,12 +20,14 @@ import {
   notificationMarkStates,
   notificationTriggers,
   notificationTypeOf,
+  notificationTypes,
   type Notification,
   type NotificationMark,
   type NotificationMarkKey,
   type NotificationMarkState,
   type NotificationPreferences,
   type NotificationTrigger,
+  type NotificationType,
 } from '@seshat/domain';
 
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
@@ -197,25 +200,63 @@ export class PrismaNotificationRepository
         ownerId: query.ownerId,
       },
     });
-    return rows.map((row) => ({
-      id: row.id,
-      referenceDate: toCivilDate(row.referenceDate),
-      source: decodeNotificationSource(row),
-      trigger: toTrigger(row.trigger),
-    }));
+    return rows.map(toOpenMark);
   }
 
-  public async isLaunchPending(ownerId: string): Promise<boolean> {
-    return (
-      (await this.client.notificationLaunchOwner.findUnique({
-        where: { ownerId },
-      })) !== null
+  public async listOpenMarksOf(
+    ownerId: string,
+    conditions: readonly NotificationCondition[],
+  ): Promise<readonly OpenNotificationMark[]> {
+    if (conditions.length === 0) return [];
+    const rows = await this.client.notificationMark.findMany({
+      where: {
+        conditionEndedAt: null,
+        OR: conditions.map((condition) => ({
+          ...sourceKey({ ...condition, ownerId }),
+          // An episode is open whatever the day it started.
+          ...(isEpisodicTrigger(condition.trigger)
+            ? {}
+            : { referenceDate: toDate(condition.referenceDate) }),
+        })),
+        ownerId,
+      },
+    });
+    return rows.map(toOpenMark);
+  }
+
+  public async listPendingLaunches(
+    ownerId: string,
+  ): Promise<readonly NotificationType[]> {
+    const rows = await this.client.notificationLaunchOwner.findMany({
+      select: { type: true },
+      where: { ownerId },
+    });
+    return notificationTypes.filter((type) =>
+      rows.some((row) => row.type === type),
     );
   }
 
-  public async completeLaunch(ownerId: string): Promise<void> {
+  public async completeLaunch(
+    ownerId: string,
+    type: NotificationType,
+  ): Promise<void> {
     await this.client.notificationLaunchOwner.deleteMany({
-      where: { ownerId },
+      where: { ownerId, type },
+    });
+  }
+
+  public async recordFailedLaunchRun(
+    ownerId: string,
+    type: NotificationType,
+    limit: number,
+  ): Promise<void> {
+    const { count } = await this.client.notificationLaunchOwner.deleteMany({
+      where: { failedRuns: { gte: limit - 1 }, ownerId, type },
+    });
+    if (count > 0) return;
+    await this.client.notificationLaunchOwner.updateMany({
+      data: { failedRuns: { increment: 1 } },
+      where: { ownerId, type },
     });
   }
 
@@ -357,6 +398,23 @@ function toNotification(row: NotificationRow): Notification {
     source: decodeNotificationSource(row),
     trigger,
     type: notificationTypeOf(trigger),
+  };
+}
+
+function toOpenMark(
+  row: Readonly<{
+    id: string;
+    referenceDate: Date;
+    sourceId: string;
+    sourceType: string;
+    trigger: string;
+  }>,
+): OpenNotificationMark {
+  return {
+    id: row.id,
+    referenceDate: toCivilDate(row.referenceDate),
+    source: decodeNotificationSource(row),
+    trigger: toTrigger(row.trigger),
   };
 }
 

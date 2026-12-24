@@ -31,9 +31,20 @@ export interface NotificationTriggerRepository {
       limit: number;
     }>,
   ): Promise<readonly OpenNotificationMark[]>;
-  /** The user existed at the launch and has no complete evaluation yet. */
-  isLaunchPending(ownerId: string): Promise<boolean>;
-  completeLaunch(ownerId: string): Promise<void>;
+  /** Those among `conditions` that have an open mark. */
+  listOpenMarksOf(
+    ownerId: string,
+    conditions: readonly NotificationCondition[],
+  ): Promise<readonly OpenNotificationMark[]>;
+  /** Types whose launch evaluation is not complete for this user. */
+  listPendingLaunches(ownerId: string): Promise<readonly NotificationType[]>;
+  completeLaunch(ownerId: string, type: NotificationType): Promise<void>;
+  /** Counts one more failed run, and completes the launch at the limit. */
+  recordFailedLaunchRun(
+    ownerId: string,
+    type: NotificationType,
+    limit: number,
+  ): Promise<void>;
 }
 
 /** Counters only, by type; `owner` is a failure before any type. */
@@ -49,8 +60,26 @@ export type NotificationTriggerResult = Readonly<{
   failures: NotificationTriggerFailures;
 }>;
 
-/** Most open marks of one user that one run reads and checks. */
-export const MAX_CHECKED_MARKS = 2_000;
+/**
+ * Failed runs, about a day, after which the launch of a type ends anyway: one
+ * record that always fails must not keep the type silent for ever.
+ */
+export const MAX_FAILED_LAUNCH_RUNS = 24;
+
+export type NotificationEvaluationLimits = Readonly<{
+  /** Most open marks of one user that one run reads and checks. */
+  checkedMarks: number;
+  /** Most marks created for one user in one run; the next run goes on. */
+  newMarks: number;
+  /** Marks of one query. */
+  pageSize: number;
+}>;
+
+export const notificationEvaluationLimits: NotificationEvaluationLimits = {
+  checkedMarks: 2_000,
+  newMarks: 200,
+  pageSize: 200,
+};
 
 /**
  * Compares the conditions of ADR-054 with the marks of one user: records
@@ -68,29 +97,43 @@ export class EvaluateNotificationTriggersUseCase {
     >,
     private readonly clearing: Pick<ClearNotificationMarkUseCase, 'execute'>,
     private readonly identifiers: IdentifierGenerator,
-    private readonly maximumMarks = MAX_CHECKED_MARKS,
-    private readonly pageSize = 200,
+    private readonly limits = notificationEvaluationLimits,
   ) {}
 
-  public async execute(ownerId: string): Promise<NotificationTriggerResult> {
+  /** `shouldStop` is asked before each type and each mark. */
+  public async execute(
+    ownerId: string,
+    shouldStop: () => boolean = (): boolean => false,
+  ): Promise<NotificationTriggerResult> {
     const failures = new Map<NotificationType, number>();
     const fail = (type: NotificationType, count = 1): void => {
       failures.set(type, (failures.get(type) ?? 0) + count);
     };
     // Read first: what holds before the end of the launch gives no notice.
-    const silent = await this.marks.isLaunchPending(ownerId);
+    const launching = await this.marks.listPendingLaunches(ownerId);
     const open = await this.openMarks(ownerId);
-    const recordedKeys = new Set(open.map(keyOf));
+    const known = new Set(open.map(keyOf));
 
     const holding = new Set<string>();
     let recorded = 0;
     for (const source of this.sources) {
+      if (shouldStop()) break;
+      const silent = launching.includes(source.type);
+      let failed = 0;
+      let unfinished = false;
       try {
-        const { conditions, failed } = await source.detect(ownerId);
-        if (failed > 0) fail(source.type, failed);
-        for (const condition of conditions) {
+        const detected = await source.detect(ownerId);
+        failed += detected.failed;
+        for (const condition of detected.conditions)
           holding.add(keyOf(condition));
-          if (recordedKeys.has(keyOf(condition))) continue;
+        for (const condition of await this.unrecorded(
+          ownerId,
+          detected.conditions.filter((item) => !known.has(keyOf(item))),
+        )) {
+          if (recorded >= this.limits.newMarks || shouldStop()) {
+            unfinished = true;
+            break;
+          }
           try {
             const { created } = await this.recording.execute({
               ...condition,
@@ -99,18 +142,25 @@ export class EvaluateNotificationTriggersUseCase {
             });
             if (created) recorded += 1;
           } catch {
-            fail(source.type);
+            failed += 1;
           }
         }
       } catch {
-        fail(source.type);
+        failed += 1;
       }
+      if (silent && !unfinished) {
+        try {
+          await this.settleLaunch(ownerId, source.type, failed);
+        } catch {
+          failed += 1;
+        }
+      }
+      if (failed > 0) fail(source.type, failed);
     }
-    // Any failure keeps the user in the launch: the next run repeats it.
-    if (silent && failures.size === 0) await this.marks.completeLaunch(ownerId);
 
     let ended = 0;
     for (const mark of open) {
+      if (shouldStop()) break;
       if (holding.has(keyOf(mark))) continue;
       const type = notificationTypeOf(mark.trigger);
       try {
@@ -131,6 +181,33 @@ export class EvaluateNotificationTriggersUseCase {
     return { ended, failures: Object.fromEntries(failures), recorded };
   }
 
+  private settleLaunch(
+    ownerId: string,
+    type: NotificationType,
+    failed: number,
+  ): Promise<void> {
+    return failed === 0
+      ? this.marks.completeLaunch(ownerId, type)
+      : this.marks.recordFailedLaunchRun(ownerId, type, MAX_FAILED_LAUNCH_RUNS);
+  }
+
+  /** Asks for the marks this run did not read, instead of a write for each. */
+  private async unrecorded(
+    ownerId: string,
+    conditions: readonly NotificationCondition[],
+  ): Promise<readonly NotificationCondition[]> {
+    const missing: NotificationCondition[] = [];
+    const { pageSize } = this.limits;
+    for (let from = 0; from < conditions.length; from += pageSize) {
+      const batch = conditions.slice(from, from + pageSize);
+      const marked = new Set(
+        (await this.marks.listOpenMarksOf(ownerId, batch)).map(keyOf),
+      );
+      missing.push(...batch.filter((item) => !marked.has(keyOf(item))));
+    }
+    return missing;
+  }
+
   /**
    * Starts at a random position and wraps around, so a user with more marks
    * than one run reads has all of them checked over several runs.
@@ -146,7 +223,10 @@ export class EvaluateNotificationTriggersUseCase {
     ]) {
       let { after }: { after: string | null } = range;
       for (;;) {
-        const limit = Math.min(this.pageSize, this.maximumMarks - marks.length);
+        const limit = Math.min(
+          this.limits.pageSize,
+          this.limits.checkedMarks - marks.length,
+        );
         if (limit <= 0) return marks;
         const page = await this.marks.listOpenMarks({
           after,
@@ -178,7 +258,7 @@ export class EvaluateAllNotificationTriggersUseCase {
     private readonly pageSize = 200,
   ) {}
 
-  /** `shouldStop` is asked before each user. */
+  /** `shouldStop` is asked before each user, type and mark. */
   public async execute(
     shouldStop: () => boolean = (): boolean => false,
   ): Promise<AllNotificationTriggersResult> {
@@ -197,7 +277,7 @@ export class EvaluateAllNotificationTriggersUseCase {
         if (shouldStop()) break;
         owners += 1;
         try {
-          const result = await this.evaluation.execute(ownerId);
+          const result = await this.evaluation.execute(ownerId, shouldStop);
           recorded += result.recorded;
           ended += result.ended;
           for (const [type, count] of Object.entries(result.failures) as [

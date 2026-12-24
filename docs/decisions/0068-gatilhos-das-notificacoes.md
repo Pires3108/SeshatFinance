@@ -26,32 +26,37 @@ Os titulares vêm de `user_profiles`: o login exige essa linha, então quem usa 
 
 Não aparecer na leitura limitada nunca encerra uma marca: cada uma é conferida no próprio registro. O encerramento leva a data de referência, para que o fim de uma data não encerre outra.
 
-- **Conta arquivada negativa.** O episódio só termina com saldo de zero ou mais, então a marca fica. Desarquivar não gera outro aviso.
+- **Conta arquivada negativa.** O episódio só termina com saldo de zero ou mais, então a marca fica. Se ela já tinha marca, desarquivar não gera outro aviso.
 - **Obrigação.** A origem é a regra com a data **original**; a data de referência é o vencimento **atual**. Reagendar encerra a marca antiga e permite um aviso para a nova data. No dia do vencimento, antes do instante em que vence, o aviso é o de "próximo"; a partir desse instante, o de "vencida".
 - **Fatura.** Só contam as faturas já gravadas.
 
 ### Estreia sem rajada
 
-A migração grava em `notification_launch_owners` os titulares existentes. A primeira verificação completa de cada um grava as marcas como `suppressed`, quaisquer que sejam as preferências, e só então apaga a linha. Se algo falha, a próxima repete em silêncio. Quem se cadastra depois não passa por isso.
+A migração grava em `notification_launch_owners` uma linha por titular existente e tipo. A primeira verificação completa de cada tipo grava as marcas como `suppressed`, quaisquer que sejam as preferências, e só então apaga a linha. Quem se cadastra depois não passa por isso.
+
+- **Falha:** a próxima verificação repete em silêncio, só para o tipo que falhou. Depois de 24 verificações com falha, cerca de um dia, a estreia daquele tipo termina assim mesmo, para que um registro ilegível não cale o tipo para sempre. O custo aceito é um possível aviso tardio sobre algo que já valia e não pôde ser lido.
+- **Interrupção:** parar no limite de marcas novas, ou no encerramento do worker, não conta como falha nem conclui a estreia; a próxima verificação continua.
 
 ### Limites
 
 - **Obrigação vencida:** só é detectada até 90 dias depois do vencimento, o mesmo prazo da retenção. As marcas já gravadas continuam conferidas depois disso.
 - **Marcas por execução:** até 2.000 por titular, a partir de um ponto sorteado, para que nenhuma fique sempre de fora.
+- **Marcas novas:** até 200 por titular e verificação; o resto continua na próxima. Antes de gravar, as chaves detectadas são consultadas em lotes, sem uma escrita para cada condição já marcada.
 - **Leitura de obrigações:** cada passo aceita até 5.000 reagendamentos e 5.000 eventos. Acima disso a leitura falha, e a condição fica como "não se sabe"; nada é cortado em silêncio.
-- **Falhas:** um registro, tipo ou titular que falha não impede os demais. Os logs levam só categoria e quantidades.
-- **Laço próprio:** os gatilhos, a recuperação e a limpeza de avisos não dividem laço nem conexões com a retenção dos demais dados. No encerramento, o worker espera até 20 s; depois sai com código 1. As escritas são atômicas e podem ser repetidas.
+- **Falhas:** um tipo ou titular que falha não impede os demais. O mesmo vale para uma fatura, uma meta ou o saldo de uma conta. Contas, regras e eventos são lidos em lista: um registro gravado que o domínio recuse faz falhar, naquela verificação, a detecção do tipo inteiro. As marcas já gravadas são conferidas uma a uma. Os logs levam só categoria e quantidades.
+- **Laço próprio:** os gatilhos, a recuperação e a limpeza de avisos não dividem laço nem conexões com a retenção dos demais dados. No encerramento, a rotina para entre uma marca e outra e entre os lotes de limpeza. O worker espera até 20 s; depois sai com código 1. As escritas são atômicas e podem ser repetidas.
 
 ## Consequências
 
 - Um aviso pode atrasar até cerca de uma hora. Um saldo que fica negativo e volta entre duas verificações não gera aviso.
 - Desligar e religar um tipo entre duas verificações não é percebido: o gatilho ocorrido no intervalo ainda notifica.
 - Desfazer a resolução de uma obrigação vencida há mais de 90 dias não gera aviso.
-- Um titular cuja leitura falha sempre continua na estreia, sem avisos. O log mostra a falha, sem dizer de quem é.
+- Uma leitura que falha sempre aparece no log a cada hora, só com tipo e quantidade, sem dizer de quem é.
 - **Saldo negativo duas vezes no mesmo dia:** um só aviso, pela chave da ADR-054. Para avisar a cada episódio, a chave única da marca precisaria identificar o episódio, por exemplo pelo instante de início, e não só o dia. Isso pede migração e a revisão da ADR-054.
-- **Ponto aberto:** restaurar da lixeira uma regra pode gerar de uma vez um aviso para cada ocorrência que venceu enquanto ela estava lá, até 90 dias atrás. A ADR-054 não trata desse caso.
+- **Ponto aberto:** restaurar da lixeira uma regra pode gerar de uma vez um aviso para cada ocorrência que venceu enquanto ela estava lá, até 90 dias atrás. A ADR-054 não trata desse caso, que espera decisão de produto.
+- **Mesmo ponto, na estreia:** o que estava como "não se sabe" naquele momento não recebe marca. Desarquivar depois uma conta negativa, ou restaurar uma regra com datas vencidas, notifica sobre condições anteriores à estreia. Nenhuma regra foi criada para isso.
 - **Implantação:** aplicar a migração `20261224100000_notification_triggers` logo antes do novo worker. Quem se cadastra entre as duas etapas recebe avisos normais.
-- **Para a US-101:** a eliminação da conta deve apagar também a linha de `notification_launch_owners`.
+- **Para a US-101:** a eliminação da conta deve apagar também as linhas de `notification_launch_owners`.
 
 ## Alternativas consideradas
 

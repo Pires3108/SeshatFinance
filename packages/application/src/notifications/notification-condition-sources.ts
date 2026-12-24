@@ -417,12 +417,14 @@ export class GoalDeadlineConditionSource implements NotificationConditionSource 
   ): Promise<DetectedNotificationConditions> {
     const today = await this.calendar.today(ownerId);
     return collect(
-      await this.goals.listActiveWithDeadlineBetween(
+      await this.goals.listActiveIdsWithDeadlineBetween(
         ownerId,
         today,
         today.addDays(NOTIFICATION_LEAD_DAYS),
       ),
-      async (goal) => {
+      async (goalId) => {
+        const goal = await this.goals.findByIdForOwner(goalId, ownerId);
+        if (goal === null) return [];
         const { deadline } = goal;
         const { status } = (await this.progress.view(ownerId, goal)).progress;
         return deadline !== null &&

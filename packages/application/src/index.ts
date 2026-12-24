@@ -990,6 +990,7 @@ export {
 export {
   EvaluateAllNotificationTriggersUseCase,
   EvaluateNotificationTriggersUseCase,
+  MAX_FAILED_LAUNCH_RUNS,
   type AllNotificationTriggersResult,
   type NotificationTriggerFailures,
   type NotificationTriggerRepository,

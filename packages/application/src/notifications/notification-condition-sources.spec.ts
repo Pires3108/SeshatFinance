@@ -304,7 +304,7 @@ describe('GoalDeadlineConditionSource', () => {
     new GoalDeadlineConditionSource(
       {
         findByIdForOwner: () => Promise.resolve(found),
-        listActiveWithDeadlineBetween: () => Promise.resolve([goal]),
+        listActiveIdsWithDeadlineBetween: () => Promise.resolve(['goal']),
       },
       { view: () => Promise.resolve({ progress: { status } } as never) },
       { today: () => Promise.resolve(d('2026-12-24')) },
@@ -320,6 +320,28 @@ describe('GoalDeadlineConditionSource', () => {
     await expect(source('in-progress').detect(ownerId)).resolves.toEqual({
       conditions: [recorded],
       failed: 0,
+    });
+  });
+
+  it('reports a goal it cannot restore and still sees the others', async () => {
+    const goals = new GoalDeadlineConditionSource(
+      {
+        findByIdForOwner: (goalId) =>
+          goalId === 'goal'
+            ? Promise.resolve(goal)
+            : Promise.reject(new Error('synthetic')),
+        listActiveIdsWithDeadlineBetween: () =>
+          Promise.resolve(['broken', 'goal']),
+      },
+      {
+        view: () =>
+          Promise.resolve({ progress: { status: 'in-progress' } } as never),
+      },
+      { today: () => Promise.resolve(d('2026-12-24')) },
+    );
+    await expect(goals.detect(ownerId)).resolves.toEqual({
+      conditions: [recorded],
+      failed: 1,
     });
   });
 

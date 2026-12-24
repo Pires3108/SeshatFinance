@@ -13,6 +13,7 @@ import type {
 import {
   EvaluateAllNotificationTriggersUseCase,
   EvaluateNotificationTriggersUseCase,
+  type NotificationEvaluationLimits,
   type OpenNotificationMark,
 } from './evaluate-notification-triggers.js';
 import type {
@@ -74,7 +75,9 @@ describe('EvaluateNotificationTriggersUseCase', () => {
   let goals: FakeSource;
   let balances: FakeSource;
   let open: OpenNotificationMark[];
-  let launch: boolean;
+  let launch: NotificationType[];
+  let failedRuns: NotificationType[];
+  let lookups: number;
   let refused: string | null;
   let recorded: RecordNotificationTriggerCommand[];
   let cleared: ClearNotificationMarkCommand[];
@@ -83,22 +86,38 @@ describe('EvaluateNotificationTriggersUseCase', () => {
     goals = new FakeSource('goal');
     balances = new FakeSource('negative_balance');
     open = [];
-    launch = false;
+    launch = [];
+    failedRuns = [];
+    lookups = 0;
     refused = null;
     recorded = [];
     cleared = [];
   });
 
   function run(
-    limits: Readonly<{ marks: number; page: number }> = { marks: 50, page: 2 },
+    limits: Partial<NotificationEvaluationLimits> = {},
+    shouldStop?: () => boolean,
   ): ReturnType<EvaluateNotificationTriggersUseCase['execute']> {
     return new EvaluateNotificationTriggersUseCase(
       {
-        completeLaunch: () => {
-          launch = false;
+        completeLaunch: (_owner, type) => {
+          launch = launch.filter((item) => item !== type);
           return Promise.resolve();
         },
-        isLaunchPending: () => Promise.resolve(launch),
+        listOpenMarksOf: (_owner, conditions) => {
+          lookups += 1;
+          return Promise.resolve(
+            open.filter((mark) =>
+              conditions.some((item) => nameOf(item) === nameOf(mark)),
+            ),
+          );
+        },
+        listPendingLaunches: () => Promise.resolve(launch),
+        recordFailedLaunchRun: (_owner, type, limit) => {
+          expect(limit).toBe(24);
+          failedRuns.push(type);
+          return Promise.resolve();
+        },
         listOpenMarks: ({ after, limit, through }) =>
           Promise.resolve(
             open
@@ -131,9 +150,8 @@ describe('EvaluateNotificationTriggersUseCase', () => {
         },
       },
       { generate: () => middle },
-      limits.marks,
-      limits.page,
-    ).execute(ownerId);
+      { checkedMarks: 50, newMarks: 50, pageSize: 2, ...limits },
+    ).execute(ownerId, shouldStop);
   }
 
   it('records only what holds and has no open mark', async () => {
@@ -204,33 +222,77 @@ describe('EvaluateNotificationTriggersUseCase', () => {
   it('stops at the limit of marks of one run', async () => {
     open = [1, 2, 3, 4, 5].map((value) => ({ ...goal(value), id: id(value) }));
     for (const mark of open) goals.states.set(nameOf(mark), 'unknown');
-    await run({ marks: 3, page: 2 });
+    await run({ checkedMarks: 3 });
     expect(goals.checked).toHaveLength(3);
+  });
+
+  it('writes nothing for a mark beyond those it read', async () => {
+    open = [1, 2, 3, 4, 5].map((value) => ({ ...goal(value), id: id(value) }));
+    goals.holding = [1, 2, 3, 4, 5, 6].map((value) => goal(value));
+    await expect(run({ checkedMarks: 2 })).resolves.toMatchObject({
+      recorded: 1,
+    });
+    expect(recorded.map(nameOf)).toEqual([nameOf(goal(6))]);
+    // Four conditions were not read, in batches of two.
+    expect(lookups).toBe(2);
+  });
+
+  it('creates a limited number of marks, whatever their types', async () => {
+    balances.holding = [negative(1, '2026-12-24'), negative(2, '2026-12-24')];
+    goals.holding = [goal(1), goal(2)];
+    await expect(run({ newMarks: 3 })).resolves.toMatchObject({
+      failures: {},
+      recorded: 3,
+    });
+  });
+
+  it('stops between two marks, to record or to check', async () => {
+    goals.holding = [goal(1), goal(2)];
+    await run({}, () => recorded.length >= 1);
+    expect(recorded).toHaveLength(1);
+
+    goals.holding = [];
+    open = [1, 2, 3].map((value) => ({ ...goal(value), id: id(value) }));
+    for (const mark of open) goals.states.set(nameOf(mark), 'unknown');
+    await run({}, () => goals.checked.length >= 1);
+    expect(goals.checked).toHaveLength(1);
   });
 
   describe('at the launch', () => {
     beforeEach(() => {
-      launch = true;
+      launch = ['negative_balance', 'goal'];
       goals.holding = [goal(1), goal(2)];
+      balances.holding = [negative(1, '2026-12-24')];
     });
 
     it('records in silence and then leaves the launch', async () => {
       await run();
-      expect(recorded.map(({ silent }) => silent)).toEqual([true, true]);
-      expect(launch).toBe(false);
+      expect(recorded.map(({ silent }) => silent)).toEqual([true, true, true]);
+      expect(launch).toEqual([]);
+      expect(failedRuns).toEqual([]);
+    });
+
+    it('is silent only for the types that are still in it', async () => {
+      launch = ['goal'];
+      await run();
+      expect(recorded.map(({ silent, trigger }) => [trigger, silent])).toEqual([
+        ['balance_negative', false],
+        ['goal_deadline_soon', true],
+        ['goal_deadline_soon', true],
+      ]);
     });
 
     it.each([
       [
-        'a type cannot be read',
+        'its type cannot be read',
         (): void => {
-          balances.broken = true;
+          goals.broken = true;
         },
       ],
       [
         'a record cannot be read',
         (): void => {
-          balances.failed = 1;
+          goals.failed = 1;
         },
       ],
       [
@@ -239,11 +301,20 @@ describe('EvaluateNotificationTriggersUseCase', () => {
           refused = nameOf(goal(2));
         },
       ],
-    ])('stays in it while %s', async (_name, breakIt) => {
+    ])('counts a failed run for one type while %s', async (_name, breakIt) => {
       breakIt();
       await run();
-      expect(launch).toBe(true);
-      expect(recorded.every(({ silent }) => silent === true)).toBe(true);
+      expect(launch).toEqual(['goal']);
+      expect(failedRuns).toEqual(['goal']);
+    });
+
+    it('goes on, without a failed run, when the limit or a stop interrupts', async () => {
+      goals.failed = 1;
+      await run({ newMarks: 2 });
+      expect(recorded).toHaveLength(2);
+      await run({}, () => recorded.length >= 3);
+      expect(launch).toEqual(['goal']);
+      expect(failedRuns).toEqual([]);
     });
   });
 });

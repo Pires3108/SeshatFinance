@@ -92,6 +92,14 @@ describe('PurgeExpiredNotificationsUseCase', () => {
     };
   }
 
+  it('stops between two batches', async () => {
+    const { calls, useCase } = purge([2, 2, 2]);
+    await expect(useCase.execute(() => calls.length >= 1)).resolves.toEqual({
+      deleted: 2,
+      hasMore: true,
+    });
+  });
+
   it('repeats batches with the 90-day cutoff until one is not full', async () => {
     const { calls, useCase } = purge([2, 1]);
     await expect(useCase.execute()).resolves.toEqual({
@@ -115,6 +123,22 @@ describe('PurgeExpiredNotificationsUseCase', () => {
 });
 
 describe('RecoverPendingNotificationsUseCase', () => {
+  it('stops between two deliveries', async () => {
+    const delivered: string[] = [];
+    const recovery = new RecoverPendingNotificationsUseCase(
+      { listPendingMarkIds: () => Promise.resolve(['a', 'b', 'c']) },
+      {
+        execute: (mark) => {
+          delivered.push(mark);
+          return Promise.resolve('delivered');
+        },
+      },
+      clock,
+    );
+    await recovery.execute(() => delivered.length >= 2);
+    expect(delivered).toEqual(['a', 'b']);
+  });
+
   it('delivers old marks in one bounded batch, past a failure', async () => {
     const queries: [Date, number][] = [];
     const useCase = new RecoverPendingNotificationsUseCase(

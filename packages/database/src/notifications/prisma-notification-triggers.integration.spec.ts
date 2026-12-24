@@ -63,15 +63,33 @@ describe('reads of the notification triggers (US-087, ADR-068)', () => {
       );
   }
 
-  it('launches only for who existed, and one at a time', async () => {
-    const pending = (): Promise<readonly boolean[]> =>
-      Promise.all(
-        [1, 2, 3].map((user) => repository.isLaunchPending(id(user))),
-      );
-    expect(await pending()).toEqual([true, true, false]);
-    await repository.completeLaunch(id(1));
-    await repository.completeLaunch(id(1));
-    expect(await pending()).toEqual([false, true, false]);
+  it('launches each type only for who existed', async () => {
+    const pending = (user: number): Promise<readonly string[]> =>
+      repository.listPendingLaunches(id(user));
+    const all = ['negative_balance', 'card_invoice', 'obligation', 'goal'];
+    expect([...(await pending(1))].sort()).toEqual([...all].sort());
+    expect(await pending(3)).toEqual([]);
+    await repository.completeLaunch(id(1), 'goal');
+    await repository.completeLaunch(id(1), 'goal');
+    expect(await pending(1)).toHaveLength(3);
+    expect(await pending(1)).not.toContain('goal');
+    expect(await pending(2)).toHaveLength(4);
+  });
+
+  it('ends the launch of a type at the limit of failed runs', async () => {
+    const fail = (): Promise<void> =>
+      repository.recordFailedLaunchRun(id(2), 'card_invoice', 3);
+    await fail();
+    await fail();
+    expect(await repository.listPendingLaunches(id(2))).toContain(
+      'card_invoice',
+    );
+    await fail();
+    expect(await repository.listPendingLaunches(id(2))).toHaveLength(3);
+    await fail();
+    expect(await repository.listPendingLaunches(id(1))).toContain(
+      'card_invoice',
+    );
   });
 
   it('pages the users by id', async () => {
@@ -141,6 +159,54 @@ describe('reads of the notification triggers (US-087, ADR-068)', () => {
     ]);
   });
 
+  it('finds the open marks of given conditions', async () => {
+    const ownerId = id(3);
+    const insert = (
+      value: number,
+      trigger: string,
+      on: string,
+      ended: Date | null = null,
+      owner = ownerId,
+    ): Promise<unknown> =>
+      sql.query(
+        `INSERT INTO notification_marks
+           (id, owner_id, type, trigger, source_type, source_id,
+            reference_date, state, created_at, condition_ended_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'delivered', $8, $9)`,
+        [
+          id(value),
+          owner,
+          ...(trigger === 'balance_negative'
+            ? ['negative_balance', trigger, 'account']
+            : ['goal', trigger, 'goal']),
+          id(value),
+          on,
+          now,
+          ended,
+        ],
+      );
+    await insert(41, 'balance_negative', '2026-12-01');
+    await insert(42, 'goal_deadline_soon', '2026-12-27');
+    await insert(43, 'goal_deadline_soon', '2026-12-26');
+    await insert(44, 'goal_deadline_soon', '2026-12-27', now);
+    await insert(45, 'goal_deadline_soon', '2026-12-27', null, id(2));
+    const found = await repository.listOpenMarksOf(ownerId, [
+      // The episode is found whatever its first day.
+      {
+        referenceDate: d('2026-12-24'),
+        source: { accountId: id(41), kind: 'account' },
+        trigger: 'balance_negative',
+      },
+      ...[42, 43, 44, 45].map((goal) => ({
+        referenceDate: d('2026-12-27'),
+        source: { goalId: id(goal), kind: 'goal' } as const,
+        trigger: 'goal_deadline_soon' as const,
+      })),
+    ]);
+    expect(found.map((mark) => mark.id).sort()).toEqual([id(41), id(42)]);
+    expect(await repository.listOpenMarksOf(ownerId, [])).toEqual([]);
+  });
+
   it('reads goals by deadline and invoices by either date, limits included', async () => {
     const ownerId = id(1);
     const goal = (
@@ -166,8 +232,12 @@ describe('reads of the notification triggers (US-087, ADR-068)', () => {
     await goal(27, '2026-12-25', ownerId, 'paused');
     const goals = await new PrismaGoalRepository(
       prisma,
-    ).listActiveWithDeadlineBetween(ownerId, d('2026-12-24'), d('2026-12-27'));
-    expect(goals.map((found) => found.id)).toEqual([id(22), id(23)]);
+    ).listActiveIdsWithDeadlineBetween(
+      ownerId,
+      d('2026-12-24'),
+      d('2026-12-27'),
+    );
+    expect(goals).toEqual([id(22), id(23)]);
 
     const addCard = async (value: number, owner: string): Promise<void> => {
       await sql.query(
@@ -227,20 +297,20 @@ describe('reads of the notification triggers (US-087, ADR-068)', () => {
   it('lets the server end a blocked statement and keeps the client usable', async () => {
     const limited = createPrismaClient(connectionString, {
       connectionTimeoutMs: 5_000,
-      statementTimeoutMs: 300,
+      statementTimeoutMs: 1_500,
     });
     await sql.query('BEGIN');
     try {
       await sql.query('LOCK TABLE notification_launch_owners');
       await expect(
-        new PrismaNotificationRepository(limited).isLaunchPending(id(2)),
+        new PrismaNotificationRepository(limited).listPendingLaunches(id(3)),
       ).rejects.toThrow();
     } finally {
       await sql.query('ROLLBACK');
     }
     await expect(
-      new PrismaNotificationRepository(limited).isLaunchPending(id(2)),
-    ).resolves.toBe(true);
+      new PrismaNotificationRepository(limited).listPendingLaunches(id(3)),
+    ).resolves.toEqual([]);
     await limited.$disconnect();
   });
 });

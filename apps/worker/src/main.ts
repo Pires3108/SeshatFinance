@@ -213,6 +213,7 @@ export async function bootstrap(): Promise<void> {
           notificationRecovery,
           notificationPurge,
           log,
+          shouldStop,
         );
       } catch {
         process.stderr.write('Notification maintenance failed.\n');

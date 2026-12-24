@@ -74,14 +74,14 @@ export class PrismaGoalRepository
     return rows.map(restore);
   }
 
-  public async listActiveWithDeadlineBetween(
+  public async listActiveIdsWithDeadlineBetween(
     ownerId: string,
     from: CivilDate,
     to: CivilDate,
-  ): Promise<readonly Goal[]> {
+  ): Promise<readonly string[]> {
     const rows = await this.client.goal.findMany({
-      include: goalInclude,
       orderBy: [{ deadline: 'asc' }, { id: 'asc' }],
+      select: { id: true },
       where: {
         deadline: {
           gte: new Date(`${from.toString()}T00:00:00.000Z`),
@@ -91,7 +91,7 @@ export class PrismaGoalRepository
         ownerId,
       },
     });
-    return rows.map(restore);
+    return rows.map((row) => row.id);
   }
 
   public listSharesForAccounts(

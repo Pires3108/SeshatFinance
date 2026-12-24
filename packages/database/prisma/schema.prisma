@@ -1306,11 +1306,14 @@ model Notification {
   @@map("notifications")
 }
 
-/// Users that existed when the triggers were launched and have no complete
-/// evaluation yet: what already holds gives them no notice (ADR-068).
+/// Types not yet evaluated whole for a user that existed when the triggers
+/// were launched: what already holds gives no notice (ADR-068).
 model NotificationLaunchOwner {
-  ownerId String @id @map("owner_id") @db.Uuid
+  ownerId    String @map("owner_id") @db.Uuid
+  type       String
+  failedRuns Int    @default(0) @map("failed_runs") @db.SmallInt
 
+  @@id([ownerId, type])
   @@map("notification_launch_owners")
 }
 
