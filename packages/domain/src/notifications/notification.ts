@@ -233,6 +233,20 @@ export const defaultNotificationPreferences: NotificationPreferences = {
   version: 1,
 };
 
+/**
+ * Every type off, whatever the user chose: for what already held when the
+ * triggers were launched, which gives no notice (ADR-054).
+ */
+export const silentNotificationPreferences: NotificationPreferences = {
+  enabled: {
+    card_invoice: false,
+    goal: false,
+    negative_balance: false,
+    obligation: false,
+  },
+  version: 1,
+};
+
 /** The types whose value differs between two sets of preferences. */
 export function changedNotificationTypes(
   current: EnabledNotificationTypes,

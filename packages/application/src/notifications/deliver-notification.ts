@@ -1,5 +1,6 @@
 import {
   createNotificationMark,
+  silentNotificationPreferences,
   type NotificationMark,
   type NotificationMarkKey,
   type NotificationMarkState,
@@ -81,7 +82,11 @@ export interface NotificationDeliveryRepository {
   purgeAtomically(cutoff: Date, limit: number): Promise<number>;
 }
 
-export type RecordNotificationTriggerCommand = NotificationMarkKey;
+export type RecordNotificationTriggerCommand = NotificationMarkKey &
+  Readonly<{
+    /** Records without a notice, whatever the preferences (ADR-068). */
+    silent?: boolean;
+  }>;
 
 /**
  * Records that a condition of ADR-054 started. The caller decides when; this
@@ -101,12 +106,13 @@ export class RecordNotificationTriggerUseCase {
   public execute(
     command: RecordNotificationTriggerCommand,
   ): Promise<RecordedNotificationMark> {
+    const { silent = false, ...key } = command;
     const id = this.identifiers.generate();
     const createdAt = this.clock.now();
-    return this.marks.recordAtomically(command, (preferences) => {
+    return this.marks.recordAtomically(key, (preferences) => {
       const mark = createNotificationMark(
-        { ...command, createdAt, id },
-        preferences,
+        { ...key, createdAt, id },
+        silent ? silentNotificationPreferences : preferences,
       );
       return {
         deliveryJob:
