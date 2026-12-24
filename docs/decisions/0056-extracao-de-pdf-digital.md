@@ -48,7 +48,7 @@ Cada arquivo é lido numa thread própria (`worker_threads`), sem variáveis de 
 - **Por titular:** o caso de uso aceita uma leitura de PDF por titular de cada vez, ativa ou em espera, para que ninguém ocupe a fila dos outros. O controle fica na memória do processo: com várias instâncias da API, vale para cada uma.
 - **Por processo:** `IMPORT_PDF_MAX_CONCURRENT_READS` aceita de 1 a 16; um valor inválido impede a partida. O padrão é 1 até a hospedagem ser escolhida. O último da fila espera cerca de 1 minuto no pior caso.
 - Acima de qualquer um desses limites, a API responde 503 `IMPORT_READER_BUSY`. Nada é registrado e a mesma `Idempotency-Key` pode ser reenviada.
-- A leitura de memória dos buffers usa `Worker.getHeapStatistics`, que existe a partir do Node 22.16. Por isso o `engines` do projeto sobe para essa versão e a API se recusa a iniciar em uma anterior, com uma mensagem que diz a versão exigida. O `.nvmrc` já é mais novo.
+- A leitura de memória dos buffers usa `Worker.getHeapStatistics`, que existe no Node 22 a partir da 22.16 e não existe no 23. Por isso o `engines` do projeto sobe para essa versão, e a API confere o método na partida e se recusa a iniciar sem ele, com uma mensagem que diz a versão exigida. O `.nvmrc` já é mais novo.
 - No pior caso, cada leitura simultânea usa cerca de 450 MB. O número deve ser revisto quando a infraestrutura for escolhida.
 
 ### Recusas
@@ -73,7 +73,7 @@ A biblioteca lê um conteúdo comprimido até o ponto do dano e segue como se el
 - antes da leitura, cada conteúdo comprimido do arquivo é descomprimido e conferido, exceto imagens, metadados e anexos, que não viram texto;
 - durante a leitura, é conferido o que a própria biblioteca descomprime, o que alcança o PDF cifrado que abre sem senha.
 
-A página atingida vira `unreadable` e nenhuma linha dela entra na prévia. Um dano em algo compartilhado, como uma fonte, ou cuja página não pode ser identificada, vale para todas as páginas, e o arquivo é recusado. A mensagem da biblioteca nunca é repassada.
+A página atingida vira `unreadable` e nenhuma linha dela entra na prévia. Um dano em objeto compartilhado, como uma fonte, vale para as páginas que o usam, seguindo as referências do arquivo. Não contam o objeto que nenhuma página usa, o stream vazio e o que só define cor, como um perfil ICC. Um dano nos objetos compactados ou no índice do arquivo vale para todas as páginas, e o arquivo é recusado. A mensagem da biblioteca nunca é repassada.
 
 ### Leitura genérica
 
@@ -97,16 +97,18 @@ O limiar de "parte relevante" da ADR-052 é **10% da área da página**. Imagens
 
 O lote guarda o número de páginas e, por página, os motivos para conferi-la:
 
-| Motivo            | Quando                                                                                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `unreadable`      | A página não pôde ser lida ou está danificada                                                                                   |
-| `no_rows`         | Nenhum lançamento foi reconhecido nela                                                                                          |
-| `images`          | Imagens cobrem uma parte relevante ao lado de lançamentos reconhecidos                                                          |
-| `slanted_text`    | Há texto inclinado ou na vertical, que não é lido                                                                               |
-| `summary_lines`   | Linhas com rótulo de saldo ou total ficaram de fora, com a quantidade                                                           |
-| `unmatched_lines` | Outras linhas que podem ser lançamentos ficaram de fora, com a quantidade, como as impressas acima do primeiro título de tabela |
+| Motivo            | Quando                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------- |
+| `unreadable`      | A página não pôde ser lida ou está danificada                                                                 |
+| `no_rows`         | Nenhum lançamento foi reconhecido nela                                                                        |
+| `images`          | Imagens cobrem uma parte relevante ao lado de lançamentos reconhecidos                                        |
+| `slanted_text`    | Há texto inclinado ou na vertical, que não é lido                                                             |
+| `summary_lines`   | Linhas com nome de saldo ou total que podem ser lançamentos, como "Total da Construção", ficaram de fora      |
+| `unmatched_lines` | Outras linhas que podem ser lançamentos ficaram de fora, como as impressas acima do primeiro título de tabela |
 
-**Nenhuma linha some em silêncio.** Depois da leitura, cada linha impressa com data e número é comparada com as que viraram lançamento, e a diferença é contada em `unmatched_lines`. Entra também a linha com texto e valor impressa entre os lançamentos. Cabeçalhos e rodapés repetidos, sem valor, não contam.
+Os dois últimos motivos dizem quais são as linhas, contadas do topo da página, nunca o texto.
+
+**Nenhuma linha some em silêncio.** Depois da leitura, cada linha impressa com data e número é comparada com as que viraram lançamento, e a diferença vai para `unmatched_lines`. Entra também a linha com texto e valor dentro da tabela, ou abaixo de um título de dia acima do primeiro cabeçalho. Um valor longe de todas as colunas não é colado à descrição vizinha, e o lançamento ao lado fica com confiança `low`. Não geram aviso os cabeçalhos e rodapés repetidos sem valor, o quadro de "Entradas" e "Saídas" e os rótulos inequívocos, como "Saldo do dia", "Saldo anterior" e "Total de saídas".
 
 ### Persistência
 
@@ -118,7 +120,7 @@ O lote guarda o número de páginas e, por página, os motivos para conferi-la:
 
 - As linhas do PDF passam pela mesma prévia editável, detecção de duplicidades e confirmação da Sprint 12 (RN-038, RN-039, INV-030, INV-031).
 - Extratos sem sinal e sem saldo por linha geram trabalho manual até haver um perfil da instituição.
-- Linhas de saldo e de total são reconhecidas pelo rótulo ("Saldo…", "Total de…") e ficam fora da prévia. Um lançamento real cuja descrição comece assim também fica, e por isso a página informa quantas foram. O aviso diz a página e a quantidade, não qual é a linha. Quase todo extrato com saldo impresso terá esse aviso.
+- Linhas de saldo e de total são reconhecidas pelo rótulo ("Saldo…", "Total de…") e ficam fora da prévia. Um lançamento real cuja descrição comece assim também fica, e por isso o aviso diz em que linha da página ela está, a menos que o rótulo seja inequívoco.
 - As leituras são contadas por processo, sem coordenação entre instâncias da API. Os outros formatos não são afetados.
 - Um arquivo com o código de verificação errado é tratado como danificado, mesmo que outros leitores o abram.
 - Num PDF cifrado, um dano na tabela interna de objetos ou no mapa de caracteres de uma fonte não é conferido. Só o conteúdo das páginas é.
