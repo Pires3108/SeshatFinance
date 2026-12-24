@@ -144,6 +144,33 @@ const datePatterns: readonly RegExp[] = [
     'iu',
   ),
 ];
+const dateInText = new RegExp(
+  String.raw`(?<![\d/.-])(?:\d{4}-\d{2}-\d{2}|\d{2}[/.-]\d{2}[/.-](?:\d{4}|\d{2})|\d{2}/\d{2}|\d{1,2}(?:\s?[/-]\s?|\sde\s|\s)(?:${monthNames})\.?(?:(?:\s?[/-]\s?|\sde\s|\s)\d{4})?)(?![\p{L}\d/])`,
+  'giu',
+);
+const notValuesInText =
+  /\d{1,2}:\d{2}(?::\d{2})?|p[áa]g(?:ina|\.)?\s*\d+(?:\s*(?:de|\/)\s*\d+)?/giu;
+const standaloneNumber = String.raw`(?:^|[\s(])(?:[+-]\s?)?(?:(?:${mark})\s?)?[+-]?\d[\d.,]*[+-]?`;
+const numberInText = new RegExp(
+  String.raw`${standaloneNumber}(?=$|[\s)])`,
+  'u',
+);
+const numberAtEnd = new RegExp(`${standaloneNumber}$`, 'u');
+
+/** A date and, apart from it, a number: the line may be a movement. */
+export function hasDateAndNumber(text: string): boolean {
+  const plain = plainText(text);
+  const rest = plain.replace(dateInText, ' ');
+  return (
+    rest !== plain && numberInText.test(rest.replace(notValuesInText, ' '))
+  );
+}
+
+/** The text ends in a number that may be a value printed without cents. */
+export function endsInNumber(text: string): boolean {
+  return numberAtEnd.test(plainText(text));
+}
+
 const timePattern = /^\s*(?:[àa]s\s+)?\d{2}:\d{2}(?::\d{2})?(?!\d)/iu;
 
 /** A date at the start of the text, its time of day dropped, and the rest. */
@@ -182,7 +209,9 @@ export function isoDate(date: PrintedDate, year: string): string {
   return `${year}-${date.month}-${date.day}`;
 }
 
-export function readPeriod(text: string): PrintedPeriod | null {
+/** Every period printed in a text. */
+export function readPeriods(text: string): PrintedPeriod[] {
+  const periods: PrintedPeriod[] = [];
   const plain = plainText(text);
   for (const start of plain.matchAll(/(?<![\d/.-])\d{1,4}/gu)) {
     const first = readLeadingDate(plain.slice(start.index));
@@ -193,28 +222,36 @@ export function readPeriod(text: string): PrintedPeriod | null {
     if (second?.date.year == null) continue;
     const from = isoDate(first.date, first.date.year);
     const to = isoDate(second.date, second.date.year);
-    if (from <= to) return { from, to };
+    if (from <= to) periods.push({ from, to });
   }
-  return null;
+  return periods;
 }
 
 /**
- * The full date. Without a printed year, the statement period must leave
- * exactly one possible year; otherwise null (never guessed).
+ * The full date. Without a printed year, all the periods of the statement
+ * together must leave exactly one possible year; a card invoice may also
+ * print last year's or the next period. Otherwise null (never guessed).
  */
 export function resolveDate(
   date: PrintedDate,
-  period: PrintedPeriod | null,
+  periods: readonly PrintedPeriod[],
 ): Readonly<{ iso: string; derived: boolean }> | null {
   if (date.year !== null) {
     return { derived: false, iso: isoDate(date, date.year) };
   }
-  if (period === null) return null;
-  const firstYear = Number.parseInt(period.from.slice(0, 4), 10);
-  const lastYear = Number.parseInt(period.to.slice(0, 4), 10);
-  if (lastYear - firstYear > 1) return null;
-  const fitting = [...new Set([firstYear, lastYear])]
-    .map((year) => isoDate(date, String(year)))
-    .filter((iso) => iso >= period.from && iso <= period.to);
-  return fitting.length === 1 ? { derived: true, iso: fitting[0] ?? '' } : null;
+  const fitting = new Set<string>();
+  for (const { from, to } of periods) {
+    const firstYear = Number.parseInt(from.slice(0, 4), 10);
+    const lastYear = Number.parseInt(to.slice(0, 4), 10);
+    // Longer than a year apart, it always leaves more than one.
+    if (lastYear - firstYear > 1) return null;
+    for (const year of [firstYear, lastYear]) {
+      const iso = isoDate(date, String(year));
+      if (iso >= from && iso <= to) fitting.add(iso);
+    }
+  }
+  const [only] = fitting;
+  return fitting.size === 1 && only !== undefined
+    ? { derived: true, iso: only }
+    : null;
 }

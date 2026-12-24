@@ -159,7 +159,13 @@ export function isInspection(value: unknown): value is ImportInspection {
   );
 }
 
-const noticeReasons = new Set(['unreadable', 'no_rows', 'images']);
+const noticeReasons = new Set([
+  'unreadable',
+  'no_rows',
+  'images',
+  'slanted_text',
+]);
+const countedNoticeReasons = new Set(['summary_lines', 'unmatched_lines']);
 const confidences = new Set(['high', 'medium', 'low']);
 
 function isDocument(value: unknown): value is ImportDocument {
@@ -172,7 +178,8 @@ function isDocument(value: unknown): value is ImportDocument {
         isRecord(notice) &&
         isCount(notice.page) &&
         typeof notice.reason === 'string' &&
-        noticeReasons.has(notice.reason),
+        (noticeReasons.has(notice.reason) ||
+          (countedNoticeReasons.has(notice.reason) && isCount(notice.count))),
     )
   );
 }

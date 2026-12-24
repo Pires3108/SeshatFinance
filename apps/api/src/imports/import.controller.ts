@@ -187,10 +187,16 @@ const batchProperties: Record<string, SchemaObject> = {
       notices: {
         items: {
           properties: {
+            count: {
+              description:
+                'Lines left out; only with summary_lines and unmatched_lines.',
+              minimum: 1,
+              type: 'integer',
+            },
             page: { minimum: 1, type: 'integer' },
             reason: {
               description:
-                'unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows.',
+                'unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.',
               enum: [...importDocumentNoticeReasons],
               type: 'string',
             },
@@ -558,7 +564,11 @@ export type ImportBatchResponse = Readonly<{
   mappingTemplateId: string | null;
   document: Readonly<{
     pageCount: number;
-    notices: readonly Readonly<{ page: number; reason: string }>[];
+    notices: readonly Readonly<{
+      count?: number;
+      page: number;
+      reason: string;
+    }>[];
   }> | null;
   createdAt: string;
   updatedAt: string;
@@ -753,7 +763,7 @@ export class ImportController {
   })
   @ApiServiceUnavailableResponse({
     description:
-      'IMPORT_READER_BUSY: too many PDF files being read; send it again',
+      'IMPORT_READER_BUSY: too many PDF files being read, or another one of the holder; send it again',
   })
   @ApiUnprocessableEntityResponse({
     description:
@@ -1246,7 +1256,8 @@ export function mapBatch(batch: ImportBatch): ImportBatchResponse {
       value.document == null
         ? null
         : {
-            notices: value.document.notices.map(({ page, reason }) => ({
+            notices: value.document.notices.map(({ count, page, reason }) => ({
+              ...(count === undefined ? {} : { count }),
               page,
               reason,
             })),
@@ -1389,7 +1400,7 @@ function mapError(error: unknown): Error {
     return new PublicErrorException(
       HttpStatus.SERVICE_UNAVAILABLE,
       'IMPORT_READER_BUSY',
-      'Há muitos arquivos sendo lidos agora. Tente de novo em instantes.',
+      'Há arquivos sendo lidos agora. Espere a leitura em andamento e tente de novo.',
     );
   }
   if (error instanceof ImportRowLimitExceededError) {

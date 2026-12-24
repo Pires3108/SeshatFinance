@@ -222,6 +222,16 @@ describe('PdfStatementParser (US-077)', () => {
     ).toEqual(refused('unreadable_content'));
   });
 
+  it('warns about text drawn at an angle, which is not read', async () => {
+    const vertical = 'BT /F1 10 Tf 0 1 -1 0 30 400 Tm (05/12 -9,00) Tj ET';
+    expect(
+      await parse(pdfFixture([{ ...statement, operators: vertical }])),
+    ).toMatchObject({
+      document: { notices: [{ page: 1, reason: 'slanted_text' }] },
+      rows: { length: 2 },
+    });
+  });
+
   it('stops at the row limit of the import', async () => {
     expect(
       await parserOf().parse({ bytes: pdfFixture([statement]), maxRows: 1 }),

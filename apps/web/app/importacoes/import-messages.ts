@@ -15,7 +15,7 @@ const codeMessages: Readonly<Record<string, string>> = {
   IMPORT_FORMAT_UNAVAILABLE:
     'Este formato de importação ainda não está disponível.',
   IMPORT_READER_BUSY:
-    'Há muitos arquivos sendo lidos agora. Tente de novo em instantes; o mesmo envio não será duplicado.',
+    'Há arquivos sendo lidos agora. Espere a leitura em andamento e tente de novo; o mesmo envio não será duplicado.',
   IMPORT_TEMPLATE_FORMAT_MISMATCH:
     'O modelo escolhido é de outro formato de arquivo. Escolha um modelo do mesmo formato.',
   IMPORT_TEMPLATE_NAME_TAKEN:
@@ -101,14 +101,40 @@ const noticeReasons = {
     'nenhum lançamento foi reconhecido',
     'nenhum lançamento foi reconhecido',
   ],
+  slanted_text: [
+    'tem texto inclinado ou na vertical, que não foi lido',
+    'têm texto inclinado ou na vertical, que não foi lido',
+  ],
   unreadable: ['não foi possível ler', 'não foi possível ler'],
 } as const satisfies Readonly<
-  Record<ImportDocument['notices'][number]['reason'], readonly [string, string]>
+  Partial<
+    Record<
+      ImportDocument['notices'][number]['reason'],
+      readonly [string, string]
+    >
+  >
 >;
 
-/** "Páginas 2 e 5: nenhum lançamento foi reconhecido.", one per reason. */
+/** By page: how many lines were left out, so the holder can look for them. */
+const countedNoticeReasons = {
+  summary_lines: [
+    'linha de saldo ou total não foi importada',
+    'linhas de saldo ou total não foram importadas',
+  ],
+  unmatched_lines: [
+    'linha que pode ser um lançamento não foi importada',
+    'linhas que podem ser lançamentos não foram importadas',
+  ],
+} as const;
+
+/**
+ * "Páginas 2 e 5: nenhum lançamento foi reconhecido.", one per reason, then
+ * the lines left out of each page.
+ */
 export function documentNotices(document: ImportDocument): readonly string[] {
-  return (['unreadable', 'no_rows', 'images'] as const).flatMap((reason) => {
+  const pageNotices = (
+    ['unreadable', 'no_rows', 'images', 'slanted_text'] as const
+  ).flatMap((reason) => {
     const pages = document.notices
       .filter((notice) => notice.reason === reason)
       .map(({ page }) => String(page));
@@ -119,6 +145,17 @@ export function documentNotices(document: ImportDocument): readonly string[] {
       ? [`Página ${last}: ${one}.`]
       : [`Páginas ${pages.slice(0, -1).join(', ')} e ${last}: ${many}.`];
   });
+  const lineNotices = (['unmatched_lines', 'summary_lines'] as const).flatMap(
+    (reason) =>
+      document.notices.flatMap((notice) => {
+        if (notice.reason !== reason || notice.count === undefined) return [];
+        const [one, many] = countedNoticeReasons[reason];
+        return [
+          `Página ${String(notice.page)}: ${String(notice.count)} ${notice.count === 1 ? one : many}.`,
+        ];
+      }),
+  );
+  return [...pageNotices, ...lineNotices];
 }
 
 const statusLabels: Readonly<Record<ImportStatus, string>> = {

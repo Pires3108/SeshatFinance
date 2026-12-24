@@ -19,15 +19,18 @@ import type { PdfDocumentText } from './pdf-document.js';
 import type {
   PdfLayoutProfile,
   PdfLayoutReading,
+  PdfLeftOutLines,
   PdfStatementRow,
 } from './pdf-layout-profile.js';
 import { lineText, linesOf, type PdfCell, type PdfLine } from './pdf-lines.js';
 import { withoutFurniture } from './pdf-page-furniture.js';
 import {
   currenciesIn,
+  endsInNumber,
+  hasDateAndNumber,
   readLeadingDate,
   readMoney,
-  readPeriod,
+  readPeriods,
   resolveDate,
   UNKNOWN_CURRENCY,
   type PrintedDate,
@@ -104,6 +107,45 @@ const MAX_POSITION = 100_000;
 const summaryLabel =
   /^(?:saldo(?: (?:anterior|inicial|final|do|em|atual|disponivel|bloqueado|parcial|total|de|da|na|no)\b|[ :]*$)|(?:sub)?total(?: (?:de|do|da|das|dos|geral|no|na)\b|[ :]*$)|(?:opening|closing) balance\b)/u;
 const openingLabel = /^(?:saldo (?:anterior|inicial)|opening balance)\b/u;
+
+const hasMoney = (line: PdfLine): boolean =>
+  line.cells.some((cell) => readMoney(cell.text) !== null);
+
+/** A value without cents is not money, but the line is no page footer. */
+const startsAsMovement = (line: PdfLine): boolean => {
+  const text = lineText(line);
+  return readLeadingDate(text) !== null && hasDateAndNumber(text);
+};
+
+/** Counts, per page, the lines that became no row. */
+class LeftOutCounter {
+  private readonly counts = new Map<
+    number,
+    { summary: number; unmatched: number }
+  >();
+
+  public add(line: PdfLine, mayBeMovement: (text: string) => boolean): void {
+    const words = line.cells.filter(
+      ({ text }) =>
+        !/^[-+\d.,R$\s]*$/u.test(text) && readLeadingDate(text)?.rest !== '',
+    );
+    const isSummary =
+      summaryLabel.test(
+        normalizeLabel(words.map(({ text }) => text).join(' ')),
+      ) && line.cells.some(({ text }) => endsInNumber(text));
+    if (!isSummary && !mayBeMovement(lineText(line))) return;
+    const count = this.counts.get(line.page) ?? { summary: 0, unmatched: 0 };
+    if (isSummary) count.summary += 1;
+    else count.unmatched += 1;
+    this.counts.set(line.page, count);
+  }
+
+  public pages(): PdfLeftOutLines[] {
+    return [...this.counts]
+      .sort(([one], [other]) => one - other)
+      .map(([page, count]) => ({ page, ...count }));
+  }
+}
 
 function positionOf(points: number): number {
   return Math.min(Math.max(0, Math.round(points)), MAX_POSITION) || 0;
@@ -183,7 +225,6 @@ function assignCells(line: PdfLine, table: PdfTable): ReadLine {
       return;
     }
     if (
-      !table.inferred &&
       /^[-+\d.,R$\s]*\d[-+\d.,\s]*$/u.test(cell.text) &&
       (['amount', 'debit', 'credit'] as const).some((value) =>
         overlaps(cell, value),
@@ -207,10 +248,14 @@ function assignCells(line: PdfLine, table: PdfTable): ReadLine {
 }
 
 /** The tables of the document, page by page; columns carry over pages. */
-function blocksOf(
-  pages: readonly (readonly PdfLine[])[],
-): Readonly<{ blocks: Block[]; recognized: boolean }> {
+function blocksOf(pages: readonly (readonly PdfLine[])[]): Readonly<{
+  blocks: Block[];
+  /** Lines above the first header and headers that carry a value. */
+  outside: PdfLine[];
+  recognized: boolean;
+}> {
   const blocks: Block[] = [];
+  const outside: PdfLine[] = [];
   const hasHeader = pages.some((lines) =>
     lines.some((line) => readHeader(line) !== null),
   );
@@ -221,6 +266,7 @@ function blocksOf(
     let heading: PrintedDate | null = null;
     let belowHeader = false;
     const flush = (): void => {
+      if (tables.length === 0) outside.push(...pending);
       for (const table of tables) {
         const inside = pending.flatMap((line) => {
           const cells = line.cells.filter(
@@ -248,13 +294,14 @@ function blocksOf(
         continue;
       }
       flush();
+      if (hasMoney(line)) outside.push(line);
       tables = header.tables;
       heading = header.heading;
       belowHeader = true;
     }
     flush();
   }
-  return { blocks, recognized: tables.length > 0 };
+  return { blocks, outside, recognized: tables.length > 0 };
 }
 
 /**
@@ -268,9 +315,10 @@ class GenericReader {
   private centered: boolean | null = null;
   /** The movement at the bottom of the previous page, still open. */
   private open: Movement | null = null;
+  private readonly leftOut = new LeftOutCounter();
 
   public constructor(
-    private readonly period: PrintedPeriod | null,
+    private readonly periods: readonly PrintedPeriod[],
     private readonly currencies: ReadonlySet<string>,
   ) {}
 
@@ -278,11 +326,23 @@ class GenericReader {
     const pitch = median(block.lines.map((line) => line.height)) * 1.2;
     const lines = block.lines.map((line) => assignCells(line, block.table));
     if (block.heading !== null) this.currentDate = block.heading;
-    const { entries, loose } = this.entriesOf(block, lines, pitch);
-    this.attachTexts(block, entries, loose, pitch);
+    const { entries, loose, used } = this.entriesOf(block, lines, pitch);
+    for (const line of this.attachTexts(block, entries, loose, pitch)) {
+      used.add(line);
+    }
+    this.countLeftOut(block, lines, entries, used, pitch);
     for (const entry of entries) this.dateEntry(entry, pitch);
     const last = entries.at(-1);
     this.open = last?.kind === 'movement' ? last.movement : null;
+  }
+
+  /** Lines no table holds: nothing in them became a row. */
+  public leaveOut(lines: readonly PdfLine[]): void {
+    for (const line of lines) this.leftOut.add(line, hasDateAndNumber);
+  }
+
+  public leftOutLines(): PdfLeftOutLines[] {
+    return this.leftOut.pages();
   }
 
   public rows(): PdfStatementRow[] {
@@ -336,7 +396,7 @@ class GenericReader {
     }
     const dates = this.steps.flatMap(({ movement }) => {
       if (movement?.date == null) return [];
-      return resolveDate(movement.date, this.period)?.iso ?? [];
+      return resolveDate(movement.date, this.periods)?.iso ?? [];
     });
     const first = dates[0] ?? '';
     const last = dates.at(-1) ?? '';
@@ -344,16 +404,46 @@ class GenericReader {
     return first < last ? 'oldest-first' : 'newest-first';
   }
 
+  /**
+   * Compares what is printed with what was read, so that no line that may
+   * be a movement disappears without a notice: one with a date and a
+   * number, or one with a text and money among the movements.
+   */
+  private countLeftOut(
+    block: Block,
+    lines: readonly ReadLine[],
+    entries: readonly Entry[],
+    used: ReadonlySet<ReadLine>,
+    pitch: number,
+  ): void {
+    const heights = entries.flatMap((entry) =>
+      entry.kind === 'movement' ? [entry.y] : [],
+    );
+    const top = Math.min(...heights);
+    const bottom = Math.max(...heights) + pitch * 6;
+    lines.forEach((line, index) => {
+      const source = block.lines[index];
+      if (source === undefined || used.has(line)) return;
+      const among =
+        line.y >= top &&
+        line.y <= bottom &&
+        hasMoney(source) &&
+        source.cells.length > 1;
+      this.leftOut.add(source, (text) => among || hasDateAndNumber(text));
+    });
+  }
+
   /** Finds the movements and pairs values printed off their line. */
   private entriesOf(
     block: Block,
     lines: readonly ReadLine[],
     pitch: number,
-  ): { entries: Entry[]; loose: ReadLine[] } {
+  ): { entries: Entry[]; loose: ReadLine[]; used: Set<ReadLine> } {
     const entries: Entry[] = [];
     const loose: ReadLine[] = [];
     const floating: ReadLine[] = [];
     const dated: Movement[] = [];
+    const sources = new Map<Movement, ReadLine>();
     const { columns, currency, inferred } = block.table;
     const movementOf = (line: ReadLine): Movement => ({
       balance: line.balance,
@@ -378,6 +468,7 @@ class GenericReader {
     });
     const add = (line: ReadLine): Movement => {
       const movement = movementOf(line);
+      sources.set(movement, line);
       entries.push({
         dated: line.date !== null,
         kind: 'movement',
@@ -406,7 +497,7 @@ class GenericReader {
         line.date !== null &&
         line.values.length === 0 &&
         source !== undefined &&
-        readPeriod(lineText(source)) !== null
+        readPeriods(lineText(source)).length > 0
       ) {
         return;
       }
@@ -415,7 +506,10 @@ class GenericReader {
         if (hasValue || columns.date !== undefined) {
           const movement = add(line);
           if (!hasValue) dated.push(movement);
-        } else if (line.texts.length === 0 || !inferred) {
+        } else if (
+          !inferred ||
+          (line.texts.length === 0 && line.balance === null)
+        ) {
           entries.push({ date: line.date, kind: 'heading', y: line.y });
         } else dated.push(add(line));
       } else if (hasValue && line.texts.length > 0) {
@@ -438,15 +532,24 @@ class GenericReader {
 
     const unpaired = pairFloating(floating, dated, pitch);
     for (const line of unpaired) if (line.values.length > 0) add(line);
+    if (inferred) {
+      // The only value is in the last column, which was taken for a balance
+      // without a header to say so: it may be the credits column.
+      for (const movement of dated) {
+        if (movement.values.length === 0 && movement.balance !== null) {
+          movement.issues.add('ambiguous_amount');
+        }
+      }
+    }
+    const isText = (movement: Movement): boolean =>
+      inferred &&
+      dated.includes(movement) &&
+      movement.values.length === 0 &&
+      !movement.unreadValue &&
+      movement.issues.size === 0 &&
+      !endsInNumber(movement.texts.at(-1)?.text ?? '');
     const ordered = entries
-      .filter(
-        (entry) =>
-          entry.kind !== 'movement' ||
-          !dated.includes(entry.movement) ||
-          entry.movement.values.length > 0 ||
-          entry.movement.issues.size > 0 ||
-          !inferred,
-      )
+      .filter((entry) => entry.kind !== 'movement' || !isText(entry.movement))
       .sort((first, second) => first.y - second.y);
     const kept = ordered.map((entry, index): Entry => {
       // A date alone in its column heads the undated lines below it.
@@ -466,16 +569,30 @@ class GenericReader {
       }
       return { date: entry.movement.date, kind: 'heading', y: entry.y };
     });
-    return { entries: kept, loose };
+    const used = new Set(
+      floating.filter(
+        (line) => !unpaired.includes(line) || line.values.length > 0,
+      ),
+    );
+    for (const entry of kept) {
+      const source =
+        entry.kind === 'movement' ? sources.get(entry.movement) : undefined;
+      if (source !== undefined) used.add(source);
+    }
+    return { entries: kept, loose, used };
   }
 
-  /** Gives each line of text without values to the movement it wraps. */
+  /**
+   * Gives each line of text without values to the movement it wraps, and
+   * returns the lines that found one.
+   */
   private attachTexts(
     block: Block,
     entries: readonly Entry[],
     loose: readonly ReadLine[],
     pitch: number,
-  ): void {
+  ): ReadLine[] {
+    const attached: ReadLine[] = [];
     const movements = entries.flatMap((entry) =>
       entry.kind === 'movement' ? [entry.movement] : [],
     );
@@ -521,6 +638,7 @@ class GenericReader {
           lowerConfidence(nearest.movement, 'low');
         }
         attach(nearest.movement, line);
+        attached.push(line);
         continue;
       }
       const above = movements.filter((movement) => movement.y <= line.y).at(-1);
@@ -535,6 +653,7 @@ class GenericReader {
           above.continuations < MAX_CONTINUATIONS
         ) {
           attach(above, line);
+          attached.push(line);
         }
       } else if (
         this.open !== null &&
@@ -551,8 +670,10 @@ class GenericReader {
         );
         lowerConfidence(this.open, 'low');
         expected = line.y;
+        attached.push(line);
       }
     }
+    return attached;
   }
 
   private dateEntry(entry: Entry, pitch: number): void {
@@ -593,7 +714,7 @@ class GenericReader {
 
     let date: string | null = null;
     if (movement.date !== null) {
-      const resolved = resolveDate(movement.date, this.period);
+      const resolved = resolveDate(movement.date, this.periods);
       if (resolved === null) issues.add('ambiguous_date');
       else {
         date = resolved.iso;
@@ -616,7 +737,11 @@ class GenericReader {
     let amount: string | null = null;
     if (value !== undefined && present.length === 1) {
       const printed = printedSign(value);
-      if (value.key === 'credit' && value.money.sign === 'minus') {
+      // A sign that denies its own column is never settled by either.
+      if (
+        (value.key === 'credit' && value.money.sign === 'minus') ||
+        (value.key === 'debit' && value.money.sign === 'plus')
+      ) {
         issues.add('conflicting_kind');
       }
       const sign = printed ?? provenSign;
@@ -762,21 +887,20 @@ function readGeneric(document: PdfDocumentText): PdfLayoutReading {
   const pages = document.pages.map((page) => ({ lines: linesOf(page), page }));
   const all = pages.flatMap(({ lines }) => lines);
   const texts = all.map(lineText);
-  const period =
-    texts.map(readPeriod).find((candidate) => candidate !== null) ?? null;
+  const periods = texts.flatMap(readPeriods);
   const currencies = new Set(texts.flatMap(currenciesIn));
   if (texts.some((text) => /\bem reais\b/iu.test(text))) currencies.add('BRL');
-  const { blocks, recognized } = blocksOf(
+  const { blocks, outside, recognized } = blocksOf(
     withoutFurniture(
       pages,
       (line) =>
-        readHeader(line) !== null ||
-        line.cells.some((cell) => readMoney(cell.text) !== null),
+        readHeader(line) !== null || hasMoney(line) || startsAsMovement(line),
     ),
   );
-  const reader = new GenericReader(period, currencies);
+  const reader = new GenericReader(periods, currencies);
   for (const block of blocks) reader.readBlock(block);
-  return { recognized, rows: reader.rows() };
+  reader.leaveOut(outside);
+  return { leftOut: reader.leftOutLines(), recognized, rows: reader.rows() };
 }
 
 export const genericPdfLayout: PdfLayoutProfile = {

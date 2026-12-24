@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   currenciesIn,
+  hasDateAndNumber,
   readLeadingDate,
   readMoney,
-  readPeriod,
+  readPeriods,
   resolveDate,
   splitTrailingMoney,
 } from './pdf-values.js';
@@ -82,7 +83,7 @@ describe('dates', () => {
   ])('reads %s', (text, iso) => {
     const read = readLeadingDate(text);
     expect(read?.rest).toBe('');
-    expect(read === null ? null : resolveDate(read.date, null)?.iso).toBe(iso);
+    expect(read === null ? null : resolveDate(read.date, [])?.iso).toBe(iso);
   });
 
   it.each(['05/12/2026999', '12.345,67', '999.999.999-99', 'dezembro', '1 de'])(
@@ -94,7 +95,7 @@ describe('dates', () => {
 
   it('passes an impossible date on, for the domain to refuse', () => {
     const read = readLeadingDate('31/02/2026');
-    expect(read === null ? null : resolveDate(read.date, null)?.iso).toBe(
+    expect(read === null ? null : resolveDate(read.date, [])?.iso).toBe(
       '2026-02-31',
     );
   });
@@ -103,17 +104,43 @@ describe('dates', () => {
     const december = readLeadingDate('28 DEZ')?.date;
     const january = readLeadingDate('03/01')?.date;
     if (december === undefined || january === undefined) throw new Error();
-    const period = readPeriod('Período: 20/12/2026 a 19/01/2027');
-    expect(period).toEqual({ from: '2026-12-20', to: '2027-01-19' });
+    const period = readPeriods('Período: 20/12/2026 a 19/01/2027');
+    expect(period).toEqual([{ from: '2026-12-20', to: '2027-01-19' }]);
     expect(resolveDate(december, period)?.iso).toBe('2026-12-28');
     expect(resolveDate(january, period)?.iso).toBe('2027-01-03');
-    expect(resolveDate(december, null)).toBeNull();
+    expect(resolveDate(december, [])).toBeNull();
     // Two possible years: never guessed.
     expect(
-      resolveDate(december, { from: '2025-12-01', to: '2026-12-31' }),
+      resolveDate(december, [{ from: '2025-12-01', to: '2026-12-31' }]),
     ).toBeNull();
     expect(
-      readPeriod('01 DE NOVEMBRO DE 2026 a 30 DE NOVEMBRO DE 2026'),
-    ).toEqual({ from: '2026-11-01', to: '2026-11-30' });
+      readPeriods('01 DE NOVEMBRO DE 2026 a 30 DE NOVEMBRO DE 2026'),
+    ).toEqual([{ from: '2026-11-01', to: '2026-11-30' }]);
+  });
+
+  it('asks every printed period, and refuses when they disagree', () => {
+    const december = readLeadingDate('28 DEZ')?.date;
+    if (december === undefined) throw new Error();
+    const [last, current] = readPeriods(
+      '01/12/2025 a 31/12/2025 e 01/12/2026 a 31/12/2026',
+    );
+    if (last === undefined || current === undefined) throw new Error();
+    expect(resolveDate(december, [last, current])).toBeNull();
+    expect(resolveDate(december, [current, current])?.iso).toBe('2026-12-28');
+    expect(
+      resolveDate(december, [{ from: '2026-01-01', to: '2026-01-31' }, current])
+        ?.iso,
+    ).toBe('2026-12-28');
+  });
+
+  it.each([
+    ['05/12/2026 Compra 1500', true],
+    ['Compra em 05 DEZ R$ 1.234,56', true],
+    ['05/12/2026 Compra', false],
+    ['01/12/2026 a 31/12/2026', false],
+    ['Emitido em 05/12/2026 às 10:30 Página 1 de 3', false],
+    ['Compra 1500', false],
+  ])('tells whether %s has a date and a number', (text, expected) => {
+    expect(hasDateAndNumber(text)).toBe(expected);
   });
 });

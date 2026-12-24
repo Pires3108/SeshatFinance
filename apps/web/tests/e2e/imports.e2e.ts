@@ -891,7 +891,11 @@ test('a digital PDF warns about the pages to check and is corrected before it ca
         ['Sem sinal no PDF', 120, 148],
         ['10,00', 465, 148],
       ],
-      [['Informacoes gerais', 40, 100]],
+      [
+        ['Informacoes gerais', 40, 100],
+        ['Total da Construcao', 120, 120],
+        ['-5,00', 465, 120],
+      ],
     ]),
   });
   await page.getByRole('button', { name: 'Analisar arquivo' }).click();
@@ -902,6 +906,9 @@ test('a digital PDF warns about the pages to check and is corrected before it ca
   ).toBeVisible();
   await expect(
     page.getByText('Página 2: nenhum lançamento foi reconhecido.'),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Página 2: 1 linha de saldo ou total não foi importada.'),
   ).toBeVisible();
   const rows = page.getByRole('table', { name: /Linhas da prévia/u });
   await expect(rows.getByRole('row')).toHaveCount(4);

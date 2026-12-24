@@ -6,11 +6,22 @@ import type { PdfDocumentText } from './pdf-document.js';
 export type PdfStatementRow = Omit<RawStatementRow, 'rowNumber'> &
   Required<Pick<RawStatementRow, 'extraction'>>;
 
+/** Lines of a page that became no row: counts only, never their text. */
+export type PdfLeftOutLines = Readonly<{
+  page: number;
+  /** Lines with a value labelled as a balance or a total. */
+  summary: number;
+  /** Other lines that may be movements. */
+  unmatched: number;
+}>;
+
 export type PdfLayoutReading = Readonly<{
   /** A movement table was recognized, even when it holds no rows. */
   recognized: boolean;
   /** In reading order: page, then position. */
   rows: readonly PdfStatementRow[];
+  /** Only pages with such lines, in page order. */
+  leftOut: readonly PdfLeftOutLines[];
 }>;
 
 /**
@@ -18,6 +29,7 @@ export type PdfLayoutReading = Readonly<{
  * to `pdfLayoutProfiles`; the first that matches wins and the generic
  * profile is always last. A profile sees text and positions only, never the
  * file, and reports what it cannot tell as row issues instead of guessing.
+ * A line that may be a movement becomes a row or is counted in `leftOut`.
  */
 export interface PdfLayoutProfile {
   readonly id: string;

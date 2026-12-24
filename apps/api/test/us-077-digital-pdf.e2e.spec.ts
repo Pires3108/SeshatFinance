@@ -258,7 +258,11 @@ describe('US-077 digital PDF statements (HTTP)', () => {
       ['Synthetic salary', 120, 148],
       ['+1.500,00', 465, 148],
     ],
-    [['Synthetic information', 40, 100]],
+    [
+      ['Synthetic information', 40, 100],
+      ['Total da Synthetic house', 120, 120],
+      ['-99,00', 465, 120],
+    ],
   ]);
 
   it('RF-074 ADR-052: stages the rows for review and names the pages to check', async () => {
@@ -277,7 +281,13 @@ describe('US-077 digital PDF statements (HTTP)', () => {
     expect(response.statusCode).toBe(201);
     const batch = response.json<{ id: string }>();
     expect(batch).toMatchObject({
-      document: { notices: [{ page: 2, reason: 'no_rows' }], pageCount: 2 },
+      document: {
+        notices: [
+          { page: 2, reason: 'no_rows' },
+          { count: 1, page: 2, reason: 'summary_lines' },
+        ],
+        pageCount: 2,
+      },
       format: 'pdf',
       status: 'preview',
       totals: { invalid: 1, rows: 3, valid: 2 },

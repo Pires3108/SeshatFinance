@@ -31,6 +31,7 @@ describe('pages of an imported document (US-077, ADR-052)', () => {
         notices: [
           { page: 2, reason: 'no_rows', text: 'synthetic secret' },
           { page: 3, reason: 'images' },
+          { count: 4, page: 3, reason: 'summary_lines' },
         ],
         pageCount: 3,
         title: 'synthetic secret',
@@ -39,6 +40,7 @@ describe('pages of an imported document (US-077, ADR-052)', () => {
       notices: [
         { page: 2, reason: 'no_rows' },
         { page: 3, reason: 'images' },
+        { count: 4, page: 3, reason: 'summary_lines' },
       ],
       pageCount: 3,
     });
@@ -58,12 +60,40 @@ describe('pages of an imported document (US-077, ADR-052)', () => {
       { notices: [{ page: 1, reason: 'other' }], pageCount: 1 },
     ],
     [
-      'a repeated page',
+      'reasons of a page out of order',
       {
         notices: [
           { page: 1, reason: 'images' },
           { page: 1, reason: 'no_rows' },
         ],
+        pageCount: 1,
+      },
+    ],
+    [
+      'a repeated reason',
+      {
+        notices: [
+          { page: 1, reason: 'images' },
+          { page: 1, reason: 'images' },
+        ],
+        pageCount: 1,
+      },
+    ],
+    [
+      'lines without their count',
+      { notices: [{ page: 1, reason: 'unmatched_lines' }], pageCount: 1 },
+    ],
+    [
+      'a count of no lines',
+      {
+        notices: [{ count: 0, page: 1, reason: 'summary_lines' }],
+        pageCount: 1,
+      },
+    ],
+    [
+      'a count where none belongs',
+      {
+        notices: [{ count: 1, page: 1, reason: 'no_rows' }],
         pageCount: 1,
       },
     ],

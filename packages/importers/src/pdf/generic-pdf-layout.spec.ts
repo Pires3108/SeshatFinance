@@ -361,16 +361,144 @@ describe('generic PDF layout: day headings and lines without a header', () => {
     const reading = genericPdfLayout.read(
       documentOf([{ text: 'Contrato sintético de serviços', x: 40, y: 100 }]),
     );
-    expect(reading).toEqual({ recognized: false, rows: [] });
+    expect(reading).toEqual({ leftOut: [], recognized: false, rows: [] });
   });
 
   it('recognizes a table without movements', () => {
     const reading = genericPdfLayout.read(documentOf(header(100)));
-    expect(reading).toEqual({ recognized: true, rows: [] });
+    expect(reading).toEqual({ leftOut: [], recognized: true, rows: [] });
+  });
+});
+
+describe('generic PDF layout: no line disappears in silence', () => {
+  const leftOut = (...pages: PrintedText[][]): unknown =>
+    genericPdfLayout.read(documentOf(...pages)).leftOut;
+
+  it('counts, per page, the lines taken for a balance or a total', () => {
+    const texts = [
+      ...header(100),
+      ...line(120, '05/12/2026', 'Mercado sintético', '-10,00'),
+      ...line(134, '05/12/2026', 'Total da Construção', '-20,00'),
+      ...line(148, '05/12/2026', 'Saldo de salário', '+30,00'),
+    ];
+    expect(read(documentOf(texts))).toHaveLength(1);
+    expect(leftOut(texts, header(100), texts)).toEqual([
+      { page: 1, summary: 2, unmatched: 0 },
+      { page: 3, summary: 2, unmatched: 0 },
+    ]);
+  });
+
+  it('keeps a credit whose column was taken for the balance', () => {
+    const debit = (y: number, value: string): PrintedText[] => [
+      { text: '05/12/2026', x: 40, y },
+      { text: 'Compra', x: 120, y },
+      { right: 400, text: value, y },
+    ];
+    const texts = [
+      ...debit(100, '10,00'),
+      ...debit(114, '20,00'),
+      { text: '06/12/2026', x: 40, y: 128 },
+      { text: 'Salário', x: 120, y: 128 },
+      { right: 520, text: '1.500,00', y: 128 },
+      // Only a date and the value in the last column.
+      { text: '07/12/2026', x: 40, y: 142 },
+      { right: 520, text: '30,00', y: 142 },
+    ];
+    const rows = read(documentOf(texts));
+    expect(rows).toHaveLength(4);
+    expect(rows.slice(2)).toMatchObject([
+      {
+        amount: null,
+        date: '2026-12-06',
+        description: 'Salário',
+        issues: ['ambiguous_amount'],
+      },
+      { amount: null, date: '2026-12-07', issues: ['ambiguous_amount'] },
+    ]);
+    expect(leftOut(texts)).toEqual([]);
+  });
+
+  it('keeps a dated line whose value has no cents, without a header', () => {
+    const texts = [
+      ...line(100, '05/12/2026', 'Mercado', '-10,00'),
+      ...line(114, '06/12/2026', 'Aluguel', '1500'),
+      { text: '07/12/2026 Condomínio 800', x: 40, y: 128 },
+      { text: '08/12/2026 Aviso sintético', x: 40, y: 142 },
+    ];
+    expect(read(documentOf(texts))).toMatchObject([
+      { amount: '-10.00' },
+      { amount: null, date: '2026-12-06', issues: ['invalid_amount'] },
+      { amount: null, date: '2026-12-07', description: 'Condomínio 800' },
+    ]);
+    expect(leftOut(texts)).toEqual([]);
+  });
+
+  it('counts the movements printed above the first header', () => {
+    expect(
+      leftOut([
+        { text: 'Período: 01/12/2026 a 31/12/2026', x: 40, y: 40 },
+        ...line(60, '04/12/2026', 'Compra anterior', '-10,00'),
+        ...line(74, '04/12/2026', 'Outra compra', '-5,00'),
+        ...header(100),
+        ...line(120, '05/12/2026', 'Mercado', '-10,00'),
+      ]),
+    ).toEqual([{ page: 1, summary: 0, unmatched: 2 }]);
+  });
+
+  it('counts a value among the movements that no column took', () => {
+    expect(
+      leftOut([
+        ...header(100),
+        ...line(120, '05/12/2026', 'Mercado', '-10,00'),
+        { text: 'Compra deslocada', x: 250, y: 170 },
+        { right: 400, text: '-7,00', y: 170 },
+        ...line(220, '06/12/2026', 'Farmácia', '-20,00'),
+      ]),
+    ).toEqual([{ page: 1, summary: 0, unmatched: 1 }]);
+  });
+
+  it('takes no dated line with a number for a repeated header or footer', () => {
+    const page = [
+      ...header(60),
+      ...line(80, '05/12/2026', 'Aluguel sintético', '1500'),
+    ];
+    expect(read(documentOf(page, page))).toHaveLength(2);
+  });
+
+  it('counts nothing when every line became a row', () => {
+    expect(
+      leftOut([
+        { text: 'Emitido em 31/12/2026 às 10:30', x: 40, y: 40 },
+        ...header(100),
+        ...line(120, '05/12/2026', 'Mercado', '-10,00'),
+        { text: 'continuação 05/12 parcela 3', x: 120, y: 132 },
+      ]),
+    ).toEqual([]);
   });
 });
 
 describe('generic PDF layout: nothing ambiguous is guessed', () => {
+  it('flags a sign that denies its debit or credit column', () => {
+    const rows = read(
+      documentOf([
+        { text: 'Data', x: 40, y: 100 },
+        { text: 'Histórico', x: 120, y: 100 },
+        { right: 400, text: 'Débito (R$)', y: 100 },
+        { right: 480, text: 'Crédito (R$)', y: 100 },
+        { text: '05/12/2026', x: 40, y: 120 },
+        { text: 'Estorno', x: 120, y: 120 },
+        { right: 400, text: '+10,00', y: 120 },
+        { text: '06/12/2026', x: 40, y: 134 },
+        { text: 'Ajuste', x: 120, y: 134 },
+        { right: 480, text: '-20,00', y: 134 },
+      ]),
+    );
+    expect(rows.map(({ issues }) => issues)).toEqual([
+      ['conflicting_kind'],
+      ['conflicting_kind'],
+    ]);
+  });
+
   it('flags a value without a sign or a balance to prove it', () => {
     expect(
       read(
@@ -474,5 +602,9 @@ describe('generic PDF layout: nothing ambiguous is guessed', () => {
     expect(rows('Período: 01/12/2026 a 31/12/2026')).toMatchObject([
       { confidence: 'medium', date: '2026-12-05', issues: [] },
     ]);
+    // Last year's summary comes first: the year is not taken from it.
+    expect(
+      rows('Resumo 01/01/2025 a 31/12/2025 Atual 01/12/2026 a 31/12/2026'),
+    ).toMatchObject([{ date: null, issues: ['ambiguous_date'] }]);
   });
 });

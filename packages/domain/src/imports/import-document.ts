@@ -1,24 +1,46 @@
 /** Page ceiling of a stored reading; the reader has its own lower limit. */
 const MAX_PAGES = 1000;
+/** Ceiling of the lines counted in one notice; no page prints as many. */
+const MAX_NOTICE_COUNT = 20_000;
 
 /**
  * Why a page needs a look before the confirmation (ADR-052):
  * `unreadable`: it could not be read; `no_rows`: no entry was recognized on
- * it; `images`: images cover a relevant part beside the recognized rows.
+ * it; `images`: images cover a relevant part beside the recognized rows;
+ * `slanted_text`: text drawn at an angle was left out; `summary_lines`:
+ * `count` lines labelled as balances or totals were left out, which a
+ * movement may also be; `unmatched_lines`: `count` other lines that look
+ * like movements became no row.
  */
 export const importDocumentNoticeReasons = [
   'unreadable',
   'no_rows',
   'images',
+  'slanted_text',
+  'summary_lines',
+  'unmatched_lines',
 ] as const;
 export type ImportDocumentNoticeReason =
   (typeof importDocumentNoticeReasons)[number];
 
-export type ImportDocumentNotice = Readonly<{
-  /** 1-based page number. */
-  page: number;
-  reason: ImportDocumentNoticeReason;
-}>;
+type CountedNoticeReason = 'summary_lines' | 'unmatched_lines';
+
+export type ImportDocumentNotice = Readonly<
+  {
+    /** 1-based page number. */
+    page: number;
+  } & (
+    | {
+        reason: Exclude<ImportDocumentNoticeReason, CountedNoticeReason>;
+        count?: never;
+      }
+    | {
+        reason: CountedNoticeReason;
+        /** Lines of the page left out for this reason. */
+        count: number;
+      }
+  )
+>;
 
 /** The pages of an imported document: numbers and codes, never content. */
 export type ImportDocumentReading = Readonly<{
@@ -49,6 +71,12 @@ export function isImportExtractionConfidence(
   return importExtractionConfidences.some((level) => level === value);
 }
 
+function isCounted(
+  reason: ImportDocumentNoticeReason,
+): reason is CountedNoticeReason {
+  return reason === 'summary_lines' || reason === 'unmatched_lines';
+}
+
 function isPage(value: unknown, last: number): value is number {
   return (
     typeof value === 'number' &&
@@ -68,19 +96,27 @@ export function validImportDocument(
   >;
   if (!isPage(pageCount, MAX_PAGES) || !Array.isArray(notices)) return null;
   const valid: ImportDocumentNotice[] = [];
+  // Page order, then the order of the reasons; no notice twice.
   let previous = 0;
   for (const notice of notices as readonly unknown[]) {
     if (typeof notice !== 'object' || notice === null) return null;
-    const { page, reason } = notice as Partial<
+    const { count, page, reason } = notice as Partial<
       Record<keyof ImportDocumentNotice, unknown>
     >;
     const known = importDocumentNoticeReasons.find((code) => code === reason);
-    // One notice per page, in page order.
-    if (!isPage(page, pageCount) || page <= previous || known === undefined) {
-      return null;
+    if (!isPage(page, pageCount) || known === undefined) return null;
+    const position =
+      page * importDocumentNoticeReasons.length +
+      importDocumentNoticeReasons.indexOf(known);
+    if (position <= previous) return null;
+    previous = position;
+    if (isCounted(known)) {
+      if (!isPage(count, MAX_NOTICE_COUNT)) return null;
+      valid.push({ count, page, reason: known });
+    } else {
+      if (count !== undefined) return null;
+      valid.push({ page, reason: known });
     }
-    previous = page;
-    valid.push({ page, reason: known });
   }
   return { notices: valid, pageCount };
 }

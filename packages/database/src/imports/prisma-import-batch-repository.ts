@@ -445,7 +445,8 @@ function batchColumns(
       ? {}
       : {
           document: {
-            notices: value.document.notices.map(({ page, reason }) => ({
+            notices: value.document.notices.map(({ count, page, reason }) => ({
+              ...(count === undefined ? {} : { count }),
               page,
               reason,
             })),
