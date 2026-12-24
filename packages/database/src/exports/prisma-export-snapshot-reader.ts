@@ -21,6 +21,7 @@ import { importExportReaders } from '../imports/import-export-readers.js';
 import { investmentExportReaders } from '../investments/investment-export-readers.js';
 import { loanExportReaders } from '../loans/loan-export-readers.js';
 import { exchangeQuoteExportReaders } from '../money/exchange-quote-export-readers.js';
+import { notificationExportReaders } from '../notifications/notification-export-readers.js';
 import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import { refundExportReaders } from '../refunds/refund-export-readers.js';
 import { reserveExportReaders } from '../reserves/reserve-export-readers.js';
@@ -45,6 +46,7 @@ export const exportSetReaders: Readonly<
   ...importExportReaders,
   ...investmentExportReaders,
   ...loanExportReaders,
+  ...notificationExportReaders,
   ...refundExportReaders,
   ...reserveExportReaders,
   ...transactionExportReaders,

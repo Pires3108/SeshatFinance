@@ -60,7 +60,10 @@ const treatments: Readonly<Record<string, Treatment>> = {
   NotificationLaunchOwner: {
     excluded: 'technical control of the first check (ADR-068)',
   },
-  NotificationPreferences: { excluded: 'setting of the notices (ADR-067)' },
+  NotificationPreferences: {
+    omitted: versionControl,
+    set: 'notification_preferences',
+  },
   NotificationPreferenceChange: { excluded: 'audit (ADR-067)' },
   UserSession: { excluded: 'session secret' },
   SecurityEvent: { excluded: 'security audit (ADR-065)' },
