@@ -1449,6 +1449,14 @@ function historyRow(page: Page, fileName: string): Locator {
     .filter({ hasText: fileName });
 }
 
+/** Says that the upload of a replaced file is still running. */
+function previousUpload(page: Page): Locator {
+  return page.getByRole('status').filter({
+    hasText:
+      'O envio anterior continua. Se for concluído, aparecerá no histórico.',
+  });
+}
+
 /** Where the owner types how many entries the reversal withdraws. */
 function reversalCount(page: Page): Locator {
   return page.getByLabel(/^Digite a quantidade de lançamentos a reverter/u);
@@ -2547,13 +2555,16 @@ test('a file replaced while the previous one is being sent stays on screen, and 
     buffer: Buffer.from(reversalCsv, 'utf8'),
   });
   await expect(page.getByText('Nenhuma importação ainda.')).toBeVisible();
-  await expect(
-    page.getByRole('status').filter({
-      hasText:
-        'O envio anterior continua. Se for concluído, aparecerá no histórico.',
-    }),
-  ).toBeVisible();
+  const pending = previousUpload(page);
+  await expect(pending).toBeVisible();
   await expect(account).toBeEnabled();
+  // It is still being sent when the file is replaced once more.
+  await page.getByLabel('Arquivo do extrato').setInputFiles({
+    name: 'escolhido-por-ultimo.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(reversalCsv, 'utf8'),
+  });
+  await expect(pending).toBeVisible();
   const history = page.getByRole('heading', {
     name: 'Histórico de importações',
   });
@@ -2566,6 +2577,7 @@ test('a file replaced while the previous one is being sent stays on screen, and 
   await expect(historyRow(page, 'enviado-primeiro.csv')).toContainText(
     'Prévia pronta',
   );
+  await expect(pending).toHaveCount(0);
   // The list was read again in place, and nothing else moved.
   await expect(history).toHaveAttribute('data-same-list', 'true');
   await expect(account).toBeFocused();
@@ -2867,10 +2879,23 @@ test('the reversal asks for the number of entries by keyboard, warns about the e
   await expect(submit).toBeDisabled();
   expect(await balanceOf(request, accountId)).toBe('3950.00');
 
-  // The new count is asked for, typed and sent.
+  // The new count is asked for, typed and sent. The field keeps the focus
+  // meanwhile, without accepting changes or sending again.
+  const reversal = gate();
+  await page.route(`**/api/imports/${batch.id}/reverse`, async (route) => {
+    await reversal.opened;
+    await route.continue();
+  });
   await count.focus();
   await page.keyboard.type('2');
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Revertendo…' })).toBeVisible();
+  await expect(count).toBeFocused();
+  await expect(count).not.toBeEditable();
+  await page.keyboard.type('5');
+  await page.keyboard.press('Enter');
+  await expect(count).toHaveValue('2');
+  reversal.open();
   await expect(
     page.getByRole('heading', { name: 'Importação revertida' }),
   ).toBeFocused({ timeout: 30_000 });
@@ -2883,4 +2908,34 @@ test('the reversal asks for the number of entries by keyboard, warns about the e
     { confirmedCount: 2, version: batch.version },
   ]);
   expect(await balanceOf(request, accountId)).toBe('1000.00');
+});
+
+test('the note about a replaced upload goes away when that upload fails', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta do envio com erro');
+  await signIn(context);
+  await mapThroughScreen(page, accountId, 'envio-com-erro.csv');
+  const upload = gate();
+  await page.route(/\/api\/imports$/u, async (route) => {
+    await upload.opened;
+    await route.fulfill({ json: { error: 'unavailable' }, status: 503 });
+  });
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  await expect(page.getByRole('button', { name: 'Enviando…' })).toBeDisabled();
+  await page.getByLabel('Arquivo do extrato').setInputFiles({
+    name: 'depois-do-erro.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(reversalCsv, 'utf8'),
+  });
+  const pending = previousUpload(page);
+  await expect(pending).toBeVisible();
+  upload.open();
+  await expect(pending).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Analisar arquivo' }),
+  ).toBeEnabled();
 });

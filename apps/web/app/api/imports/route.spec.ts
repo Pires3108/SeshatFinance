@@ -263,6 +263,7 @@ describe('import upload proxy', () => {
     [422, 'IMPORT_TOO_MANY_ROWS'],
     [422, 'IMPORT_FORMAT_UNAVAILABLE'],
     [422, 'IMPORT_TEMPLATE_FORMAT_MISMATCH'],
+    [503, 'IMPORT_READER_BUSY'],
   ])('passes the allow-listed %i %s', async (status, code) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(upstream(status, code)));
     const response = await upload(

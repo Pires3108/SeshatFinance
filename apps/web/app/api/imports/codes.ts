@@ -8,6 +8,7 @@ export const importUploadCodes = [
   'IMPORT_TOO_MANY_ROWS',
   'IMPORT_FORMAT_UNAVAILABLE',
   'IMPORT_TEMPLATE_FORMAT_MISMATCH',
+  'IMPORT_READER_BUSY',
 ] as const;
 
 export const importTemplateCodes = [

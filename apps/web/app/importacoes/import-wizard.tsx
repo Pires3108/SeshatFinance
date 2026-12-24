@@ -138,6 +138,8 @@ export function ImportWizard(): ReactNode {
     useState<TemplateFeedback | null>(null);
   const [savingTemplate, setSavingTemplate] = useState(false);
   const [uploading, setUploading] = useState(false);
+  /** Uploads still running for a file the owner has already replaced. */
+  const [replacedUploads, setReplacedUploads] = useState(0);
   const [sendError, setSendError] = useState<string | null>(null);
   /** The batch in the preview step, known before its rows and summary. */
   const [openBatch, setOpenBatch] = useState<ImportBatch | null>(null);
@@ -177,6 +179,8 @@ export function ImportWizard(): ReactNode {
   const alertRef = useRef<HTMLParagraphElement>(null);
   /** One key per send attempt; kept for a retry of that same attempt. */
   const uploadKeyRef = useRef<string | null>(null);
+  /** The upload in flight; `replaced` once another file was chosen. */
+  const uploadRef = useRef({ replaced: false });
   /** The batch an "Alterar mapeamento" replaces, discarded after the resend. */
   const replacedBatchRef = useRef<string | null>(null);
   /**
@@ -332,7 +336,11 @@ export function ImportWizard(): ReactNode {
     replacedBatchRef.current = null;
     beginVisit();
     newAttempt();
-    setNotice(uploading ? PREVIOUS_UPLOAD_NOTE : null);
+    setNotice(null);
+    if (uploading) {
+      uploadRef.current.replaced = true;
+      setReplacedUploads((count) => count + 1);
+    }
     setFile(next);
     setChooseError(next === null ? null : fileProblem(next));
     setInspection(null);
@@ -623,6 +631,8 @@ export function ImportWizard(): ReactNode {
     const key = uploadKeyRef.current ?? crypto.randomUUID();
     uploadKeyRef.current = key;
     draftRevisionRef.current += 1;
+    const upload = { replaced: false };
+    uploadRef.current = upload;
     setUploading(true);
     const visit = visitRef.current;
     const left = (): boolean => visit !== visitRef.current;
@@ -670,6 +680,7 @@ export function ImportWizard(): ReactNode {
       if (!left()) setSendError(importErrorMessage('upload', 503));
     } finally {
       if (!left()) setUploading(false);
+      if (upload.replaced) setReplacedUploads((count) => count - 1);
     }
   }
 
@@ -1067,6 +1078,11 @@ export function ImportWizard(): ReactNode {
         {access === 'forbidden' && (
           <p ref={alertRef} role="alert" tabIndex={-1}>
             Você não tem acesso a esta importação.
+          </p>
+        )}
+        {replacedUploads > 0 && access === 'ok' && (
+          <p className="form-message" role="status">
+            {PREVIOUS_UPLOAD_NOTE}
           </p>
         )}
         {notice !== null && access === 'ok' && (

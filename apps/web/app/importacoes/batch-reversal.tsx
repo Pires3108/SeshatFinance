@@ -539,7 +539,6 @@ function ReversalConfirmation({
           }
           aria-invalid={mismatch !== null}
           autoComplete="off"
-          disabled={busy}
           id={`${id}-count`}
           inputMode="numeric"
           onChange={(event) => {
@@ -549,9 +548,12 @@ function ReversalConfirmation({
           onKeyDown={(event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
+            if (busy) return;
             if (count === null) setTried(true);
             else onConfirm(count);
           }}
+          // Not disabled while busy: the field would lose the focus.
+          readOnly={busy}
           type="text"
           value={typed}
         />
@@ -578,10 +580,11 @@ function ReversalConfirmation({
         <button
           aria-busy={busy}
           aria-describedby={count === null ? `${id}-hint` : undefined}
+          aria-disabled={busy}
           className="primary-action"
-          disabled={count === null || busy}
+          disabled={count === null}
           onClick={() => {
-            if (count !== null) onConfirm(count);
+            if (count !== null && !busy) onConfirm(count);
           }}
           type="button"
         >

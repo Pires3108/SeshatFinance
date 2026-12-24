@@ -178,7 +178,8 @@ button:focus-visible {
 .primary-action:hover {
   background: #10534d;
 }
-.primary-action:disabled {
+.primary-action:disabled,
+.import-confirm .primary-action[aria-disabled='true'] {
   opacity: 0.7;
   cursor: wait;
 }
