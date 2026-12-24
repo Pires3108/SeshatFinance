@@ -92,6 +92,20 @@ export function isCardBankTemplate(template: ImportBankTemplateId): boolean {
   return catalog[template].product === 'card';
 }
 
+/**
+ * An OFX invoice says itself that it is one, whatever the holder chose. A
+ * CSV only resembles an invoice, so it is one only when its template read it.
+ */
+export function requiresCardAccount(
+  reading: ImportBankTemplateReading,
+  format: string,
+): boolean {
+  return (
+    isCardBankTemplate(reading.template) &&
+    (reading.status === 'applied' || format === 'ofx')
+  );
+}
+
 export function bankTemplateCovers(
   template: ImportBankTemplateId,
   format: string,

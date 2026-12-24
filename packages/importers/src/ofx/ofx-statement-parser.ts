@@ -149,9 +149,11 @@ export class OfxStatementParser implements StatementParser {
       bankTemplate: unusedTemplate(detection),
       ok: true,
       rows:
+        // The file itself says it is an invoice: refusing the template does
+        // not turn a payment or a credit into income (RN-083).
         !detection.known && detection.template === 'nubank-card'
           ? withoutDirection(rows)
-          : rows,
+          : readOfxTemplate(detection, rows),
     };
   }
 }

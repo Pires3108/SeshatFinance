@@ -324,6 +324,41 @@ describe('import batch use cases (US-071)', () => {
     );
   });
 
+  it.each([
+    ['ofx', 'refused', 'failed'],
+    ['ofx', 'layout_changed', 'failed'],
+    ['csv', 'refused', 'preview'],
+    ['csv', 'layout_changed', 'preview'],
+  ] as const)(
+    'leaves an %s invoice %s by its template %s in a checking account (RN-083)',
+    async (format, status, expected) => {
+      inspection = { format, ok: true };
+      const registry = new StatementParserRegistry([
+        {
+          format,
+          parse: () => ({
+            bankTemplate: { ...invoice, status },
+            ok: true,
+            rows: rows(1),
+          }),
+        },
+      ]);
+      const batch = await create(
+        accountOf('checking-account'),
+        registry,
+      ).execute(command);
+      expect(batch.toSnapshot()).toMatchObject({
+        failureCode: expected === 'failed' ? 'card_account_required' : null,
+        status: expected,
+      });
+      const card = await create(accountOf('credit-card'), registry).execute({
+        ...command,
+        idempotencyKey: key.slice(0, -1) + '9',
+      });
+      expect(card.status).toBe('preview');
+    },
+  );
+
   it('passes on the refusal of the template, as another request (US-079)', async () => {
     const choices: unknown[] = [];
     const registry = new StatementParserRegistry([

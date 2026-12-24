@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Currency } from '../money/currency.js';
 import {
   isCardBankTemplate,
+  requiresCardAccount,
   validImportBankTemplate,
   type ImportBankTemplateReading,
 } from './import-bank-template.js';
@@ -78,6 +79,23 @@ describe('bank template of an import (US-079, ADR-057)', () => {
     expect(isCardBankTemplate('nubank-card')).toBe(true);
     expect(isCardBankTemplate('nubank-account')).toBe(false);
   });
+
+  it.each([
+    ['ofx', 'nubank-card', 'applied', true],
+    ['ofx', 'nubank-card', 'refused', true],
+    ['ofx', 'nubank-card', 'layout_changed', true],
+    ['csv', 'nubank-card', 'applied', true],
+    ['csv', 'nubank-card', 'refused', false],
+    ['csv', 'nubank-card', 'layout_changed', false],
+    ['ofx', 'nubank-account', 'applied', false],
+  ] as const)(
+    'requires a card account for %s %s %s: %s',
+    (format, template, status, required) => {
+      expect(
+        requiresCardAccount({ ...applied, status, template }, format),
+      ).toBe(required);
+    },
+  );
 });
 
 describe('entries of a card invoice (US-079, INV-014)', () => {

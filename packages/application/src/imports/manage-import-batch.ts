@@ -4,8 +4,8 @@ import {
   IMPORT_MAX_FILE_BYTES,
   IMPORT_MAX_ROWS,
   IMPORT_STAGING_RETENTION_DAYS,
-  isCardBankTemplate,
   isStagedRowValid,
+  requiresCardAccount,
   stageImportRow,
   type Account,
   type Currency,
@@ -291,8 +291,8 @@ export class CreateImportBatchUseCase {
     } else if (parsed.rows.length === 0) {
       batch.fail('no_rows', at, bankTemplate);
     } else if (
-      bankTemplate?.status === 'applied' &&
-      isCardBankTemplate(bankTemplate.template) &&
+      bankTemplate !== null &&
+      requiresCardAccount(bankTemplate, format) &&
       !(await this.accounts.isCardAccount(command.actorId, command.accountId))
     ) {
       // INV-014: a purchase does not reduce the paying account, and the

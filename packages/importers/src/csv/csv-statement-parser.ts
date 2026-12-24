@@ -167,9 +167,9 @@ export class CsvStatementParser implements StatementParser {
       { ...mapping, sheet: undefined },
       input.maxRows,
     );
-    return result.ok &&
-      found?.detection.known === false &&
-      found.detection.template === 'nubank-card'
+    // Only the template knows that a positive value is a purchase: without
+    // it, whoever refused it included, the holder tells each direction.
+    return result.ok && found?.detection.template === 'nubank-card'
       ? { ...result, ...bankTemplate, rows: withoutDirection(result.rows) }
       : { ...result, ...bankTemplate };
   }

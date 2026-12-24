@@ -2,6 +2,7 @@ import type {
   StatementParseResult,
   StatementPreviewResult,
 } from '@seshat/application';
+import type { ImportMapping } from '@seshat/domain';
 import { describe, expect, it } from 'vitest';
 
 import { CsvStatementParser } from '../csv/csv-statement-parser.js';
@@ -224,10 +225,32 @@ describe('Nubank card invoice CSV', () => {
     ).toBe(true);
   });
 
-  it('is not used when the holder refuses it or maps the columns', () => {
-    expect(parse(invoice(purchase), 'none').bankTemplate).toMatchObject({
-      status: 'refused',
-    });
+  it('leaves every direction to the holder who refuses it or maps the columns', () => {
+    const text = invoice(
+      purchase,
+      '2026-12-31,Pagamento recebido,"-82,35"',
+      '2026-12-31,Loja Sintetica,"-3,00"',
+      purchase,
+    );
+    const mapping: ImportMapping = {
+      columns: { amount: 2, date: 0, description: 1 },
+      dateFormat: 'yyyy-mm-dd',
+      decimalConvention: 'pt-BR',
+      headerRow: 1,
+      version: 1,
+    };
+    for (const bankTemplate of ['auto', 'none'] as const) {
+      const result = parser.parse({
+        bankTemplate,
+        bytes: encode(text),
+        mapping,
+        maxRows: 100,
+      });
+      expect(result.bankTemplate?.status).toBe('refused');
+      expect(result.ok && result.rows.map(({ issues }) => issues)).toEqual(
+        Array.from({ length: 4 }, () => ['ambiguous_sign']),
+      );
+    }
   });
 });
 

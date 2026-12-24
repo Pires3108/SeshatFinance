@@ -213,10 +213,11 @@ describe('US-079 bank templates (HTTP)', () => {
     content: string,
     fields: Readonly<Record<string, string>>,
     path = '/api/v1/imports',
+    filename = 'extrato.csv',
   ): ReturnType<NestFastifyApplication['inject']> {
     const body = multipart([
       ...Object.entries(fields).map(([name, value]) => ({ name, value })),
-      { content: Buffer.from(content), filename: 'extrato.csv', name: 'file' },
+      { content: Buffer.from(content), filename, name: 'file' },
     ]);
     return app.inject({
       headers: {
@@ -282,6 +283,61 @@ describe('US-079 bank templates (HTTP)', () => {
     });
     expect(invalid.statusCode).toBe(400);
     expect(batches.stageCalls).toBe(1);
+  });
+
+  async function rowsOf(batchId: string): Promise<unknown> {
+    const details = await app.inject({
+      headers: { authorization: 'Bearer token-a' },
+      method: 'GET',
+      url: `/api/v1/imports/${batchId}`,
+    });
+    return details.json<{ rows: { items: unknown } }>().rows.items;
+  }
+
+  it('RN-083: a mapping sent for a CSV invoice does not give it directions', async () => {
+    const response = await upload(invoice, {
+      accountId: accountA,
+      mapping: JSON.stringify({
+        columns: { amount: 2, date: 0, description: 1 },
+        dateFormat: 'yyyy-mm-dd',
+        decimalConvention: 'pt-BR',
+        headerRow: 1,
+        version: 1,
+      }),
+    });
+    const batch = response.json<{ id: string }>();
+    expect(batch).toMatchObject({
+      bankTemplate: { status: 'refused' },
+      status: 'preview',
+      totals: { valid: 0 },
+    });
+    expect(await rowsOf(batch.id)).toMatchObject([
+      { amount: '82.35', errors: [{ code: 'ambiguous_sign' }], kind: null },
+      { kind: null },
+    ]);
+  });
+
+  it('RN-083: refusing the template does not make an OFX invoice an account', async () => {
+    const entry = (amount: string, memo: string): string =>
+      `<STMTTRN><DTPOSTED>20261204</DTPOSTED><TRNAMT>${amount}</TRNAMT><FITID>${memo}</FITID><MEMO>${memo}</MEMO></STMTTRN>`;
+    const ofx = `OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\n\n<OFX><SIGNONMSGSRSV1><SONRS><FI><ORG>NU SINTETICA S.A.</ORG></FI></SONRS></SIGNONMSGSRSV1><CREDITCARDMSGSRSV1><CCSTMTTRNRS><CCSTMTRS><CURDEF>BRL</CURDEF><BANKTRANLIST>${entry('-82.35', 'Synthetic store')}${entry('82.35', 'Pagamento recebido')}</BANKTRANLIST></CCSTMTRS></CCSTMTTRNRS></CREDITCARDMSGSRSV1></OFX>`;
+    const send = (accountId: string): ReturnType<typeof upload> =>
+      upload(
+        ofx,
+        { accountId, bankTemplate: 'none' },
+        '/api/v1/imports',
+        'fatura.ofx',
+      );
+    expect((await send(accountA)).json()).toMatchObject({
+      bankTemplate: { status: 'refused' },
+      failureCode: 'card_account_required',
+      totals: { rows: 0 },
+    });
+    const batch = (await send(cardA)).json<{ id: string }>();
+    expect(await rowsOf(batch.id)).toMatchObject([
+      { errors: [], kind: 'expense' },
+      { errors: [{ code: 'card_payment' }], kind: null },
+    ]);
   });
 
   it('INV-014: takes an invoice only in a card account, its payment blocked', async () => {

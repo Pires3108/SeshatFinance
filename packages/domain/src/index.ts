@@ -559,6 +559,7 @@ export {
   importBankTemplateIds,
   importBankTemplateStatuses,
   isCardBankTemplate,
+  requiresCardAccount,
   validImportBankTemplate,
   type ImportBankTemplateCheck,
   type ImportBankTemplateConfidence,

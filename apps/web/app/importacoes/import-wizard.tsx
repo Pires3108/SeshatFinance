@@ -1268,7 +1268,9 @@ export function ImportWizard(): ReactNode {
               {inspection !== null &&
                 details.batch.status !== 'confirmed' &&
                 batchTemplate !== null &&
-                batchTemplate.status !== 'layout_changed' && (
+                batchTemplate.status !== 'layout_changed' &&
+                // Refusing the template does not make up for the account.
+                details.batch.failureCode !== 'card_account_required' && (
                   <button
                     disabled={discarding || confirming}
                     onClick={() => {

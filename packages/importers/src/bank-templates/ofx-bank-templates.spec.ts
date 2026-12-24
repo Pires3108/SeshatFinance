@@ -106,6 +106,27 @@ describe('Nubank OFX', () => {
     ).toBe('layout_changed');
   });
 
+  it('keeps the invoice entries blocked when the holder refuses it', () => {
+    const result = parse(
+      invoice([
+        purchase,
+        purchase,
+        ['20270102', '82.35', 'Pagamento recebido'],
+        ['20270103', '3.00', 'Loja Sintetica'],
+        ['20270104', '-9.00', 'Total da fatura'],
+      ]),
+      'none',
+    );
+    expect(result.bankTemplate?.status).toBe('refused');
+    expect(result.ok && result.rows.map(({ issues }) => issues)).toEqual([
+      undefined,
+      undefined,
+      ['card_payment'],
+      ['card_credit'],
+      ['card_entry_unclear'],
+    ]);
+  });
+
   it('is not used for another bank or when the holder refuses it', () => {
     expect(
       parse(account([purchase]), 'auto', 'BANCO SINTETICO S.A.').bankTemplate,
