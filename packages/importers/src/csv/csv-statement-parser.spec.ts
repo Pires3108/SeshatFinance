@@ -322,6 +322,22 @@ describe('CsvStatementParser (US-071, US-072)', () => {
     expect(rows[5]).not.toHaveProperty('issues');
   });
 
+  it.each([
+    ['expense', '-10.00'],
+    ['EXPENSE', '-10.00'],
+    ['income', '10.00'],
+    ['Income', '10.00'],
+  ])('accepts %s in the type column', (kind, amount) => {
+    const result = parser.parse({
+      bytes: encode(`data,descricao,valor,tipo\n2026-11-01,A,10.00,${kind}\n`),
+      maxRows: 10,
+    });
+    const rows = result.ok ? result.rows : [];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ amount });
+    expect(rows[0]).not.toHaveProperty('issues');
+  });
+
   it('detects comma, semicolon and tab delimiters outside quotes', () => {
     expect(detectCsvDelimiter('data,descricao,valor\n1;2;3;4')).toBe(',');
     expect(detectCsvDelimiter('data;descricao;valor')).toBe(';');

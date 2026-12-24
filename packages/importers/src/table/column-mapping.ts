@@ -62,6 +62,8 @@ export const kindAliases: Readonly<Record<string, 'income' | 'expense'>> = {
   debit: 'expense',
   debito: 'expense',
   despesa: 'expense',
+  expense: 'expense',
+  income: 'income',
   receita: 'income',
 };
 
