@@ -17,6 +17,7 @@ import {
 } from './import-contract';
 import { ImportEffects } from './import-effects';
 import {
+  documentNotices,
   failureMessage,
   rowErrorMessage,
   statusLabel,
@@ -158,8 +159,11 @@ export function BatchPreview({
   onFilterChange,
 }: Props): ReactNode {
   const summaryId = useId();
+  const noticesId = useId();
   const { batch, rows, summary } = details;
   const { mapping } = batch;
+  const notices =
+    batch.document === null ? [] : documentNotices(batch.document);
   const reviewable = batch.status === 'preview';
   const first = rows.totalCount === 0 ? 0 : offset + 1;
   const last = Math.min(offset + rows.items.length, rows.totalCount);
@@ -220,6 +224,12 @@ export function BatchPreview({
           <dt>Situação</dt>
           <dd>{statusLabel(batch.status)}</dd>
         </div>
+        {batch.document !== null && (
+          <div>
+            <dt>Páginas</dt>
+            <dd>{batch.document.pageCount}</dd>
+          </div>
+        )}
         <div>
           <dt>Linhas</dt>
           <dd>{summary.rows}</dd>
@@ -249,6 +259,19 @@ export function BatchPreview({
           </>
         )}
       </dl>
+      {notices.length > 0 && (
+        <div className="form-message warning">
+          <p id={noticesId}>
+            Confira estas páginas no extrato antes de confirmar. Pode haver
+            lançamentos que não foram lidos:
+          </p>
+          <ul aria-labelledby={noticesId}>
+            {notices.map((notice) => (
+              <li key={notice}>{notice}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {batch.status !== 'failed' && (
         <section
           aria-labelledby={ids.summaryHeading}
@@ -624,6 +647,14 @@ function StateCell({
   return (
     <>
       <span className="import-row-state-label">{state}</span>
+      {row.extraction !== null && (
+        <span className="field-note">
+          Página {row.extraction.page} do PDF.
+          {row.extraction.confidence !== 'high' &&
+            !row.edited &&
+            ' Leitura incerta: confira com o extrato.'}
+        </span>
+      )}
       {duplicate !== null && duplicateState !== null && (
         <span className="field-note">
           {duplicateState === state ? '' : `${duplicateState}. `}

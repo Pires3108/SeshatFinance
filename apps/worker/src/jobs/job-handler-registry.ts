@@ -12,7 +12,7 @@ export type JobExecution<Fields extends JobPayloadFields> = Readonly<{
   attempt: number;
   /** Absolute deadline of the job; no effect may be stored after it. */
   expiresAt: Date | null;
-  /** Aborted on timeout, deadline, lost lease or shutdown; long handlers must obey it. */
+  /** Aborted with a JobAbortedError that tells why; long handlers must obey it. */
   signal: AbortSignal;
 }>;
 

@@ -1,9 +1,11 @@
 import {
   decideJobFailure,
+  JobAbortedError,
   JobFailedError,
   type ClaimedJob,
   type Clock,
   type IdentifierGenerator,
+  type JobAbortCause,
   type JobConsumer,
 } from '@seshat/application';
 
@@ -51,7 +53,6 @@ export const defaultJobWorkerOptions: JobWorkerOptions = {
   hardLimitMs: 60_000,
 };
 
-type AbortCause = 'timeout' | 'deadline' | 'lease_lost' | 'shutdown';
 type HandlerResult =
   | Readonly<{ status: 'succeeded' }>
   | Readonly<{ status: 'failed'; error: unknown }>
@@ -62,19 +63,19 @@ type HeldLease = Readonly<{ isHeld(): boolean; stop(): void }>;
 /** Aborts one running handler, keeping the first cause. */
 class JobInterruption {
   private readonly controller = new AbortController();
-  private firstCause: AbortCause | undefined;
+  private firstCause: JobAbortCause | undefined;
 
   public get signal(): AbortSignal {
     return this.controller.signal;
   }
 
-  public get cause(): AbortCause | undefined {
+  public get cause(): JobAbortCause | undefined {
     return this.firstCause;
   }
 
-  public abort(cause: AbortCause): void {
+  public abort(cause: JobAbortCause): void {
     this.firstCause ??= cause;
-    this.controller.abort();
+    this.controller.abort(new JobAbortedError(this.firstCause));
   }
 }
 
@@ -274,7 +275,7 @@ export class JobWorker {
     job: ClaimedJob,
     registered: RegisteredJob,
     result: Exclude<HandlerResult, { status: 'unresponsive' }>,
-    cause: AbortCause | undefined,
+    cause: JobAbortCause | undefined,
     lease: HeldLease,
   ): Promise<void> {
     if (cause === 'lease_lost') {

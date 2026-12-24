@@ -540,6 +540,17 @@ export {
   type ImportFormat,
 } from './imports/import-batch.js';
 export {
+  importDocumentNoticeReasons,
+  importExtractionConfidences,
+  isImportExtractionConfidence,
+  validImportDocument,
+  type ImportDocumentNotice,
+  type ImportDocumentNoticeReason,
+  type ImportDocumentReading,
+  type ImportExtractionConfidence,
+  type StagedRowExtraction,
+} from './imports/import-document.js';
+export {
   canonicalImportMappingJson,
   IMPORT_MAPPING_MAX_COLUMNS,
   IMPORT_MAPPING_MAX_HEADER_ROW,

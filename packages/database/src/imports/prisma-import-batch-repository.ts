@@ -18,15 +18,18 @@ import {
   type ImportFormat,
   canonicalImportMappingJson,
   isImportDuplicateDecision,
+  isImportExtractionConfidence,
   isStagedRowErrorCode,
   isStagedRowErrorField,
   parseImportDuplicateEvidence,
   parseImportMapping,
   stagedRowError,
+  validImportDocument,
   type DuplicateProbeRow,
   type DuplicateTransactionRecord,
   type StagedRowDuplicate,
   type StagedRowError,
+  type StagedRowExtraction,
   type Transaction,
   type TransactionKind,
 } from '@seshat/domain';
@@ -438,6 +441,18 @@ function batchColumns(
     currencyCode: value.currency.code,
     currencyMinorUnitScale: value.currency.minorUnitScale,
     discardedAt: value.discardedAt,
+    ...(value.document == null
+      ? {}
+      : {
+          document: {
+            notices: value.document.notices.map(({ lines, page, reason }) => ({
+              ...(lines === undefined ? {} : { lines: [...lines] }),
+              page,
+              reason,
+            })),
+            pageCount: value.document.pageCount,
+          },
+        }),
     failureCode: value.failureCode,
     fileName: value.fileName,
     format: value.format,
@@ -473,11 +488,15 @@ function rowColumns(
     description: row.description,
     excluded: row.excluded,
     externalId: row.externalId,
+    extractionConfidence: row.extraction?.confidence ?? null,
     id: row.id,
     kind: row.kind,
     occurredOn: civilDateColumn(row.occurredOn),
     ownerId,
     rowNumber: row.rowNumber,
+    sourcePage: row.extraction?.page ?? null,
+    sourceX: row.extraction?.x ?? null,
+    sourceY: row.extraction?.y ?? null,
     validationErrors: row.errors.map(({ code, field }) => ({ code, field })),
     ...duplicateColumns(row.duplicate ?? null),
   };
@@ -494,6 +513,7 @@ function restoreBatch(row: PersistedBatch): ImportBatch {
       minorUnitScale: row.currencyMinorUnitScale,
     },
     discardedAt: row.discardedAt,
+    document: validImportDocument(row.document),
     failureCode: row.failureCode as ImportFailureCode | null,
     fileName: row.fileName,
     format: row.format as ImportFormat,
@@ -531,11 +551,31 @@ function restoreRow(row: PersistedRow, currency: Currency): StagedRowRecord {
     errors: restoreErrors(row.validationErrors),
     excluded: row.excluded,
     externalId: row.externalId,
+    ...restoreExtraction(row),
     id: row.id,
     kind: (edited ? row.editedKind : row.kind) as TransactionKind | null,
     occurredOn: occurredOn?.toISOString().slice(0, 10) ?? null,
     rowNumber: row.rowNumber,
   };
+}
+
+function restoreExtraction(
+  row: PersistedRow,
+): Readonly<{ extraction?: StagedRowExtraction }> {
+  const { extractionConfidence, sourcePage, sourceX, sourceY } = row;
+  return sourcePage === null ||
+    sourceX === null ||
+    sourceY === null ||
+    !isImportExtractionConfidence(extractionConfidence)
+    ? {}
+    : {
+        extraction: {
+          confidence: extractionConfidence,
+          page: sourcePage,
+          x: sourceX,
+          y: sourceY,
+        },
+      };
 }
 
 /** The edited columns hold every effective value; originals are kept. */

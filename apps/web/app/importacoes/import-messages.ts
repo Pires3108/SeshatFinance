@@ -1,4 +1,5 @@
 import type {
+  ImportDocument,
   ImportFailureCode,
   ImportRowError,
   ImportStatus,
@@ -13,6 +14,8 @@ const codeMessages: Readonly<Record<string, string>> = {
   IMPORT_FILE_TOO_LARGE: 'O arquivo excede o limite de 5 MB.',
   IMPORT_FORMAT_UNAVAILABLE:
     'Este formato de importação ainda não está disponível.',
+  IMPORT_READER_BUSY:
+    'Há arquivos sendo lidos agora. Espere a leitura em andamento e tente de novo; o mesmo envio não será duplicado.',
   IMPORT_TEMPLATE_FORMAT_MISMATCH:
     'O modelo escolhido é de outro formato de arquivo. Escolha um modelo do mesmo formato.',
   IMPORT_TEMPLATE_NAME_TAKEN:
@@ -22,7 +25,7 @@ const codeMessages: Readonly<Record<string, string>> = {
   IMPORT_TOO_MANY_ROWS:
     'O arquivo tem mais de 10.000 linhas. Divida-o em arquivos menores.',
   IMPORT_UNSUPPORTED_FILE:
-    'O arquivo não é de um tipo aceito (OFX, CSV, JSON ou XLSX) ou o conteúdo não corresponde à extensão.',
+    'O arquivo não é de um tipo aceito (OFX, CSV, JSON, XLSX ou PDF) ou o conteúdo não corresponde à extensão.',
 };
 
 export type ImportAction = 'inspect' | 'upload' | 'template';
@@ -65,7 +68,13 @@ export function importErrorMessage(
 }
 
 const failureMessages: Readonly<Record<ImportFailureCode, string>> = {
+  no_extractable_text:
+    'Este PDF só tem imagens, como um documento escaneado. Baixe no banco o extrato em PDF digital ou em outro formato.',
   no_rows: 'O arquivo não tem linhas para importar.',
+  password_protected:
+    'O PDF está protegido por senha. Baixe ou salve uma cópia sem senha e envie de novo.',
+  resource_limit_exceeded:
+    'O PDF é grande ou complexo demais para ser lido. Envie um período menor.',
   unknown_columns:
     'As colunas do arquivo não correspondem ao mapeamento. Ajuste o mapeamento e envie de novo.',
   unreadable_content: 'Não foi possível ler o conteúdo do arquivo.',
@@ -81,6 +90,84 @@ export function failureMessage(code: string | null): string {
     (failureMessages as Readonly<Record<string, string>>)[code] ??
     'A importação falhou.'
   );
+}
+
+const noticeReasons = {
+  images: [
+    'tem imagens que podem esconder lançamentos',
+    'têm imagens que podem esconder lançamentos',
+  ],
+  no_rows: [
+    'nenhum lançamento foi reconhecido',
+    'nenhum lançamento foi reconhecido',
+  ],
+  slanted_text: [
+    'tem texto inclinado ou na vertical, que não foi lido',
+    'têm texto inclinado ou na vertical, que não foi lido',
+  ],
+  unreadable: ['não foi possível ler', 'não foi possível ler'],
+} as const satisfies Readonly<
+  Partial<
+    Record<
+      ImportDocument['notices'][number]['reason'],
+      readonly [string, string]
+    >
+  >
+>;
+
+/** By page: which lines were left out, so the holder can look for them. */
+const lineNoticeReasons = {
+  summary_lines: [
+    'linha com nome de saldo ou total não foi importada',
+    'linhas com nome de saldo ou total não foram importadas',
+  ],
+  unmatched_lines: [
+    'linha que pode ser um lançamento não foi importada',
+    'linhas que podem ser lançamentos não foram importadas',
+  ],
+} as const;
+
+const MAX_LISTED_LINES = 10;
+
+/** "linhas 3, 5 e 9, contando do topo", never what is printed on them. */
+function linePositions(lines: readonly number[]): string {
+  const listed = lines.slice(0, MAX_LISTED_LINES).map(String);
+  const more = lines.length - listed.length;
+  const last = more > 0 ? `mais ${String(more)}` : listed.pop();
+  return lines.length === 1
+    ? `linha ${String(last)}, contando do topo`
+    : `linhas ${listed.join(', ')} e ${String(last)}, contando do topo`;
+}
+
+/**
+ * "Páginas 2 e 5: nenhum lançamento foi reconhecido.", one per reason, then
+ * the lines left out of each page.
+ */
+export function documentNotices(document: ImportDocument): readonly string[] {
+  const pageNotices = (
+    ['unreadable', 'no_rows', 'images', 'slanted_text'] as const
+  ).flatMap((reason) => {
+    const pages = document.notices
+      .filter((notice) => notice.reason === reason)
+      .map(({ page }) => String(page));
+    const last = pages.at(-1);
+    if (last === undefined) return [];
+    const [one, many] = noticeReasons[reason];
+    return pages.length === 1
+      ? [`Página ${last}: ${one}.`]
+      : [`Páginas ${pages.slice(0, -1).join(', ')} e ${last}: ${many}.`];
+  });
+  const lineNotices = (['unmatched_lines', 'summary_lines'] as const).flatMap(
+    (reason) =>
+      document.notices.flatMap((notice) => {
+        if (notice.reason !== reason || notice.lines === undefined) return [];
+        const [one, many] = lineNoticeReasons[reason];
+        return [
+          `Página ${String(notice.page)}: ${String(notice.lines.length)} ${notice.lines.length === 1 ? one : many} (${linePositions(notice.lines)}).`,
+        ];
+      }),
+  );
+  return [...pageNotices, ...lineNotices];
 }
 
 const statusLabels: Readonly<Record<ImportStatus, string>> = {
@@ -108,6 +195,10 @@ const rowFieldLabels: Readonly<Record<string, string>> = {
 };
 
 const rowCodeMessages: Readonly<Record<string, string>> = {
+  ambiguous_amount: 'não está claro qual é o valor',
+  ambiguous_currency: 'o extrato não informa a moeda',
+  ambiguous_date: 'o extrato não informa a data completa',
+  ambiguous_sign: 'o extrato não informa se é entrada ou saída',
   amount_must_be_string: 'valor numérico sem formato de texto',
   conflicting_amount: 'débito e crédito preenchidos ao mesmo tempo',
   conflicting_kind: 'o tipo contradiz o sinal do valor',
@@ -131,6 +222,8 @@ const rowCodeMessages: Readonly<Record<string, string>> = {
 };
 
 const rowActionMessages: Readonly<Record<string, string>> = {
+  confirm_currency:
+    'Confira se o valor está na moeda da conta e exclua a linha se não estiver.',
   choose_matching_account: 'Importe na conta da mesma moeda.',
   fix_format: 'Corrija o formato no arquivo.',
   fix_value: 'Corrija o valor no arquivo.',
@@ -161,8 +254,10 @@ export function rowErrorMessage(
   const field = rowFieldLabels[error.field] ?? 'Linha';
   const reason = rowCodeMessages[error.code] ?? 'problema não identificado';
   const action =
-    editable && editableFields.has(error.field)
-      ? 'Use “Corrigir” nesta linha.'
-      : rowActionMessages[error.action];
+    editable && error.code === 'ambiguous_currency'
+      ? 'Se o valor está na moeda da conta, use “Corrigir” e salve; senão, exclua a linha.'
+      : editable && editableFields.has(error.field)
+        ? 'Use “Corrigir” nesta linha.'
+        : rowActionMessages[error.action];
   return `${field}: ${reason}.${action === undefined ? '' : ` ${action}`}`;
 }

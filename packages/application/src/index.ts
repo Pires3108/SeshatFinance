@@ -971,6 +971,7 @@ export type {
   StatementPreviewResult,
   StatementSheetPreview,
 } from './imports/import-ports.js';
+export { StatementReaderBusyError } from './imports/import-ports.js';
 export {
   ClearNotificationMarkUseCase,
   DeliverPendingNotificationUseCase,
@@ -1055,7 +1056,9 @@ export {
 } from './jobs/job-factory.js';
 export {
   decideJobFailure,
+  JobAbortedError,
   JobFailedError,
+  type JobAbortCause,
   type JobFailureDecision,
 } from './jobs/job-failure.js';
 export {
@@ -1107,7 +1110,62 @@ export {
   ExportContractViolationError,
   ExportFilterNotFoundError,
   ExportTooLargeError,
+  XlsxLimitError,
+  type XlsxLimit,
 } from './exports/export-errors.js';
+export {
+  exportFormats,
+  exportFormatWriters,
+  type ExportFormat,
+  type ExportFormatWriter,
+} from './exports/export-formats.js';
+export {
+  defaultExportLimits,
+  EXPORT_DEADLINE_MS,
+  EXPORT_LIFETIME_MS,
+  EXPORT_LINK_LIFETIME_MS,
+  exportAuditActions,
+  exportFailureCodes,
+  ExportFileTooLargeError,
+  exportGenerationJob,
+  ExportLimitError,
+  ExportNotFoundError,
+  ExportScopeUnavailableError,
+  exportStatuses,
+  type ClosedExports,
+  type ExportAccessReader,
+  type ExportAuditAction,
+  type ExportAuditEvent,
+  type ExportDownloadSigner,
+  type ExportFailureCode,
+  type ExportFileReference,
+  type ExportFileStore,
+  type ExportGenerationRepository,
+  type ExportLimitReason,
+  type ExportLimits,
+  type ExportMaintenanceRepository,
+  type ExportRequestRepository,
+  type ExportStatus,
+  type ExportView,
+  type StoredExport,
+} from './exports/export-request.js';
+export {
+  GenerateExportUseCase,
+  type GenerateExportCommand,
+} from './exports/generate-export.js';
+export {
+  DeleteOwnedExportUseCase,
+  ExportAuditEvents,
+  GetOwnedExportUseCase,
+  IssueExportDownloadLinkUseCase,
+  ListOwnedExportsUseCase,
+  OpenOwnedExportFileUseCase,
+  PurgeExportsUseCase,
+  RequestExportUseCase,
+  type ExportDownload,
+  type ExportDownloadLink,
+  type ExportPurgeReport,
+} from './exports/manage-exports.js';
 export type {
   ExportCriteria,
   ExportPage,

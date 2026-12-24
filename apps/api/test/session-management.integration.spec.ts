@@ -111,6 +111,7 @@ describe('US-091 session management across two API instances', () => {
       '20260919210000_create_user_profiles',
       '20261222155000_create_background_jobs',
       '20261222170000_notifications',
+      '20261222190100_export_security_events',
       '20261224110000_security_notices',
     ]) {
       await sql.query(

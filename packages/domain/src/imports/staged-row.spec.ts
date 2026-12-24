@@ -355,6 +355,37 @@ describe('editStagedRow (US-074, RF-077)', () => {
     expect(isStagedRowValid(fixed)).toBe(true);
   });
 
+  it('leaves what a printed statement does not say to the holder (US-077)', () => {
+    const extraction = { confidence: 'low', page: 2, x: 40, y: 120 } as const;
+    const unclear = stageImportRow(
+      {
+        amount: '10.00',
+        currency: null,
+        date: null,
+        description: 'Mercado',
+        extraction,
+        issues: ['ambiguous_date', 'ambiguous_sign', 'ambiguous_currency'],
+        rowNumber: 1,
+      },
+      brl,
+    );
+    // No direction is suggested: the form starts without one.
+    expect(unclear).toMatchObject({
+      amount: '10.00',
+      extraction,
+      kind: null,
+      occurredOn: null,
+    });
+    expect(codesOf(unclear)).toEqual([
+      'ambiguous_date',
+      'ambiguous_sign',
+      'ambiguous_currency',
+    ]);
+    const settled = editStagedRow(unclear, edit, brl);
+    expect(settled.errors).toEqual([]);
+    expect(settled.extraction).toEqual(extraction);
+  });
+
   it('reports each invalid edited field by code, with null values', () => {
     const row = editStagedRow(
       staged,

@@ -4,7 +4,7 @@
 
 Aceita para a US-082 (SESHAT-98). O product owner autorizou em 06/10/2026 que a matriz de conjuntos, campos e ordem fosse definida a partir dos requisitos. Isso decide a parte da RII-021 sobre conjuntos, campos, ordem e formatos.
 
-**Pendente.** As regras abaixo são **proposta, aguardando confirmação do product owner**. O código já as aplica, e nenhum usuário as alcança antes da US-085. Mudar uma delas depois da publicação exige nova `schema_version`.
+**Regras aprovadas.** O product owner aprovou em 24/12/2026 as regras abaixo (RN-076 a RN-079) e a entrada das preferências de aviso no contrato v1. Mudar uma delas depois da publicação exige nova `schema_version`.
 
 1. Arquivados entram por padrão e sempre que outro registro depende deles.
 2. A lixeira só entra a pedido, e o que fica de fora por causa dela é contado.
@@ -93,6 +93,7 @@ Cada campo aparece como `nome:tipo`, na ordem do arquivo. O `?` indica que aceit
 - **`time_zone_changes`** (cadastro; ordem changed_at; filtros nenhum): `id:uuid`, `previous_time_zone:zone`, `new_time_zone:zone`, `scope:code`, `affected_transactions:integer`, `changed_at:instant`.
 - **`holiday_settings`** (cadastro; ordem updated_at; filtros nenhum): `state_code:code?`, `municipality_code:code?`, `updated_at:instant`.
 - **`declared_holidays`** (cadastro; ordem created_at; filtros nenhum): `id:uuid`, `name:text`, `month:integer`, `day:integer`, `year:integer?`, `created_at:instant`.
+- **`notification_preferences`** (cadastro; ordem updated_at; filtros nenhum): `negative_balance:boolean`, `card_invoice:boolean`, `obligation:boolean`, `goal:boolean`, `updated_at:instant`.
 - **`manual_exchange_quotes`** (cadastro; ordem quote_id, quote_version; filtros nenhum): `quote_id:uuid`, `quote_version:integer`, `source_currency:code`, `target_currency:code`, `rate:decimal`, `source:text`, `effective_at:instant`, `recorded_at:instant`.
 - **`counterparties`** (cadastro; ordem created_at; filtros entidade): `id:uuid`, `name:text`, `type:code`, `email:text?`, `phone:text?`, `document_masked:text?`, `notes:text?`, `status:code`, `merged_into_id:uuid?`, `created_at:instant`, `updated_at:instant`.
 - **`categories`** (cadastro; ordem created_at; filtros categoria): `id:uuid`, `name:text`, `parent_category_id:uuid?`, `archived_at:instant?`, `created_at:instant`, `updated_at:instant`.
@@ -137,7 +138,7 @@ Cada campo aparece como `nome:tipo`, na ordem do arquivo. O `?` indica que aceit
 | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
 | `background_jobs`                                                                | Fila técnica do worker (ADR-053)                                            |
 | `notifications`, `notification_marks`                                            | Avisos de 90 dias derivados dos registros, e seu controle técnico (ADR-067) |
-| `notification_preferences`, `notification_preference_changes`                    | Configuração dos avisos e sua auditoria (ADR-067)                           |
+| `notification_preference_changes`                                                | Auditoria das preferências de aviso (ADR-067)                               |
 | `notification_launch_owners`                                                     | Controle técnico da estreia dos gatilhos (ADR-068)                          |
 | `security_events`                                                                | Auditoria de acesso (ADR-065)                                               |
 | `registration_intents`, `user_sessions` e estado de confirmação do cadastro      | Autenticação e segredos                                                     |
@@ -150,7 +151,7 @@ Cada campo aparece como `nome:tipo`, na ordem do arquivo. O `?` indica que aceit
 | Documento completo da entidade                                                   | Sai mascarado, com no máximo os dois últimos caracteres (RN-056)            |
 | Tabelas de limite de tentativas e de pesquisa, sem modelo no Prisma              | Segurança operacional                                                       |
 
-As preferências de notificação ficam fora porque só ligam e desligam avisos do app. As configurações exportadas (fuso, feriados e apresentação de reembolsos) mudam datas ou totais dos registros.
+As preferências de aviso entram por decisão do product owner de 24/12/2026, antes da publicação do contrato. Cada campo diz se um tipo de aviso está ligado. O conjunto fica vazio enquanto o titular nunca as alterou, e nesse caso todos os tipos estão ligados. Avisos de segurança não têm campo, porque não podem ser desligados (RN-054). Os avisos, suas marcas e o controle da estreia continuam fora.
 
 `transaction_tags` sai em `transactions.tag_ids`, e `goal_contribution_sources` sai em `goal_contributions`. O sistema não guarda número de conta nem anexos; a agência é exportada como foi informada. Em `import_batches.file_name`, uma sequência de cinco dígitos ou mais vira `***`, porque bancos costumam pôr ali o número da conta ou do cartão; só uma data com separadores é mantida.
 

@@ -53,6 +53,7 @@ describe('PrismaOpaqueSessionRepository', () => {
       '20261222150000_session_devices_and_security_events',
       '20261222155000_create_background_jobs',
       '20261222170000_notifications',
+      '20261222190100_export_security_events',
       '20261224110000_security_notices',
     ]) {
       await sql.query(
@@ -722,6 +723,7 @@ describe('PrismaOpaqueSessionRepository', () => {
     expect(columns.rows.map((row) => row.column_name)).toEqual([
       'action',
       'correlation_id',
+      'export_id',
       'id',
       'occurred_at',
       'result',
