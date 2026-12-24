@@ -1297,3 +1297,42 @@ model BackgroundJob {
   @@index([ownerId, status])
   @@map("background_jobs")
 }
+
+/// Asynchronous export of one holder (ADR-062). It keeps the frozen scope,
+/// the state and counts; the content is only in ExportFileChunk.
+model ExportRequest {
+  id             String    @id @db.Uuid
+  ownerId        String    @map("owner_id") @db.Uuid
+  format         String    @db.VarChar(16)
+  selection      Json
+  status         String    @db.VarChar(16)
+  failureCode    String?   @map("failure_code") @db.VarChar(32)
+  recordsTotal   Int?      @map("records_total")
+  recordsWritten Int       @map("records_written")
+  /// File of the current attempt; reachable only when the status is done.
+  fileId         String?   @unique @map("file_id") @db.Uuid
+  sizeBytes      BigInt?   @map("size_bytes")
+  requestedAt    DateTime  @map("requested_at") @db.Timestamptz(6)
+  deadlineAt     DateTime  @map("deadline_at") @db.Timestamptz(6)
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz(6)
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(6)
+
+  @@index([ownerId, requestedAt])
+  @@index([status, expiresAt])
+  @@index([requestedAt])
+  @@map("export_requests")
+}
+
+/// Encrypted part of a temporary file. The table is UNLOGGED and has no
+/// foreign key: a part that no export refers to is deleted by the cleanup.
+model ExportFileChunk {
+  fileId   String  @map("file_id") @db.Uuid
+  position Int
+  final    Boolean
+  keyId    String  @map("key_id") @db.VarChar(32)
+  /// Nonce, ciphertext and tag of AES-256-GCM.
+  content  Bytes
+
+  @@id([fileId, position])
+  @@map("export_file_chunks")
+}

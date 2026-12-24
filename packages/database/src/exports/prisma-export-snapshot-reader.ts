@@ -92,7 +92,8 @@ export class PrismaExportSnapshotReader implements ExportSnapshotReader {
   }
 }
 
-class PrismaExportSource implements ExportSource {
+/** Reads with the given client; on its own it is not a snapshot. */
+export class PrismaExportSource implements ExportSource {
   public constructor(
     private readonly client: PrismaReadClient,
     private readonly ownerId: string,

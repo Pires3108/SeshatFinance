@@ -53,6 +53,8 @@ const treatments: Readonly<Record<string, Treatment>> = {
   },
   UserTimeZoneChange: { set: 'time_zone_changes' },
   BackgroundJob: { excluded: 'technical queue of the worker (ADR-053)' },
+  ExportRequest: { excluded: 'the export request itself (ADR-062)' },
+  ExportFileChunk: { excluded: 'temporary encrypted export file (ADR-062)' },
   UserSession: { excluded: 'session secret' },
   SecurityEvent: { excluded: 'security audit (ADR-065)' },
   FamilyGroup: { excluded: 'shared with other people; RII-022 is open' },
