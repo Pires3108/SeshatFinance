@@ -34,6 +34,8 @@ export type RunningExports = Readonly<{
 export function startExports(
   input: Readonly<{
     prisma: ReturnType<typeof createPrismaClient>;
+    /** With short wait limits, only for the queue: a generation takes minutes. */
+    queueClient: ReturnType<typeof createPrismaClient>;
     clock: Clock;
     identifiers: IdentifierGenerator;
     environment: Readonly<Record<string, string | undefined>>;
@@ -67,7 +69,7 @@ export function startExports(
       ),
     );
   const worker = new JobWorker(
-    new PrismaJobQueue(prisma),
+    new PrismaJobQueue(input.queueClient),
     handlers,
     clock,
     identifiers,

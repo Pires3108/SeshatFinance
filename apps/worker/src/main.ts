@@ -193,6 +193,7 @@ export async function bootstrap(): Promise<void> {
       process.exit(1);
     },
     prisma,
+    queueClient,
   });
 
   const shutdown = (): void => {

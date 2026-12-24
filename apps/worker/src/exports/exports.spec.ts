@@ -130,6 +130,7 @@ describe('export worker', () => {
       },
       onUnresponsive: (): void => undefined,
       prisma,
+      queueClient: prisma,
     });
     await vi.advanceTimersByTimeAsync(10_000);
     const stopped = exports.stop();
