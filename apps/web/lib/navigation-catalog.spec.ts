@@ -52,6 +52,9 @@ describe('navigation catalog', () => {
     expect(searchNavigationCatalog('ORCAMENTO').map((m) => m.route)).toEqual([
       '/orcamentos',
     ]);
+    expect(searchNavigationCatalog('EXPORTACAO').map((m) => m.route)).toEqual([
+      '/exportacoes',
+    ]);
     expect(searchNavigationCatalog('fatura').map((m) => m.route)).toContain(
       '/cartoes',
     );
