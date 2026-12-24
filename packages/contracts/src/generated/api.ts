@@ -7199,15 +7199,27 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -7283,14 +7295,14 @@ export interface operations {
                     readonly accountId: string;
                     /**
                      * Format: binary
-                     * @description One .ofx, .csv, .json or .xlsx file up to 5 MiB.
+                     * @description One .ofx, .csv, .json, .xlsx or digital .pdf file up to 5 MiB.
                      */
                     readonly file: string;
                     /**
                      * @description Optional hint; must match the file extension.
                      * @enum {string}
                      */
-                    readonly format?: "ofx" | "csv" | "json" | "xlsx";
+                    readonly format?: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                     /** @description Optional column mapping v1 as a JSON string (CSV, XLSX; ignored for OFX and JSON). See ImportMapping. */
                     readonly mapping?: string;
                     /**
@@ -7316,15 +7328,27 @@ export interface operations {
                         readonly currencyMinorUnitScale: number;
                         /** Format: date-time */
                         readonly discardedAt: string | null;
+                        /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                        readonly document: {
+                            readonly notices: readonly {
+                                readonly page: number;
+                                /**
+                                 * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows.
+                                 * @enum {string}
+                                 */
+                                readonly reason: "unreadable" | "no_rows" | "images";
+                            }[];
+                            readonly pageCount: number;
+                        } | null;
                         /**
                          * @description Why a readable file produced no staged rows.
                          * @enum {string|null}
                          */
-                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                         /** @description Base name only; the file itself is never stored. */
                         readonly fileName: string;
                         /** @enum {string} */
-                        readonly format: "ofx" | "csv" | "json" | "xlsx";
+                        readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                         /** Format: uuid */
                         readonly id: string;
                         /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -7422,6 +7446,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description IMPORT_READER_BUSY: too many PDF files being read; send it again */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     readonly ImportController_inspect: {
@@ -7436,14 +7467,14 @@ export interface operations {
                 readonly "multipart/form-data": {
                     /**
                      * Format: binary
-                     * @description One .ofx, .csv, .json or .xlsx file up to 5 MiB.
+                     * @description One .ofx, .csv, .json, .xlsx or digital .pdf file up to 5 MiB.
                      */
                     readonly file: string;
                     /**
                      * @description Optional hint; must match the file extension.
                      * @enum {string}
                      */
-                    readonly format?: "ofx" | "csv" | "json" | "xlsx";
+                    readonly format?: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                 };
             };
         };
@@ -7458,9 +7489,9 @@ export interface operations {
                          * @description Why the content could not be read; null when it was.
                          * @enum {string|null}
                          */
-                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                         /** @enum {string} */
-                        readonly format: "ofx" | "csv" | "json" | "xlsx";
+                        readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                         /** @description Whether a column mapping applies (CSV, XLSX). */
                         readonly mappingApplicable: boolean;
                         readonly sheets: readonly {
@@ -7557,15 +7588,27 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -7653,9 +7696,9 @@ export interface operations {
                                 /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                                 readonly errors: readonly {
                                     /** @enum {string} */
-                                    readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                    readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
                                     /** @enum {string} */
-                                    readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                    readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
                                     /** @enum {string} */
                                     readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                                 }[];
@@ -7664,6 +7707,14 @@ export interface operations {
                                 /** @description Kept in the batch but never confirmed. */
                                 readonly excluded: boolean;
                                 readonly externalId: string | null;
+                                /** @description Where a PDF row was read, in points from the top-left corner of the page, and how surely; null for other formats. */
+                                readonly extraction: {
+                                    /** @enum {string} */
+                                    readonly confidence: "high" | "medium" | "low";
+                                    readonly page: number;
+                                    readonly x: number;
+                                    readonly y: number;
+                                } | null;
                                 /** Format: uuid */
                                 readonly id: string;
                                 /** @enum {string|null} */
@@ -7752,15 +7803,27 @@ export interface operations {
                         readonly currencyMinorUnitScale: number;
                         /** Format: date-time */
                         readonly discardedAt: string | null;
+                        /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                        readonly document: {
+                            readonly notices: readonly {
+                                readonly page: number;
+                                /**
+                                 * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows.
+                                 * @enum {string}
+                                 */
+                                readonly reason: "unreadable" | "no_rows" | "images";
+                            }[];
+                            readonly pageCount: number;
+                        } | null;
                         /**
                          * @description Why a readable file produced no staged rows.
                          * @enum {string|null}
                          */
-                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                         /** @description Base name only; the file itself is never stored. */
                         readonly fileName: string;
                         /** @enum {string} */
-                        readonly format: "ofx" | "csv" | "json" | "xlsx";
+                        readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                         /** Format: uuid */
                         readonly id: string;
                         /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -7881,15 +7944,27 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -7944,9 +8019,9 @@ export interface operations {
                             /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                             readonly errors: readonly {
                                 /** @enum {string} */
-                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
                                 /** @enum {string} */
-                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
                                 /** @enum {string} */
                                 readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                             }[];
@@ -7955,6 +8030,14 @@ export interface operations {
                             /** @description Kept in the batch but never confirmed. */
                             readonly excluded: boolean;
                             readonly externalId: string | null;
+                            /** @description Where a PDF row was read, in points from the top-left corner of the page, and how surely; null for other formats. */
+                            readonly extraction: {
+                                /** @enum {string} */
+                                readonly confidence: "high" | "medium" | "low";
+                                readonly page: number;
+                                readonly x: number;
+                                readonly y: number;
+                            } | null;
                             /** Format: uuid */
                             readonly id: string;
                             /** @enum {string|null} */
@@ -8101,15 +8184,27 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -8164,9 +8259,9 @@ export interface operations {
                             /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                             readonly errors: readonly {
                                 /** @enum {string} */
-                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
                                 /** @enum {string} */
-                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
                                 /** @enum {string} */
                                 readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                             }[];
@@ -8175,6 +8270,14 @@ export interface operations {
                             /** @description Kept in the batch but never confirmed. */
                             readonly excluded: boolean;
                             readonly externalId: string | null;
+                            /** @description Where a PDF row was read, in points from the top-left corner of the page, and how surely; null for other formats. */
+                            readonly extraction: {
+                                /** @enum {string} */
+                                readonly confidence: "high" | "medium" | "low";
+                                readonly page: number;
+                                readonly x: number;
+                                readonly y: number;
+                            } | null;
                             /** Format: uuid */
                             readonly id: string;
                             /** @enum {string|null} */
@@ -8314,15 +8417,27 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -8377,9 +8492,9 @@ export interface operations {
                             /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                             readonly errors: readonly {
                                 /** @enum {string} */
-                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
                                 /** @enum {string} */
-                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
                                 /** @enum {string} */
                                 readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                             }[];
@@ -8388,6 +8503,14 @@ export interface operations {
                             /** @description Kept in the batch but never confirmed. */
                             readonly excluded: boolean;
                             readonly externalId: string | null;
+                            /** @description Where a PDF row was read, in points from the top-left corner of the page, and how surely; null for other formats. */
+                            readonly extraction: {
+                                /** @enum {string} */
+                                readonly confidence: "high" | "medium" | "low";
+                                readonly page: number;
+                                readonly x: number;
+                                readonly y: number;
+                            } | null;
                             /** Format: uuid */
                             readonly id: string;
                             /** @enum {string|null} */
@@ -8531,15 +8654,27 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
@@ -8594,9 +8729,9 @@ export interface operations {
                             /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                             readonly errors: readonly {
                                 /** @enum {string} */
-                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value";
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
                                 /** @enum {string} */
-                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell";
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
                                 /** @enum {string} */
                                 readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                             }[];
@@ -8605,6 +8740,14 @@ export interface operations {
                             /** @description Kept in the batch but never confirmed. */
                             readonly excluded: boolean;
                             readonly externalId: string | null;
+                            /** @description Where a PDF row was read, in points from the top-left corner of the page, and how surely; null for other formats. */
+                            readonly extraction: {
+                                /** @enum {string} */
+                                readonly confidence: "high" | "medium" | "low";
+                                readonly page: number;
+                                readonly x: number;
+                                readonly y: number;
+                            } | null;
                             /** Format: uuid */
                             readonly id: string;
                             /** @enum {string|null} */
@@ -8753,15 +8896,27 @@ export interface operations {
                             readonly currencyMinorUnitScale: number;
                             /** Format: date-time */
                             readonly discardedAt: string | null;
+                            /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
+                            readonly document: {
+                                readonly notices: readonly {
+                                    readonly page: number;
+                                    /**
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows.
+                                     * @enum {string}
+                                     */
+                                    readonly reason: "unreadable" | "no_rows" | "images";
+                                }[];
+                                readonly pageCount: number;
+                            } | null;
                             /**
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
-                            readonly format: "ofx" | "csv" | "json" | "xlsx";
+                            readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                             /** Format: uuid */
                             readonly id: string;
                             /** @description Column mapping the rows were staged with (CSV, XLSX). */
