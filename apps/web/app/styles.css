@@ -1262,3 +1262,69 @@ li[tabindex='-1']:focus {
   opacity: 0.6;
   cursor: wait;
 }
+
+/* Notificações (US-086). */
+.header-wrap {
+  flex-wrap: wrap;
+  row-gap: 0.5rem;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.notification-count {
+  margin-left: 0.4rem;
+  padding: 0 0.45rem;
+  background: #176a61;
+  color: #fff;
+  font-size: 0.875rem;
+}
+.notification-center {
+  margin-top: 2rem;
+}
+.notification-center h2,
+.notification-center h3 {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+.notification-center h2:focus,
+.notification-center h3:focus {
+  outline: none;
+}
+.notification-center h2:focus-visible,
+.notification-center h3:focus-visible {
+  outline: 3px solid #176a61;
+  outline-offset: 3px;
+}
+.notification-center button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: wait;
+}
+.notification-unread {
+  border-left: 4px solid #176a61;
+}
+.notification-state {
+  display: inline-block;
+  border: 1px solid #176a61;
+  padding: 0 0.4rem;
+  color: #10534d;
+  font-size: 0.875rem;
+}
+.notification-type {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+.notification-type input[type='checkbox'] {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+}
+.notification-type .field-note {
+  margin: 0.25rem 0 0.5rem;
+}
