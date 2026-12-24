@@ -17071,6 +17071,11 @@
                           "minimum": 0,
                           "type": "integer"
                         },
+                        "editedCount": {
+                          "description": "Entries to reverse whose amount, kind, date or description was edited after the import; they are withdrawn too.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
                         "eliminated": {
                           "description": "Entries already eliminated; left untouched.",
                           "minimum": 0,
@@ -17095,6 +17100,7 @@
                       "required": [
                         "active",
                         "archived",
+                        "editedCount",
                         "eliminated",
                         "totalCount",
                         "toReverse",
@@ -17166,13 +17172,19 @@
           "content": {
             "application/json": {
               "schema": {
+                "additionalProperties": false,
                 "properties": {
+                  "confirmedCount": {
+                    "description": "Reinforced confirmation: the number of entries to reverse, as typed by the owner. Must equal entries.toReverse of reversal-impact.",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "version": {
                     "minimum": 1,
                     "type": "integer"
                   }
                 },
-                "required": ["version"],
+                "required": ["version", "confirmedCount"],
                 "type": "object"
               }
             }
@@ -17436,7 +17448,7 @@
             "description": "IMPORT_BATCH_VERSION_CONFLICT (stale version or a concurrent change), or idempotency key reused or in use"
           },
           "422": {
-            "description": "IMPORT_BATCH_NOT_REVERSIBLE (not confirmed, or already reversed) or IMPORT_BATCH_HAS_DEPENDENCIES (nothing was written; reversal-impact lists them)"
+            "description": "IMPORT_BATCH_NOT_REVERSIBLE (not confirmed, or already reversed), IMPORT_BATCH_HAS_DEPENDENCIES (reversal-impact lists them) or IMPORT_BATCH_COUNT_MISMATCH (confirmedCount is not the number of entries to reverse). Nothing was written and the key can be used again"
           }
         },
         "security": [

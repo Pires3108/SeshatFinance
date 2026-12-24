@@ -9137,6 +9137,8 @@ export interface operations {
                             readonly active: number;
                             /** @description Archived entries; they still count in the balance. */
                             readonly archived: number;
+                            /** @description Entries to reverse whose amount, kind, date or description was edited after the import; they are withdrawn too. */
+                            readonly editedCount: number;
                             /** @description Entries already eliminated; left untouched. */
                             readonly eliminated: number;
                             /** @description Every entry recorded by the batch. */
@@ -9189,6 +9191,8 @@ export interface operations {
         readonly requestBody: {
             readonly content: {
                 readonly "application/json": {
+                    /** @description Reinforced confirmation: the number of entries to reverse, as typed by the owner. Must equal entries.toReverse of reversal-impact. */
+                    readonly confirmedCount: number;
                     readonly version: number;
                 };
             };
@@ -9305,7 +9309,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description IMPORT_BATCH_NOT_REVERSIBLE (not confirmed, or already reversed) or IMPORT_BATCH_HAS_DEPENDENCIES (nothing was written; reversal-impact lists them) */
+            /** @description IMPORT_BATCH_NOT_REVERSIBLE (not confirmed, or already reversed), IMPORT_BATCH_HAS_DEPENDENCIES (reversal-impact lists them) or IMPORT_BATCH_COUNT_MISMATCH (confirmedCount is not the number of entries to reverse). Nothing was written and the key can be used again */
             readonly 422: {
                 headers: {
                     readonly [name: string]: unknown;
