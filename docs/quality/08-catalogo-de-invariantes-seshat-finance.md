@@ -300,7 +300,7 @@ Ao remover um participante, seus acessos ao grupo são invalidados imediatamente
 
 Autenticação, alteração financeira, importação, exportação, permissão, exclusão e restauração geram evento de auditoria com autor e instante.
 
-**Referências:** RF-088, RF-089; RNF-032.
+**Referências:** RF-088, RF-089; RNF-032; ADR-036, ADR-062, ADR-065.
 
 ### INV-042 — Auditoria não contém segredo
 

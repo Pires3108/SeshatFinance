@@ -80,10 +80,11 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 
 ### Escopo detalhado da S14
 
-- **US-085 / SESHAT-101:** RF-081 a RF-083 (JSON e CSV), RN-045, CA-017, RNF-011, RNF-035, RNF-039 e INV-035, conforme a ADR-062. A funcionalidade está desligada por configuração, porque as RN-076 a RN-079 aguardam confirmação.
+- **US-085 / SESHAT-101:** RF-081 a RF-083 (JSON e CSV), RN-045, CA-017, RF-088, RNF-011, RNF-035, RNF-039, RNF-058, INV-035 e INV-041, conforme a ADR-062. A funcionalidade está desligada por configuração, porque as RN-076 a RN-079 aguardam confirmação.
   - **Exportação em segundo plano:** `apps/api/test/export-journey.integration.spec.ts` pede, gera e baixa pela API com PostgreSQL, e confere que o arquivo só tem dados do titular. A geração é chamada pelo teste, sem o processo do worker.
   - **Acesso revogado antes do download:** a mesma suíte e `prisma-export-request-repository.integration.spec.ts`, com cadastro não confirmado e com entidade eliminada.
   - **Resultado expirado:** as mesmas suítes, no instante exato e 1 ms antes, e com a limpeza repetida.
+  - **Auditoria (INV-041):** `prisma-export-request-repository.integration.spec.ts` confere um evento por ação, a correlação, o evento desfeito junto com o pedido, a recusa de alterá-lo e a permanência depois que a exportação é apagada. `export-journey.integration.spec.ts` confere os eventos das requisições reais. A limpeza após 12 meses (RNF-058) fica para a US-101.
   - **Volume:** `export-volume.integration.spec.ts`, com 100 mil movimentações sintéticas.
   - **Sem prova automatizada:** a tela (outro PR) e o Playwright pedido na história.
 

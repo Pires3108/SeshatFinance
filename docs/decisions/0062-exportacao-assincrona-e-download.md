@@ -14,7 +14,7 @@ O RNF-011 pede até 100 mil registros em segundo plano, com progresso e resultad
 
 **Pedido.** `POST /exports` valida a seleção e a autorização, e grava na mesma transação o pedido, o job `export.generate` (ADR-053) e a resposta idempotente (ADR-035). O escopo fica congelado no pedido. O job leva só o id da exportação.
 
-**Limites.** Uma exportação em andamento por titular, 5 arquivos disponíveis por titular e 10 exportações em andamento no total. Um lock transacional faz pedidos simultâneos respeitarem os limites. Uma exportação não terminada 2 horas depois do pedido é dada como falha e deixa de contar.
+**Limites.** Uma exportação em andamento por titular, 5 arquivos disponíveis por titular (um arquivo perdido em uma queda do banco não conta) e 10 exportações em andamento no total. Um lock transacional faz pedidos simultâneos respeitarem os limites. Uma exportação não terminada 2 horas depois do pedido é dada como falha e deixa de contar.
 
 **Geração.** O worker usa um `JobWorker` só para exportações, uma por vez em cada processo. São até 3 tentativas de 12 minutos. Cada tentativa:
 
@@ -25,7 +25,7 @@ O RNF-011 pede até 100 mil registros em segundo plano, com progresso e resultad
 
 Um arquivo parcial nunca é alcançável. Repetir o job de uma exportação terminada não faz nada.
 
-**Falhas.** Excesso de registros ou de tamanho e acesso revogado são finais. Também é final a falta de tempo até o prazo, porque uma nova tentativa teria ainda menos. As demais falhas voltam à fila até a última tentativa. Só códigos são gravados. Se o processo cair na última tentativa, a exportação aparece em andamento até o prazo de 2 horas; depois, como falha por tempo.
+**Falhas.** Excesso de registros ou de tamanho e acesso revogado são finais. Também é final a falta de tempo até o prazo, porque uma nova tentativa teria ainda menos. As demais falhas voltam à fila enquanto houver outra tentativa. O sinal de interrupção traz a causa, e a exportação segue a mesma decisão que o worker toma sobre o job (ADR-053): tempo esgotado ou lease perdido na última tentativa, prazo do job vencido e nova tentativa que passaria do prazo são falhas finais. Só o encerramento do worker devolve a tentativa. Só códigos são gravados. Se o processo cair na última tentativa, ninguém registra a falha: a exportação aparece em andamento até o prazo de 2 horas e, depois, como falha por tempo.
 
 **Tamanho.** O limite é de 200 mil registros (ADR-060) e de 100 MiB gravados, já comprimidos. Acima deles a exportação é recusada inteira, nunca truncada.
 
@@ -33,9 +33,22 @@ Um arquivo parcial nunca é alcançável. Repetir o job de uma exportação term
 
 **Armazenamento.** As partes ficam cifradas em uma tabela própria do PostgreSQL, como na ADR-052. São comprimidas e cifradas com AES-256-GCM e nonce aleatório. Exportação, titular, arquivo, posição e marca de fim entram como dados autenticados: uma parte trocada, reordenada ou faltando é detectada. A tabela é `UNLOGGED`; se uma queda do banco a esvaziar, a exportação aparece como falha e pode ser pedida de novo.
 
-**Chaves.** `EXPORT_FILE_KEYS` traz pares `id:chave`, com 32 bytes aleatórios em base64url, iguais na API e no worker. A primeira cifra; as demais só leem. Para trocar de chave, coloque a nova na frente e remova a antiga depois de 24 horas.
+**Chaves.** `EXPORT_FILE_KEYS` traz pares `id:chave`, com 32 bytes aleatórios em base64url, iguais na API e no worker. A primeira cifra e assina; as demais só leem. A troca é feita em etapas, para que nenhum processo receba algo que não sabe ler:
+
+1. acrescente a chave nova **no fim** da lista, na API e no worker, e reinicie os dois;
+2. com todos atualizados, passe a nova para a **frente**, nos dois;
+3. pelo menos 24 horas depois de o último processo passar pela etapa 2, remova a antiga e destrua-a.
+
+Com suspeita de vazamento, remova a antiga na hora: os arquivos cifrados com ela deixam de abrir e precisam ser pedidos de novo.
 
 **Download.** `POST /exports/:id/download-link` confere titular, estado, prazo, escopo e existência do arquivo, e devolve um link assinado que vale 60 segundos, sem passar da expiração do arquivo. `GET /exports/:id/file` exige as três coisas: a assinatura, a sessão do titular e a mesma conferência de autorização. Um link vazado não serve a outra pessoa, e revogar o acesso para os links já emitidos. A assinatura é HMAC-SHA256, com chave derivada da chave de cifra. Um download lento é interrompido quando o arquivo expira.
+
+**Auditoria (INV-041, RF-088).** O pedido, a emissão do link e a abertura do download gravam um evento cada em `security_events` (ADR-065), com titular, id da exportação, ação, resultado, instante e correlação. Não há filtros, contagens, link nem valores.
+
+- O evento do pedido fica na mesma transação do pedido e do job: os três são gravados ou desfeitos juntos. Repetir a chave de idempotência não gera outro evento.
+- O link e o arquivo só são entregues depois de o evento ser gravado. O evento de download registra a abertura, e não que o arquivo chegou inteiro.
+- Recusas não geram evento, como na ADR-065.
+- Um trigger recusa alterações. O evento permanece depois que a exportação é apagada, por 12 meses ou até a eliminação da conta (RNF-058); a limpeza automática pertence à US-101.
 
 **Respostas.** Exportação inexistente, de outro titular, inacabada, expirada ou sem autorização, e link inválido ou vencido recebem o mesmo 404. O estado mostra apenas datas, contagens, tamanho, código de falha e os filtros escolhidos.
 
@@ -65,6 +78,8 @@ Duas execuções no CI, em 24/12/2026 (UTC), com os dois formatos no mesmo proce
 
 ## Consequências
 
+- **Dados eliminados depois da geração** permanecem no arquivo já pronto por até 24 horas. O download só é recusado quando o titular perde o acesso ou quando um id usado como filtro deixa de estar disponível.
+- **Eliminação de conta (US-092):** precisará apagar também `export_requests` e `export_file_chunks` do titular. Não há chave estrangeira que faça isso.
 - **Backup:** o `pg_dump` inclui tabelas `UNLOGGED` por padrão. O backup lógico deve usar `--no-unlogged-table-data` ou excluir os dados de `export_file_chunks`.
 - **Risco residual em disco:** apagar as linhas não sobrescreve de imediato as páginas físicas, e um snapshot do provedor pode guardar o conteúdo cifrado. A proteção é manter a chave fora do banco e trocá-la.
 - O doc 10 prevê object storage para exportações temporárias. Esta decisão usa o PostgreSQL enquanto não houver um provedor escolhido; a porta `ExportFileStore` permite trocar.
@@ -80,4 +95,4 @@ Duas execuções no CI, em 24/12/2026 (UTC), com os dois formatos no mesmo proce
 
 ## Referências e rastreabilidade
 
-RF-081 a RF-083; RN-045, RN-076 a RN-079; CA-017; INV-035, INV-036; RNF-011, RNF-035, RNF-039; RII-021; ADR-035, ADR-052, ADR-053, ADR-060. Verificação: `async-exports.spec.ts`, `export-file-cipher.spec.ts`, `export-download-signer.spec.ts`, `prisma-export-request-repository.integration.spec.ts`, `export-volume.integration.spec.ts`, `export-http.e2e.spec.ts`, `export-journey.integration.spec.ts` e `exports.spec.ts` (worker).
+RF-081 a RF-083, RF-088; RN-045, RN-076 a RN-079; CA-017; INV-035, INV-036, INV-041, INV-042; RNF-011, RNF-035, RNF-039, RNF-058; RII-021; ADR-035, ADR-052, ADR-053, ADR-060, ADR-065; US-092, US-101. Verificação: `async-exports.spec.ts`, `export-file-cipher.spec.ts`, `export-download-signer.spec.ts`, `prisma-export-request-repository.integration.spec.ts`, `export-volume.integration.spec.ts`, `export-http.e2e.spec.ts`, `export-journey.integration.spec.ts` e `exports.spec.ts` (worker).
