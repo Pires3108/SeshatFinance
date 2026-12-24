@@ -99,7 +99,7 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
   - **Worker** (`apps/worker/test/notification-triggers.integration.spec.ts`): da verificação ao aviso, pela fila, em PostgreSQL e com relógio controlado. A suíte verifica:
     - um aviso para cada um dos seis gatilhos, com verificação repetida e simultânea;
     - todas as tabelas fora de avisos e fila idênticas antes e depois, o que inclui contas, cartões, faturas e auditoria (INV-016), e logs sem identificadores;
-    - a obrigação vencida com um só aviso e ainda na lista de pendências (INV-024);
+    - a obrigação vencida com um só aviso e ainda na lista de pendências, onde também fica, sem aviso, com o tipo Obrigação desligado (INV-024);
     - a quitação parcial, que mantém a condição, e a total, que a encerra (INV-018);
     - a marca encerrada ao zerar o saldo, fechar a fatura, confirmar a obrigação, reagendar, descartar, mudar o prazo e eliminar a origem, e mantida com a origem na lixeira;
     - o tipo desligado, a separação entre titulares (INV-036) e a estreia sem avisos, mesmo com falha no meio ou com dois workers ao mesmo tempo;
