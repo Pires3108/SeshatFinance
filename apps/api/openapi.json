@@ -37900,6 +37900,608 @@
         "summary": "Search the holder's own accounts, transactions, counterparties, goals and investments",
         "tags": ["search"]
       }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "NotificationController_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "nextCursor of the previous page, with the same filter.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unread",
+            "required": false,
+            "in": "query",
+            "description": "Only unread notifications when true.",
+            "schema": {
+              "enum": ["true"],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "description": "Codes and a date only. The interface builds the text; no amount, description or record name is stored or returned.",
+                        "properties": {
+                          "createdAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "readAt": {
+                            "description": "Null while unread.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "referenceDate": {
+                            "description": "Civil date of the event: the closing or due date, the deadline, or the day the balance became negative.",
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "trigger": {
+                            "enum": [
+                              "balance_negative",
+                              "invoice_closing_soon",
+                              "invoice_due_soon",
+                              "obligation_due_soon",
+                              "obligation_overdue",
+                              "goal_deadline_soon"
+                            ],
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "negative_balance",
+                              "card_invoice",
+                              "obligation",
+                              "goal"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type",
+                          "trigger",
+                          "referenceDate",
+                          "createdAt",
+                          "readAt"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "nextCursor": {
+                      "description": "Opaque; null on the last page. Send it back as cursor.",
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["items", "nextCursor"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid filter, cursor or limit"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List own notifications, newest first; listing marks nothing read",
+        "tags": ["notifications"]
+      }
+    },
+    "/api/v1/notifications/unread-count": {
+      "get": {
+        "operationId": "NotificationController_unreadCount",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "unread": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["unread"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Count own unread notifications",
+        "tags": ["notifications"]
+      }
+    },
+    "/api/v1/notifications/{id}/read": {
+      "post": {
+        "operationId": "NotificationController_read",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Repeating it keeps the first readAt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Codes and a date only. The interface builds the text; no amount, description or record name is stored or returned.",
+                  "properties": {
+                    "createdAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "readAt": {
+                      "description": "Null while unread.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "referenceDate": {
+                      "description": "Civil date of the event: the closing or due date, the deadline, or the day the balance became negative.",
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "trigger": {
+                      "enum": [
+                        "balance_negative",
+                        "invoice_closing_soon",
+                        "invoice_due_soon",
+                        "obligation_due_soon",
+                        "obligation_overdue",
+                        "goal_deadline_soon"
+                      ],
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": [
+                        "negative_balance",
+                        "card_invoice",
+                        "obligation",
+                        "goal"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type",
+                    "trigger",
+                    "referenceDate",
+                    "createdAt",
+                    "readAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a UUID"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned notification not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark an own notification as read; it never changes the linked record",
+        "tags": ["notifications"]
+      }
+    },
+    "/api/v1/notifications/{id}/target": {
+      "get": {
+        "operationId": "NotificationController_target",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "status": {
+                          "enum": ["available"],
+                          "type": "string"
+                        },
+                        "target": {
+                          "oneOf": [
+                            {
+                              "properties": {
+                                "kind": {
+                                  "enum": ["account"],
+                                  "type": "string"
+                                },
+                                "accountId": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["kind", "accountId"],
+                              "type": "object"
+                            },
+                            {
+                              "properties": {
+                                "kind": {
+                                  "enum": ["card_invoice"],
+                                  "type": "string"
+                                },
+                                "cardId": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "closesOn": {
+                                  "format": "date",
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["kind", "cardId", "closesOn"],
+                              "type": "object"
+                            },
+                            {
+                              "properties": {
+                                "kind": {
+                                  "enum": ["recurrence_occurrence"],
+                                  "type": "string"
+                                },
+                                "occurrenceId": {
+                                  "description": "Null when the rule no longer projects the date.",
+                                  "nullable": true,
+                                  "type": "string"
+                                },
+                                "ruleId": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "scheduledOn": {
+                                  "description": "Original date, also of a rescheduled occurrence.",
+                                  "format": "date",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "occurrenceId",
+                                "ruleId",
+                                "scheduledOn"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "properties": {
+                                "kind": {
+                                  "enum": ["forecast_event"],
+                                  "type": "string"
+                                },
+                                "eventId": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "occurrenceId": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["kind", "eventId", "occurrenceId"],
+                              "type": "object"
+                            },
+                            {
+                              "properties": {
+                                "kind": {
+                                  "enum": ["goal"],
+                                  "type": "string"
+                                },
+                                "goalId": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["kind", "goalId"],
+                              "type": "object"
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["status", "target"],
+                      "type": "object"
+                    },
+                    {
+                      "description": "The user cannot open the record now. Nothing says what it was.",
+                      "properties": {
+                        "status": {
+                          "enum": ["unavailable"],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["status"],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a UUID"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned notification not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Authorize the linked record again and return the ids that build its link",
+        "tags": ["notifications"]
+      }
+    },
+    "/api/v1/notification-preferences": {
+      "get": {
+        "operationId": "NotificationPreferencesController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "security": {
+                      "description": "Always on; it cannot be changed.",
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "types": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "negative_balance": {
+                          "type": "boolean"
+                        },
+                        "card_invoice": {
+                          "type": "boolean"
+                        },
+                        "obligation": {
+                          "type": "boolean"
+                        },
+                        "goal": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "negative_balance",
+                        "card_invoice",
+                        "obligation",
+                        "goal"
+                      ],
+                      "type": "object"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["types", "security", "version"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read own notification preferences",
+        "tags": ["notifications"]
+      },
+      "put": {
+        "operationId": "NotificationPreferencesController_update",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Current preferences version. Missing: 428. Stale: 409.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "types": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "negative_balance": {
+                        "type": "boolean"
+                      },
+                      "card_invoice": {
+                        "type": "boolean"
+                      },
+                      "obligation": {
+                        "type": "boolean"
+                      },
+                      "goal": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "negative_balance",
+                      "card_invoice",
+                      "obligation",
+                      "goal"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": ["types"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Values equal to the current ones keep the version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "security": {
+                      "description": "Always on; it cannot be changed.",
+                      "enum": [true],
+                      "type": "boolean"
+                    },
+                    "types": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "negative_balance": {
+                          "type": "boolean"
+                        },
+                        "card_invoice": {
+                          "type": "boolean"
+                        },
+                        "obligation": {
+                          "type": "boolean"
+                        },
+                        "goal": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "negative_balance",
+                        "card_invoice",
+                        "obligation",
+                        "goal"
+                      ],
+                      "type": "object"
+                    },
+                    "version": {
+                      "description": "Concurrency version to send in If-Match.",
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["types", "security", "version"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed If-Match, or a type missing or unknown"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "409": {
+            "description": "Stale If-Match version"
+          },
+          "428": {
+            "description": "If-Match missing"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Switch organizational types on or off for future notifications",
+        "tags": ["notifications"]
+      }
     }
   },
   "info": {

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
+import { NotificationLink } from '../notificacoes/notification-link';
 import { WealthOverview } from './wealth-overview';
 import { parseSeriesFilters } from './wealth-series';
 import { WealthSeries } from './wealth-series-section';
@@ -24,7 +25,7 @@ export default async function WealthOverviewPage({
       <a className="skip-link" href="#main-content">
         Pular para o conteúdo
       </a>
-      <header className="site-header">
+      <header className="site-header header-wrap">
         <Link className="brand" href="/">
           Seshat Finance
         </Link>
@@ -33,6 +34,7 @@ export default async function WealthOverviewPage({
         <Link href="/importacoes">Importações</Link>
         <Link href="/entrar">Minha sessão</Link>
         <Link href="/pesquisa">Pesquisar</Link>
+        <NotificationLink />
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <div className="accounts-heading">

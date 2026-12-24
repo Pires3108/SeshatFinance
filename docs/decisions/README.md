@@ -38,3 +38,4 @@ O status de uma decisão não comprova a conclusão da implementação. As evid�
 - [ADR-055 — Reversão de lote de importação](0055-reversao-de-lote-de-importacao.md)
 - [ADR-060 — Contrato de exportação portátil](0060-contrato-de-exportacao-portatil.md)
 - [ADR-065 — Lista e encerramento de sessões](0065-lista-e-encerramento-de-sessoes.md)
+- [ADR-067 — Central de notificações: marca, entrega e preferências](0067-central-de-notificacoes.md)
