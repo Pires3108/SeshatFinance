@@ -7202,11 +7202,11 @@ export interface operations {
                             /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
                             readonly document: {
                                 readonly notices: readonly {
-                                    /** @description Lines left out; only with summary_lines and unmatched_lines. */
-                                    readonly count?: number;
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
                                     readonly page: number;
                                     /**
-                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
                                      * @enum {string}
                                      */
                                     readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
@@ -7333,11 +7333,11 @@ export interface operations {
                         /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
                         readonly document: {
                             readonly notices: readonly {
-                                /** @description Lines left out; only with summary_lines and unmatched_lines. */
-                                readonly count?: number;
+                                /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                readonly lines?: readonly number[];
                                 readonly page: number;
                                 /**
-                                 * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.
+                                 * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
                                  * @enum {string}
                                  */
                                 readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
@@ -7595,11 +7595,11 @@ export interface operations {
                             /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
                             readonly document: {
                                 readonly notices: readonly {
-                                    /** @description Lines left out; only with summary_lines and unmatched_lines. */
-                                    readonly count?: number;
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
                                     readonly page: number;
                                     /**
-                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
                                      * @enum {string}
                                      */
                                     readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
@@ -7812,11 +7812,11 @@ export interface operations {
                         /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
                         readonly document: {
                             readonly notices: readonly {
-                                /** @description Lines left out; only with summary_lines and unmatched_lines. */
-                                readonly count?: number;
+                                /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                readonly lines?: readonly number[];
                                 readonly page: number;
                                 /**
-                                 * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.
+                                 * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
                                  * @enum {string}
                                  */
                                 readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
@@ -7955,11 +7955,11 @@ export interface operations {
                             /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
                             readonly document: {
                                 readonly notices: readonly {
-                                    /** @description Lines left out; only with summary_lines and unmatched_lines. */
-                                    readonly count?: number;
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
                                     readonly page: number;
                                     /**
-                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
                                      * @enum {string}
                                      */
                                     readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
@@ -8197,11 +8197,11 @@ export interface operations {
                             /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
                             readonly document: {
                                 readonly notices: readonly {
-                                    /** @description Lines left out; only with summary_lines and unmatched_lines. */
-                                    readonly count?: number;
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
                                     readonly page: number;
                                     /**
-                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
                                      * @enum {string}
                                      */
                                     readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
@@ -8432,11 +8432,11 @@ export interface operations {
                             /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
                             readonly document: {
                                 readonly notices: readonly {
-                                    /** @description Lines left out; only with summary_lines and unmatched_lines. */
-                                    readonly count?: number;
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
                                     readonly page: number;
                                     /**
-                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
                                      * @enum {string}
                                      */
                                     readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
@@ -8671,11 +8671,11 @@ export interface operations {
                             /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
                             readonly document: {
                                 readonly notices: readonly {
-                                    /** @description Lines left out; only with summary_lines and unmatched_lines. */
-                                    readonly count?: number;
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
                                     readonly page: number;
                                     /**
-                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
                                      * @enum {string}
                                      */
                                     readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";
@@ -8915,11 +8915,11 @@ export interface operations {
                             /** @description Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files. */
                             readonly document: {
                                 readonly notices: readonly {
-                                    /** @description Lines left out; only with summary_lines and unmatched_lines. */
-                                    readonly count?: number;
+                                    /** @description Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines. */
+                                    readonly lines?: readonly number[];
                                     readonly page: number;
                                     /**
-                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.
+                                     * @description unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.
                                      * @enum {string}
                                      */
                                     readonly reason: "unreadable" | "no_rows" | "images" | "slanted_text" | "summary_lines" | "unmatched_lines";

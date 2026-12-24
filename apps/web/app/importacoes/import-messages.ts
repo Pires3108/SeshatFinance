@@ -115,17 +115,29 @@ const noticeReasons = {
   >
 >;
 
-/** By page: how many lines were left out, so the holder can look for them. */
-const countedNoticeReasons = {
+/** By page: which lines were left out, so the holder can look for them. */
+const lineNoticeReasons = {
   summary_lines: [
-    'linha de saldo ou total não foi importada',
-    'linhas de saldo ou total não foram importadas',
+    'linha com nome de saldo ou total não foi importada',
+    'linhas com nome de saldo ou total não foram importadas',
   ],
   unmatched_lines: [
     'linha que pode ser um lançamento não foi importada',
     'linhas que podem ser lançamentos não foram importadas',
   ],
 } as const;
+
+const MAX_LISTED_LINES = 10;
+
+/** "linhas 3, 5 e 9, contando do topo", never what is printed on them. */
+function linePositions(lines: readonly number[]): string {
+  const listed = lines.slice(0, MAX_LISTED_LINES).map(String);
+  const more = lines.length - listed.length;
+  const last = more > 0 ? `mais ${String(more)}` : listed.pop();
+  return lines.length === 1
+    ? `linha ${String(last)}, contando do topo`
+    : `linhas ${listed.join(', ')} e ${String(last)}, contando do topo`;
+}
 
 /**
  * "Páginas 2 e 5: nenhum lançamento foi reconhecido.", one per reason, then
@@ -148,10 +160,10 @@ export function documentNotices(document: ImportDocument): readonly string[] {
   const lineNotices = (['unmatched_lines', 'summary_lines'] as const).flatMap(
     (reason) =>
       document.notices.flatMap((notice) => {
-        if (notice.reason !== reason || notice.count === undefined) return [];
-        const [one, many] = countedNoticeReasons[reason];
+        if (notice.reason !== reason || notice.lines === undefined) return [];
+        const [one, many] = lineNoticeReasons[reason];
         return [
-          `Página ${String(notice.page)}: ${String(notice.count)} ${notice.count === 1 ? one : many}.`,
+          `Página ${String(notice.page)}: ${String(notice.lines.length)} ${notice.lines.length === 1 ? one : many} (${linePositions(notice.lines)}).`,
         ];
       }),
   );

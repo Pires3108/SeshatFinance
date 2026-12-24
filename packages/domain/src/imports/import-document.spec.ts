@@ -31,7 +31,7 @@ describe('pages of an imported document (US-077, ADR-052)', () => {
         notices: [
           { page: 2, reason: 'no_rows', text: 'synthetic secret' },
           { page: 3, reason: 'images' },
-          { count: 4, page: 3, reason: 'summary_lines' },
+          { lines: [2, 14], page: 3, reason: 'summary_lines' },
         ],
         pageCount: 3,
         title: 'synthetic secret',
@@ -40,7 +40,7 @@ describe('pages of an imported document (US-077, ADR-052)', () => {
       notices: [
         { page: 2, reason: 'no_rows' },
         { page: 3, reason: 'images' },
-        { count: 4, page: 3, reason: 'summary_lines' },
+        { lines: [2, 14], page: 3, reason: 'summary_lines' },
       ],
       pageCount: 3,
     });
@@ -80,20 +80,27 @@ describe('pages of an imported document (US-077, ADR-052)', () => {
       },
     ],
     [
-      'lines without their count',
+      'missing lines',
       { notices: [{ page: 1, reason: 'unmatched_lines' }], pageCount: 1 },
     ],
     [
-      'a count of no lines',
+      'no lines',
       {
-        notices: [{ count: 0, page: 1, reason: 'summary_lines' }],
+        notices: [{ lines: [], page: 1, reason: 'summary_lines' }],
         pageCount: 1,
       },
     ],
     [
-      'a count where none belongs',
+      'lines out of order',
       {
-        notices: [{ count: 1, page: 1, reason: 'no_rows' }],
+        notices: [{ lines: [3, 2], page: 1, reason: 'summary_lines' }],
+        pageCount: 1,
+      },
+    ],
+    [
+      'lines where none belong',
+      {
+        notices: [{ lines: [1], page: 1, reason: 'no_rows' }],
         pageCount: 1,
       },
     ],

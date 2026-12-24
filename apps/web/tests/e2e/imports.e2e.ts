@@ -908,7 +908,9 @@ test('a digital PDF warns about the pages to check and is corrected before it ca
     page.getByText('Página 2: nenhum lançamento foi reconhecido.'),
   ).toBeVisible();
   await expect(
-    page.getByText('Página 2: 1 linha de saldo ou total não foi importada.'),
+    page.getByText(
+      'Página 2: 1 linha com nome de saldo ou total não foi importada (linha 2, contando do topo).',
+    ),
   ).toBeVisible();
   const rows = page.getByRole('table', { name: /Linhas da prévia/u });
   await expect(rows.getByRole('row')).toHaveCount(4);

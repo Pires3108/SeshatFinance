@@ -284,7 +284,7 @@ describe('US-077 digital PDF statements (HTTP)', () => {
       document: {
         notices: [
           { page: 2, reason: 'no_rows' },
-          { count: 1, page: 2, reason: 'summary_lines' },
+          { lines: [2], page: 2, reason: 'summary_lines' },
         ],
         pageCount: 2,
       },

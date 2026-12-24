@@ -187,16 +187,16 @@ const batchProperties: Record<string, SchemaObject> = {
       notices: {
         items: {
           properties: {
-            count: {
+            lines: {
               description:
-                'Lines left out; only with summary_lines and unmatched_lines.',
-              minimum: 1,
-              type: 'integer',
+                'Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.',
+              items: { minimum: 1, type: 'integer' },
+              type: 'array',
             },
             page: { minimum: 1, type: 'integer' },
             reason: {
               description:
-                'unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.',
+                'unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.',
               enum: [...importDocumentNoticeReasons],
               type: 'string',
             },
@@ -565,7 +565,7 @@ export type ImportBatchResponse = Readonly<{
   document: Readonly<{
     pageCount: number;
     notices: readonly Readonly<{
-      count?: number;
+      lines?: readonly number[];
       page: number;
       reason: string;
     }>[];
@@ -1256,8 +1256,8 @@ export function mapBatch(batch: ImportBatch): ImportBatchResponse {
       value.document == null
         ? null
         : {
-            notices: value.document.notices.map(({ count, page, reason }) => ({
-              ...(count === undefined ? {} : { count }),
+            notices: value.document.notices.map(({ lines, page, reason }) => ({
+              ...(lines === undefined ? {} : { lines }),
               page,
               reason,
             })),

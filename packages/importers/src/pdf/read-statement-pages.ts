@@ -35,12 +35,12 @@ function noticesFor(
     notices.push({ page: number, reason: 'images' });
   }
   if (page.slantedText) notices.push({ page: number, reason: 'slanted_text' });
-  const { summary = 0, unmatched = 0 } = leftOut.get(number) ?? {};
-  if (summary > 0) {
-    notices.push({ count: summary, page: number, reason: 'summary_lines' });
+  const { summary = [], unmatched = [] } = leftOut.get(number) ?? {};
+  if (summary.length > 0) {
+    notices.push({ lines: summary, page: number, reason: 'summary_lines' });
   }
-  if (unmatched > 0) {
-    notices.push({ count: unmatched, page: number, reason: 'unmatched_lines' });
+  if (unmatched.length > 0) {
+    notices.push({ lines: unmatched, page: number, reason: 'unmatched_lines' });
   }
   return notices;
 }

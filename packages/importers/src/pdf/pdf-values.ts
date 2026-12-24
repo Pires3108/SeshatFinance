@@ -157,10 +157,15 @@ const numberInText = new RegExp(
 );
 const numberAtEnd = new RegExp(`${standaloneNumber}$`, 'u');
 
+/** The text without the dates printed anywhere in it. */
+export function withoutDates(text: string): string {
+  return text.replace(dateInText, ' ');
+}
+
 /** A date and, apart from it, a number: the line may be a movement. */
 export function hasDateAndNumber(text: string): boolean {
   const plain = plainText(text);
-  const rest = plain.replace(dateInText, ' ');
+  const rest = withoutDates(plain);
   return (
     rest !== plain && numberInText.test(rest.replace(notValuesInText, ' '))
   );

@@ -165,7 +165,7 @@ const noticeReasons = new Set([
   'images',
   'slanted_text',
 ]);
-const countedNoticeReasons = new Set(['summary_lines', 'unmatched_lines']);
+const lineNoticeReasons = new Set(['summary_lines', 'unmatched_lines']);
 const confidences = new Set(['high', 'medium', 'low']);
 
 function isDocument(value: unknown): value is ImportDocument {
@@ -179,7 +179,9 @@ function isDocument(value: unknown): value is ImportDocument {
         isCount(notice.page) &&
         typeof notice.reason === 'string' &&
         (noticeReasons.has(notice.reason) ||
-          (countedNoticeReasons.has(notice.reason) && isCount(notice.count))),
+          (lineNoticeReasons.has(notice.reason) &&
+            Array.isArray(notice.lines) &&
+            notice.lines.every(isCount))),
     )
   );
 }

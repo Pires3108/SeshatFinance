@@ -33,6 +33,7 @@ import {
   readPeriods,
   resolveDate,
   UNKNOWN_CURRENCY,
+  withoutDates,
   type PrintedDate,
   type PrintedMoney,
   type PrintedPeriod,
@@ -52,6 +53,8 @@ type ReadLine = Readonly<{
   balance: PrintedMoney | null;
   externalId: string | null;
   texts: readonly PdfCell[];
+  /** Money too far from every value column stayed among the texts. */
+  strayMoney: boolean;
 }>;
 
 interface Movement {
@@ -117,34 +120,90 @@ const startsAsMovement = (line: PdfLine): boolean => {
   return readLeadingDate(text) !== null && hasDateAndNumber(text);
 };
 
-/** Counts, per page, the lines that became no row. */
-class LeftOutCounter {
-  private readonly counts = new Map<
-    number,
-    { summary: number; unmatched: number }
-  >();
+const wordsOf = (line: PdfLine): string =>
+  normalizeLabel(
+    line.cells
+      .filter(
+        ({ text }) =>
+          readMoney(text) === null &&
+          !/^[-+\d.,R$\s]*$/u.test(text) &&
+          readLeadingDate(text)?.rest !== '',
+      )
+      .map(({ text }) => text)
+      .join(' '),
+  );
 
-  public add(line: PdfLine, mayBeMovement: (text: string) => boolean): void {
-    const words = line.cells.filter(
-      ({ text }) =>
-        !/^[-+\d.,R$\s]*$/u.test(text) && readLeadingDate(text)?.rest !== '',
-    );
+/**
+ * Nothing but a balance or a total, whatever date it names. Other lines
+ * under `summaryLabel` ("Total da Construção") may be a movement.
+ */
+const certainSummary =
+  /^(?:saldo(?: (?:anterior|inicial|final|atual|disponivel|bloqueado|parcial|total|(?:do|no) (?:dia|mes|periodo)|em conta(?: corrente)?))?|(?:sub)?total(?: (?:geral|(?:do|no) (?:dia|mes|periodo)|d(?:e|as|os) (?:entradas|saidas|creditos|debitos|lancamentos)))?|(?:opening|closing) balance)(?: (?:em|de|do dia|ate))?[ :]*$/u;
+const isCertainSummary = (line: PdfLine): boolean =>
+  certainSummary.test(
+    normalizeLabel(withoutDates(wordsOf(line)).replace(/[\d/.,:-]+/gu, ' ')),
+  );
+
+/** The box of an account's totals, such as "Entradas 10,00 Saídas 5,00". */
+const isTotalsBox = (line: PdfLine): boolean =>
+  /^[^\p{L}]*$/u.test(
+    wordsOf(line).replace(
+      /\b(?:total d(?:e|as|os) )?(?:entradas|saidas|creditos|debitos|saldo(?: (?:anterior|inicial|final|atual))?)\b/gu,
+      ' ',
+    ),
+  );
+
+const isTextWithMoney = (line: PdfLine): boolean =>
+  hasMoney(line) && !isTotalsBox(line);
+
+/** Where, on each page, the lines that became no row are. Never the text. */
+class LeftOutLines {
+  private readonly pagesByNumber = new Map<
+    number,
+    { summary: Set<number>; unmatched: Set<number> }
+  >();
+  private readonly positions = new Map<string, number>();
+
+  /** `pages`: every printed line, to number them from the top. */
+  public constructor(pages: readonly (readonly PdfLine[])[]) {
+    for (const lines of pages) {
+      lines.forEach((line, index) => {
+        this.positions.set(keyOf(line), index + 1);
+      });
+    }
+  }
+
+  public add(line: PdfLine, mayBeMovement: boolean): void {
+    if (isCertainSummary(line)) return;
     const isSummary =
-      summaryLabel.test(
-        normalizeLabel(words.map(({ text }) => text).join(' ')),
-      ) && line.cells.some(({ text }) => endsInNumber(text));
-    if (!isSummary && !mayBeMovement(lineText(line))) return;
-    const count = this.counts.get(line.page) ?? { summary: 0, unmatched: 0 };
-    if (isSummary) count.summary += 1;
-    else count.unmatched += 1;
-    this.counts.set(line.page, count);
+      summaryLabel.test(wordsOf(line)) &&
+      line.cells.some(({ text }) => endsInNumber(text));
+    const position = this.positions.get(keyOf(line));
+    if ((!isSummary && !mayBeMovement) || position === undefined) return;
+    const found = this.pagesByNumber.get(line.page) ?? {
+      summary: new Set(),
+      unmatched: new Set(),
+    };
+    (isSummary ? found.summary : found.unmatched).add(position);
+    this.pagesByNumber.set(line.page, found);
   }
 
   public pages(): PdfLeftOutLines[] {
-    return [...this.counts]
+    const sorted = (lines: ReadonlySet<number>): number[] =>
+      [...lines].sort((one, other) => one - other);
+    return [...this.pagesByNumber]
       .sort(([one], [other]) => one - other)
-      .map(([page, count]) => ({ page, ...count }));
+      .map(([page, { summary, unmatched }]) => ({
+        page,
+        summary: sorted(summary),
+        unmatched: sorted(unmatched),
+      }));
   }
+}
+
+/** Halves of a line, one per table side by side, share its key. */
+function keyOf(line: PdfLine): string {
+  return `${String(line.page)}:${String(line.y)}`;
 }
 
 function positionOf(points: number): number {
@@ -240,6 +299,7 @@ function assignCells(line: PdfLine, table: PdfTable): ReadLine {
     date,
     externalId,
     left: line.cells[0]?.left ?? 0,
+    strayMoney: texts.some(({ text }) => readMoney(text) !== null),
     texts,
     unreadValue,
     values,
@@ -315,11 +375,11 @@ class GenericReader {
   private centered: boolean | null = null;
   /** The movement at the bottom of the previous page, still open. */
   private open: Movement | null = null;
-  private readonly leftOut = new LeftOutCounter();
 
   public constructor(
     private readonly periods: readonly PrintedPeriod[],
     private readonly currencies: ReadonlySet<string>,
+    private readonly leftOut: LeftOutLines,
   ) {}
 
   public readBlock(block: Block): void {
@@ -336,9 +396,21 @@ class GenericReader {
     this.open = last?.kind === 'movement' ? last.movement : null;
   }
 
-  /** Lines no table holds: nothing in them became a row. */
+  /**
+   * Lines no table holds: nothing in them became a row. Below a day, a text
+   * with money may be one of its movements; a period is not a day.
+   */
   public leaveOut(lines: readonly PdfLine[]): void {
-    for (const line of lines) this.leftOut.add(line, hasDateAndNumber);
+    let belowDay = false;
+    for (const line of lines) {
+      const text = lineText(line);
+      this.leftOut.add(
+        line,
+        hasDateAndNumber(text) || (belowDay && isTextWithMoney(line)),
+      );
+      belowDay ||=
+        readLeadingDate(text) !== null && readPeriods(text).length === 0;
+    }
   }
 
   public leftOutLines(): PdfLeftOutLines[] {
@@ -407,7 +479,9 @@ class GenericReader {
   /**
    * Compares what is printed with what was read, so that no line that may
    * be a movement disappears without a notice: one with a date and a
-   * number, or one with a text and money among the movements.
+   * number, or one with a text and money in the table. The table starts at
+   * its header, or at the first date without one, and goes on while lines
+   * follow each other closely.
    */
   private countLeftOut(
     block: Block,
@@ -419,17 +493,22 @@ class GenericReader {
     const heights = entries.flatMap((entry) =>
       entry.kind === 'movement' ? [entry.y] : [],
     );
-    const top = Math.min(...heights);
-    const bottom = Math.max(...heights) + pitch * 6;
+    // Without movements, a table carried over from another page may be over.
+    const carried = !block.belowHeader && !block.table.inferred;
+    const dates = lines.flatMap((line) => (line.date === null ? [] : line.y));
+    const top = block.table.inferred
+      ? Math.min(...heights, ...dates)
+      : carried && heights.length === 0
+        ? Number.POSITIVE_INFINITY
+        : (lines[0]?.y ?? 0);
+    let bottom = Math.max(top, ...heights) + pitch * 6;
     lines.forEach((line, index) => {
       const source = block.lines[index];
       if (source === undefined || used.has(line)) return;
-      const among =
-        line.y >= top &&
-        line.y <= bottom &&
-        hasMoney(source) &&
-        source.cells.length > 1;
-      this.leftOut.add(source, (text) => among || hasDateAndNumber(text));
+      const inTable =
+        line.y >= top && line.y <= bottom && isTextWithMoney(source);
+      if (inTable) bottom = Math.max(bottom, line.y + pitch * 6);
+      this.leftOut.add(source, inTable || hasDateAndNumber(lineText(source)));
     });
   }
 
@@ -524,7 +603,8 @@ class GenericReader {
         );
         if (near) {
           floating.push(line);
-          loose.push({ ...line, balance: null, values: [] });
+          // Its value has a movement, so its text goes along.
+          loose.push({ ...line, balance: null, strayMoney: false, values: [] });
         } else add(line);
       } else if (hasValue || line.balance !== null) floating.push(line);
       else if (line.texts.length > 0) loose.push(line);
@@ -584,15 +664,18 @@ class GenericReader {
 
   /**
    * Gives each line of text without values to the movement it wraps, and
-   * returns the lines that found one.
+   * returns the lines that found one. A line with money that no column took
+   * may be a movement of its own: it wraps nothing and leaves the movement
+   * beside it in doubt.
    */
   private attachTexts(
     block: Block,
     entries: readonly Entry[],
-    loose: readonly ReadLine[],
+    looseLines: readonly ReadLine[],
     pitch: number,
   ): ReadLine[] {
     const attached: ReadLine[] = [];
+    const loose = looseLines.filter((line) => !line.strayMoney);
     const movements = entries.flatMap((entry) =>
       entry.kind === 'movement' ? [entry.movement] : [],
     );
@@ -613,6 +696,25 @@ class GenericReader {
       const start = line.texts[0]?.left ?? 0;
       return start >= left - 4 && start < valueEdge;
     };
+    for (const line of looseLines) {
+      if (!line.strayMoney) continue;
+      const beside = movements.filter(
+        (movement) =>
+          Math.min(
+            Math.abs(movement.y - line.y),
+            Math.abs(movement.lastY - line.y),
+          ) <=
+          pitch * 2.5,
+      );
+      for (const movement of beside) lowerConfidence(movement, 'low');
+      if (
+        movements.every((movement) => movement.y > line.y) &&
+        this.open !== null &&
+        this.open.page !== block.page
+      ) {
+        lowerConfidence(this.open, 'low');
+      }
+    }
     const first = movements[0];
     if (this.centered === null && first !== undefined && block.belowHeader) {
       this.centered = loose.some(
@@ -897,7 +999,11 @@ function readGeneric(document: PdfDocumentText): PdfLayoutReading {
         readHeader(line) !== null || hasMoney(line) || startsAsMovement(line),
     ),
   );
-  const reader = new GenericReader(periods, currencies);
+  const reader = new GenericReader(
+    periods,
+    currencies,
+    new LeftOutLines(pages.map(({ lines }) => lines)),
+  );
   for (const block of blocks) reader.readBlock(block);
   reader.leaveOut(outside);
   return { leftOut: reader.leftOutLines(), recognized, rows: reader.rows() };

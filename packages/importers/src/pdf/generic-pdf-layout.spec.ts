@@ -374,7 +374,7 @@ describe('generic PDF layout: no line disappears in silence', () => {
   const leftOut = (...pages: PrintedText[][]): unknown =>
     genericPdfLayout.read(documentOf(...pages)).leftOut;
 
-  it('counts, per page, the lines taken for a balance or a total', () => {
+  it('names, per page, the lines that may not be a balance or a total', () => {
     const texts = [
       ...header(100),
       ...line(120, '05/12/2026', 'Mercado sintético', '-10,00'),
@@ -383,8 +383,95 @@ describe('generic PDF layout: no line disappears in silence', () => {
     ];
     expect(read(documentOf(texts))).toHaveLength(1);
     expect(leftOut(texts, header(100), texts)).toEqual([
-      { page: 1, summary: 2, unmatched: 0 },
-      { page: 3, summary: 2, unmatched: 0 },
+      { page: 1, summary: [3, 4], unmatched: [] },
+      { page: 3, summary: [3, 4], unmatched: [] },
+    ]);
+  });
+
+  it.each([
+    'Saldo',
+    'Saldo do dia',
+    'Saldo anterior',
+    'Saldo em 05/12/2026',
+    'Saldo do dia 05 DEZ',
+    'Total',
+    'Total de saídas',
+    'Subtotal do período',
+  ])('says nothing about %s, which is only a balance or a total', (label) => {
+    expect(
+      leftOut([
+        ...header(100),
+        ...line(120, '05/12/2026', 'Mercado', '-10,00'),
+        ...line(134, '05/12/2026', label, '-20,00'),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('keeps a value that no column took out of the description above', () => {
+    const texts = [
+      ...header(100),
+      ...line(120, '05/12/2026', 'Mercado', '-10,00'),
+      { text: 'Farmácia', x: 120, y: 132 },
+      { right: 400, text: '-7,00', y: 132 },
+      ...line(200, '06/12/2026', 'Padaria', '-20,00'),
+      { text: 'continuação', x: 120, y: 212 },
+    ];
+    expect(read(documentOf(texts))).toMatchObject([
+      { amount: '-10.00', confidence: 'low', description: 'Mercado' },
+      { confidence: 'high', description: 'Padaria continuação' },
+    ]);
+    expect(leftOut(texts)).toEqual([{ page: 1, summary: [], unmatched: [3] }]);
+  });
+
+  it('names the values below a day above the first header, not the totals box', () => {
+    const box: PrintedText[] = [
+      { text: 'Entradas', x: 40, y: 40 },
+      { right: 200, text: '1.000,00', y: 40 },
+      { text: 'Saídas', x: 300, y: 40 },
+      { right: 460, text: '500,00', y: 40 },
+    ];
+    const movement = (y: number): PrintedText[] => [
+      { text: 'Compra', x: 120, y },
+      { right: 540, text: '-10,00', y },
+    ];
+    const table = [
+      ...header(200),
+      ...line(220, '06/12/2026', 'Mercado', '-10,00'),
+    ];
+    expect(
+      leftOut([
+        ...box,
+        { text: '05 DEZ', x: 40, y: 60 },
+        ...movement(74),
+        ...movement(88),
+        ...table,
+      ]),
+    ).toEqual([{ page: 1, summary: [], unmatched: [3, 4] }]);
+    // The date or the period of the statement above its totals.
+    for (const date of ['31/12/2026', '01/12/2026 a 31/12/2026']) {
+      expect(leftOut([{ text: date, x: 40, y: 20 }, ...box, ...table])).toEqual(
+        [],
+      );
+    }
+  });
+
+  it('names the values right below the header, with or without movements', () => {
+    const stray = (y: number): PrintedText[] => [
+      { text: 'Compra', x: 120, y },
+      { right: 400, text: '-7,00', y },
+    ];
+    expect(
+      leftOut(
+        [
+          ...header(100),
+          ...stray(120),
+          ...line(200, '06/12/2026', 'Mercado', '-10,00'),
+        ],
+        [...header(100), ...stray(120), ...stray(180), ...stray(240)],
+      ),
+    ).toEqual([
+      { page: 1, summary: [], unmatched: [2] },
+      { page: 2, summary: [], unmatched: [2, 3, 4] },
     ]);
   });
 
@@ -442,7 +529,7 @@ describe('generic PDF layout: no line disappears in silence', () => {
         ...header(100),
         ...line(120, '05/12/2026', 'Mercado', '-10,00'),
       ]),
-    ).toEqual([{ page: 1, summary: 0, unmatched: 2 }]);
+    ).toEqual([{ page: 1, summary: [], unmatched: [2, 3] }]);
   });
 
   it('counts a value among the movements that no column took', () => {
@@ -454,7 +541,7 @@ describe('generic PDF layout: no line disappears in silence', () => {
         { right: 400, text: '-7,00', y: 170 },
         ...line(220, '06/12/2026', 'Farmácia', '-20,00'),
       ]),
-    ).toEqual([{ page: 1, summary: 0, unmatched: 1 }]);
+    ).toEqual([{ page: 1, summary: [], unmatched: [3] }]);
   });
 
   it('takes no dated line with a number for a repeated header or footer', () => {

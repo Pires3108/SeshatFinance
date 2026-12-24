@@ -12160,17 +12160,20 @@
                         "notices": {
                           "items": {
                             "properties": {
-                              "count": {
-                                "description": "Lines left out; only with summary_lines and unmatched_lines.",
-                                "minimum": 1,
-                                "type": "integer"
+                              "lines": {
+                                "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                "items": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "type": "array"
                               },
                               "page": {
                                 "minimum": 1,
                                 "type": "integer"
                               },
                               "reason": {
-                                "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.",
+                                "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
                                 "enum": [
                                   "unreadable",
                                   "no_rows",
@@ -12494,17 +12497,20 @@
                               "notices": {
                                 "items": {
                                   "properties": {
-                                    "count": {
-                                      "description": "Lines left out; only with summary_lines and unmatched_lines.",
-                                      "minimum": 1,
-                                      "type": "integer"
+                                    "lines": {
+                                      "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                      "items": {
+                                        "minimum": 1,
+                                        "type": "integer"
+                                      },
+                                      "type": "array"
                                     },
                                     "page": {
                                       "minimum": 1,
                                       "type": "integer"
                                     },
                                     "reason": {
-                                      "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.",
+                                      "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
                                       "enum": [
                                         "unreadable",
                                         "no_rows",
@@ -13020,17 +13026,20 @@
                             "notices": {
                               "items": {
                                 "properties": {
-                                  "count": {
-                                    "description": "Lines left out; only with summary_lines and unmatched_lines.",
-                                    "minimum": 1,
-                                    "type": "integer"
+                                  "lines": {
+                                    "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                    "items": {
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
                                   },
                                   "page": {
                                     "minimum": 1,
                                     "type": "integer"
                                   },
                                   "reason": {
-                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.",
+                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
                                     "enum": [
                                       "unreadable",
                                       "no_rows",
@@ -13729,17 +13738,20 @@
                         "notices": {
                           "items": {
                             "properties": {
-                              "count": {
-                                "description": "Lines left out; only with summary_lines and unmatched_lines.",
-                                "minimum": 1,
-                                "type": "integer"
+                              "lines": {
+                                "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                "items": {
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "type": "array"
                               },
                               "page": {
                                 "minimum": 1,
                                 "type": "integer"
                               },
                               "reason": {
-                                "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.",
+                                "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
                                 "enum": [
                                   "unreadable",
                                   "no_rows",
@@ -14087,17 +14099,20 @@
                             "notices": {
                               "items": {
                                 "properties": {
-                                  "count": {
-                                    "description": "Lines left out; only with summary_lines and unmatched_lines.",
-                                    "minimum": 1,
-                                    "type": "integer"
+                                  "lines": {
+                                    "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                    "items": {
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
                                   },
                                   "page": {
                                     "minimum": 1,
                                     "type": "integer"
                                   },
                                   "reason": {
-                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.",
+                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
                                     "enum": [
                                       "unreadable",
                                       "no_rows",
@@ -14808,17 +14823,20 @@
                             "notices": {
                               "items": {
                                 "properties": {
-                                  "count": {
-                                    "description": "Lines left out; only with summary_lines and unmatched_lines.",
-                                    "minimum": 1,
-                                    "type": "integer"
+                                  "lines": {
+                                    "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                    "items": {
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
                                   },
                                   "page": {
                                     "minimum": 1,
                                     "type": "integer"
                                   },
                                   "reason": {
-                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.",
+                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
                                     "enum": [
                                       "unreadable",
                                       "no_rows",
@@ -15526,17 +15544,20 @@
                             "notices": {
                               "items": {
                                 "properties": {
-                                  "count": {
-                                    "description": "Lines left out; only with summary_lines and unmatched_lines.",
-                                    "minimum": 1,
-                                    "type": "integer"
+                                  "lines": {
+                                    "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                    "items": {
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
                                   },
                                   "page": {
                                     "minimum": 1,
                                     "type": "integer"
                                   },
                                   "reason": {
-                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.",
+                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
                                     "enum": [
                                       "unreadable",
                                       "no_rows",
@@ -16253,17 +16274,20 @@
                             "notices": {
                               "items": {
                                 "properties": {
-                                  "count": {
-                                    "description": "Lines left out; only with summary_lines and unmatched_lines.",
-                                    "minimum": 1,
-                                    "type": "integer"
+                                  "lines": {
+                                    "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                    "items": {
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
                                   },
                                   "page": {
                                     "minimum": 1,
                                     "type": "integer"
                                   },
                                   "reason": {
-                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.",
+                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
                                     "enum": [
                                       "unreadable",
                                       "no_rows",
@@ -16975,17 +16999,20 @@
                             "notices": {
                               "items": {
                                 "properties": {
-                                  "count": {
-                                    "description": "Lines left out; only with summary_lines and unmatched_lines.",
-                                    "minimum": 1,
-                                    "type": "integer"
+                                  "lines": {
+                                    "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                    "items": {
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
                                   },
                                   "page": {
                                     "minimum": 1,
                                     "type": "integer"
                                   },
                                   "reason": {
-                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: count lines labelled as balances or totals were left out. unmatched_lines: count other lines that look like entries became no row.",
+                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
                                     "enum": [
                                       "unreadable",
                                       "no_rows",

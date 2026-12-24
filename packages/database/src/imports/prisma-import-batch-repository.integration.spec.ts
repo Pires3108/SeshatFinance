@@ -291,7 +291,7 @@ describe('import batches in PostgreSQL (US-071, US-072, RN-038, INV-030)', () =>
     } as const;
     const document = {
       notices: [
-        { count: 2, page: 1, reason: 'summary_lines' },
+        { lines: [3, 9], page: 1, reason: 'summary_lines' },
         { page: 2, reason: 'no_rows' },
       ],
       pageCount: 2,
