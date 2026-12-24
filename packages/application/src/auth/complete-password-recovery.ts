@@ -12,11 +12,19 @@ export class InvalidRecoveryTokenError extends Error {
   }
 }
 
+/** Both close every session of the user, at the two sides of the change. */
+export type RecoverySessionRevocation = Readonly<{
+  /** Before the change, which may still be refused: no notice. */
+  beforeChange: (userId: string) => Promise<void>;
+  /** Only once the provider accepted the new password: notifies the user. */
+  afterChange: (userId: string) => Promise<void>;
+}>;
+
 export interface PasswordRecoveryCompletionGateway {
   complete(
     tokenHash: string,
     password: string,
-    revokeSessions: (userId: string) => Promise<void>,
+    revokeSessions: RecoverySessionRevocation,
     runExclusive: (email: string, action: () => Promise<void>) => Promise<void>,
     checkPassword: () => Promise<void>,
   ): Promise<void>;
@@ -42,7 +50,11 @@ export class CompletePasswordRecoveryUseCase {
     await this.recovery.complete(
       tokenHash,
       password,
-      (userId) => this.sessions.revokeAllForUser(userId),
+      {
+        afterChange: (userId) =>
+          this.sessions.revokeAllAfterPasswordChange(userId),
+        beforeChange: (userId) => this.sessions.revokeAllForUser(userId),
+      },
       (email, action) =>
         this.attempts.runExclusive(email.trim().toLowerCase(), () => action()),
       async () => {

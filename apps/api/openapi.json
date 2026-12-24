@@ -38796,7 +38796,7 @@
                             "type": "string"
                           },
                           "referenceDate": {
-                            "description": "Civil date of the event: the closing or due date, the deadline, or the day the balance became negative.",
+                            "description": "Civil date of the event: the closing or due date, the deadline, the day the balance became negative, or the day of the access change in the time zone of the profile.",
                             "format": "date",
                             "type": "string"
                           },
@@ -38807,7 +38807,9 @@
                               "invoice_due_soon",
                               "obligation_due_soon",
                               "obligation_overdue",
-                              "goal_deadline_soon"
+                              "goal_deadline_soon",
+                              "password_changed",
+                              "all_sessions_revoked"
                             ],
                             "type": "string"
                           },
@@ -38816,7 +38818,8 @@
                               "negative_balance",
                               "card_invoice",
                               "obligation",
-                              "goal"
+                              "goal",
+                              "security"
                             ],
                             "type": "string"
                           }
@@ -38933,7 +38936,7 @@
                       "type": "string"
                     },
                     "referenceDate": {
-                      "description": "Civil date of the event: the closing or due date, the deadline, or the day the balance became negative.",
+                      "description": "Civil date of the event: the closing or due date, the deadline, the day the balance became negative, or the day of the access change in the time zone of the profile.",
                       "format": "date",
                       "type": "string"
                     },
@@ -38944,7 +38947,9 @@
                         "invoice_due_soon",
                         "obligation_due_soon",
                         "obligation_overdue",
-                        "goal_deadline_soon"
+                        "goal_deadline_soon",
+                        "password_changed",
+                        "all_sessions_revoked"
                       ],
                       "type": "string"
                     },
@@ -38953,7 +38958,8 @@
                         "negative_balance",
                         "card_invoice",
                         "obligation",
-                        "goal"
+                        "goal",
+                        "security"
                       ],
                       "type": "string"
                     }
@@ -39109,6 +39115,16 @@
                                 }
                               },
                               "required": ["kind", "goalId"],
+                              "type": "object"
+                            },
+                            {
+                              "properties": {
+                                "kind": {
+                                  "enum": ["security"],
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["kind"],
                               "type": "object"
                             }
                           ]

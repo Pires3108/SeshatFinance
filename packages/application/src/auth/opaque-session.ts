@@ -1,3 +1,8 @@
+import { JobFactory } from '../jobs/job-factory.js';
+import {
+  securityNotice,
+  type SecurityNoticeBuilder,
+} from '../notifications/security-notice.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdentifierGenerator } from '../ports/identifier-generator.js';
 import type {
@@ -63,8 +68,15 @@ export interface OpaqueSessionRepository {
   ): Promise<boolean>;
   /** Keeps the acting session open. */
   revokeOthers(actingId: string, event: SecurityEvent): Promise<void>;
-  /** No session acts in a password recovery: `actingId` is null. */
-  revokeAll(actingId: string | null, event: SecurityEvent): Promise<void>;
+  /**
+   * No session acts in a password recovery: `actingId` is null. The notice is
+   * stored in the same transaction, even when no session was open.
+   */
+  revokeAll(
+    actingId: string | null,
+    event: SecurityEvent,
+    notice: SecurityNoticeBuilder | null,
+  ): Promise<void>;
 }
 
 export interface OpaqueSessionTokenService {
@@ -95,13 +107,17 @@ export class OwnedSessionNotFoundError extends Error {
 }
 
 export class OpaqueSessionService {
+  private readonly jobs: JobFactory;
+
   public constructor(
     private readonly sessions: OpaqueSessionRepository,
     private readonly tokens: OpaqueSessionTokenService,
     private readonly clock: Clock,
     private readonly identifiers: IdentifierGenerator,
     private readonly correlation: SecurityEventCorrelation,
-  ) {}
+  ) {
+    this.jobs = new JobFactory(clock, identifiers);
+  }
 
   public ready(): Promise<void> {
     return this.sessions.ready();
@@ -191,20 +207,46 @@ export class OpaqueSessionService {
     );
   }
 
-  /** Includes the requesting session. */
+  /** Includes the requesting session, and notifies the user (ADR-054). */
   public async revokeAllSessions(token: string): Promise<void> {
     const { session, now } = await this.authenticate(token);
+    const event = this.event('all_sessions_revoked', session.userId, null, now);
     await this.sessions.revokeAll(
       session.id,
-      this.event('all_sessions_revoked', session.userId, null, now),
+      event,
+      securityNotice(
+        'all_sessions_revoked',
+        event,
+        this.jobs,
+        this.identifiers,
+      ),
     );
   }
 
-  /** For password recovery, where the user proves identity without a session. */
+  /**
+   * For password recovery, where the user proves identity without a session.
+   * The password has not changed yet, so there is nothing to notify.
+   */
   public revokeAllForUser(userId: string): Promise<void> {
+    return this.sessions.revokeAll(null, this.recoveryEvent(userId), null);
+  }
+
+  /** Once the password has really changed: closes all again and notifies. */
+  public revokeAllAfterPasswordChange(userId: string): Promise<void> {
+    const event = this.recoveryEvent(userId);
     return this.sessions.revokeAll(
       null,
-      this.event('recovery_sessions_revoked', userId, null, this.clock.now()),
+      event,
+      securityNotice('password_changed', event, this.jobs, this.identifiers),
+    );
+  }
+
+  private recoveryEvent(userId: string): SecurityEvent {
+    return this.event(
+      'recovery_sessions_revoked',
+      userId,
+      null,
+      this.clock.now(),
     );
   }
 

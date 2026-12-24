@@ -9,6 +9,13 @@ export const notificationTypes = [
 ] as const;
 export type NotificationType = (typeof notificationTypes)[number];
 
+/**
+ * Every type a notice may have. `security` has no preference, no launch and
+ * no hourly check: its notices are always on (RN-054, ADR-054).
+ */
+export const noticeTypes = [...notificationTypes, 'security'] as const;
+export type NoticeType = (typeof noticeTypes)[number];
+
 export const notificationTriggers = [
   'balance_negative',
   'invoice_closing_soon',
@@ -16,8 +23,14 @@ export const notificationTriggers = [
   'obligation_due_soon',
   'obligation_overdue',
   'goal_deadline_soon',
+  'password_changed',
+  'all_sessions_revoked',
 ] as const;
 export type NotificationTrigger = (typeof notificationTriggers)[number];
+export type SecurityNotificationTrigger = Extract<
+  NotificationTrigger,
+  'password_changed' | 'all_sessions_revoked'
+>;
 
 /**
  * The record a notification leads to: identifiers only, never a copy of it.
@@ -34,7 +47,8 @@ export type NotificationSource =
       scheduledOn: CivilDate;
     }>
   | Readonly<{ kind: 'forecast_event'; eventId: string }>
-  | Readonly<{ kind: 'goal'; goalId: string }>;
+  | Readonly<{ kind: 'goal'; goalId: string }>
+  | Readonly<{ kind: 'security_event'; securityEventId: string }>;
 export type NotificationSourceKind = NotificationSource['kind'];
 
 /** The stored form of a source. */
@@ -45,11 +59,12 @@ export type NotificationSourceReference = Readonly<{
 }>;
 
 type TriggerRule = Readonly<{
-  type: NotificationType;
+  type: NoticeType;
   sources: readonly NotificationSourceKind[];
 }>;
 
 const triggerRules: Readonly<Record<NotificationTrigger, TriggerRule>> = {
+  all_sessions_revoked: { sources: ['security_event'], type: 'security' },
   balance_negative: { sources: ['account'], type: 'negative_balance' },
   goal_deadline_soon: { sources: ['goal'], type: 'goal' },
   invoice_closing_soon: { sources: ['card_invoice'], type: 'card_invoice' },
@@ -62,6 +77,7 @@ const triggerRules: Readonly<Record<NotificationTrigger, TriggerRule>> = {
     sources: ['recurrence_occurrence', 'forecast_event'],
     type: 'obligation',
   },
+  password_changed: { sources: ['security_event'], type: 'security' },
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -73,9 +89,7 @@ export class InvalidNotificationError extends Error {
   }
 }
 
-export function notificationTypeOf(
-  trigger: NotificationTrigger,
-): NotificationType {
+export function notificationTypeOf(trigger: NotificationTrigger): NoticeType {
   return triggerRules[trigger].type;
 }
 
@@ -97,6 +111,8 @@ export function encodeNotificationSource(
       return reference(source.kind, source.goalId);
     case 'forecast_event':
       return reference(source.kind, source.eventId);
+    case 'security_event':
+      return reference(source.kind, source.securityEventId);
     case 'card_invoice':
       return reference(source.kind, source.cardId, source.closesOn);
     case 'recurrence_occurrence':
@@ -123,6 +139,8 @@ function parseSource(sourceType: string, sourceId: string): NotificationSource {
       return { goalId: id, kind: 'goal' };
     case 'forecast_event':
       return { eventId: id, kind: 'forecast_event' };
+    case 'security_event':
+      return { kind: 'security_event', securityEventId: id };
     case 'card_invoice':
       return {
         cardId: id,
@@ -157,7 +175,10 @@ export type NotificationMarkKey = Readonly<{
   ownerId: string;
   trigger: NotificationTrigger;
   source: NotificationSource;
-  /** Civil date the notice shows, in the zone of the source record. */
+  /**
+   * Civil date the notice shows, in the zone of the source record, or of the
+   * profile for a security event.
+   */
   referenceDate: CivilDate;
 }>;
 
@@ -177,12 +198,15 @@ export type NotificationMarkState = (typeof notificationMarkStates)[number];
 export type NotificationMark = NotificationMarkKey &
   Readonly<{
     id: string;
-    type: NotificationType;
+    type: NoticeType;
     state: NotificationMarkState;
     createdAt: Date;
   }>;
 
-/** The preference at trigger time decides, not the one at delivery time. */
+/**
+ * The preference at trigger time decides, not the one at delivery time.
+ * Nothing suppresses a security notice (RN-054).
+ */
 export function createNotificationMark(
   input: NotificationMarkKey & Readonly<{ id: string; createdAt: Date }>,
   preferences: NotificationPreferences,
@@ -196,7 +220,10 @@ export function createNotificationMark(
   assertUuid(input.ownerId);
   return {
     ...input,
-    state: preferences.enabled[type] ? 'pending' : 'suppressed',
+    state:
+      type === 'security' || preferences.enabled[type]
+        ? 'pending'
+        : 'suppressed',
     type,
   };
 }
@@ -204,7 +231,7 @@ export function createNotificationMark(
 export type Notification = Readonly<{
   id: string;
   ownerId: string;
-  type: NotificationType;
+  type: NoticeType;
   trigger: NotificationTrigger;
   source: NotificationSource;
   referenceDate: CivilDate;

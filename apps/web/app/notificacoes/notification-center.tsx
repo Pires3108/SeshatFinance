@@ -19,6 +19,7 @@ import {
   parseDestination,
   parseNotificationPage,
   parseUnreadCount,
+  suggestsPasswordReset,
   unreadSummary,
   type NotificationFilter,
   type NotificationItem,
@@ -433,6 +434,12 @@ function NotificationCard({
         {notificationTypeLabel(item.type)} · Recebida em{' '}
         <time dateTime={item.createdAt}>{formatInstant(item.createdAt)}</time>
       </p>
+      {suggestsPasswordReset(item.trigger) && (
+        <p className="field-note">
+          Não foi você? <Link href="/recuperar-senha">Redefina sua senha</Link>.
+          Isso também encerra todas as sessões.
+        </p>
+      )}
       {notice}
       <div className="account-actions">
         <button

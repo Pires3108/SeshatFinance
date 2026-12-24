@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceita em 22/12/2026 por decisão do product owner (D2), para as US-086 e US-087 e para a parte notificável da US-063 (SESHAT-79). Implementada pelas ADR-067 (central, US-086) e ADR-068 (gatilhos, US-087), menos os avisos de segurança, cuja lista falta aprovar. Decide o RII-023.
+Aceita em 22/12/2026 por decisão do product owner (D2), para as US-086 e US-087 e para a parte notificável da US-063 (SESHAT-79). Implementada pelas ADR-067 (central, US-086) e ADR-068 (gatilhos, US-087). Complementada em 24/12/2026 por três decisões do product owner, abaixo. Decide o RII-023.
 
 ## Contexto
 
@@ -18,6 +18,12 @@ Os RF-085 a RF-087 pedem uma central interna, gatilhos e preferências, e a RN-0
 - **Retenção:** 90 dias.
 - **Conteúdo:** o texto não traz valores financeiros.
 - **Preferências:** avisos de segurança ficam sempre ligados. Os tipos organizacionais, que são os quatro acima, podem ser desligados.
+
+### Aprovado pelo product owner em 24/12/2026
+
+- **Avisos de segurança.** Geram aviso, sempre ligado: senha alterada e todas as sessões encerradas. Ficam para depois a verificação em duas etapas e o código de recuperação (US-089) e o acesso por dispositivo novo. "Encerrar as outras sessões", encerrar uma sessão e sair não geram aviso.
+- **Recorrência restaurada da lixeira.** Com várias datas vencidas, gera um só aviso, o da mais recente. As outras continuam nas pendências.
+- **Saldo negativo duas vezes no mesmo dia.** Continua um só aviso.
 
 ### Gatilhos
 
@@ -49,7 +55,7 @@ Os itens abaixo preenchem detalhes que a decisão deixou abertos, com a opção 
 - **Privacidade operacional.** Logs, erros, métricas e mensagens da fila não carregam saldos, texto de notificação nem descrição da origem. Levam só identificadores opacos, tipo, gatilho, resultado e correlação.
 - **Vínculo e autorização.** A notificação guarda o tipo e o id do registro, nunca uma cópia dele. O acesso é conferido de novo na abertura, e a notificação de outro titular retorna 404.
 - **Origem na lixeira, eliminada ou resolvida.** Um registro na lixeira ou eliminado não gera avisos. Os avisos existentes ficam até o fim da retenção e indicam que o registro está indisponível, sem dizer o que ele era. Restaurar a origem reativa o vínculo, sem novo aviso para a mesma chave. Resolver a origem não apaga nem altera o aviso.
-- **Avisos de segurança.** São uma categoria à parte, sem opção de desligar, com os mesmos estados, retenção e restrição de conteúdo. A lista de eventos de segurança que geram aviso não foi aprovada e não é definida aqui.
+- **Avisos de segurança.** São uma categoria à parte, sem opção de desligar, com os mesmos estados, retenção e restrição de conteúdo. A lista aprovada está acima; outro evento precisa de nova aprovação. A data de referência é o dia do evento no fuso do perfil.
 - **Separação da auditoria.** A central não lê nem substitui a auditoria append-only (ADR-036).
 
 ## Consequências
@@ -57,7 +63,7 @@ Os itens abaixo preenchem detalhes que a decisão deixou abertos, com a opção 
 - O RII-023 passa a decidido, e a parte notificável do CA-011 e da US-063 pode ser implementada.
 - A central é só interna (RN-055). Uma notificação informa e leva ao registro; nunca paga, agenda, bloqueia ou altera algo externo (RN-001).
 - Com o texto genérico, o usuário precisa abrir o registro para saber de qual conta ou fatura se trata.
-- **Pendente:** aprovar a lista de eventos de segurança antes de criar o primeiro aviso desse tipo.
+- **Pendente:** o product owner decidir se o aviso único por recorrência vale sempre, e não só na restauração. O código já aplica a regra a toda verificação (ADR-068).
 
 ## Alternativas consideradas
 

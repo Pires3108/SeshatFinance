@@ -11,9 +11,11 @@ import type {
   ClearNotificationMarkUseCase,
   RecordNotificationTriggerUseCase,
 } from './deliver-notification.js';
-import type {
-  NotificationCondition,
-  NotificationConditionSource,
+import {
+  overdueSeriesOf,
+  type DetectedNotificationCondition,
+  type NotificationCondition,
+  type NotificationConditionSource,
 } from './notification-condition-sources.js';
 
 /** A mark whose condition has not ended. */
@@ -118,7 +120,9 @@ export class EvaluateNotificationTriggersUseCase {
     let recorded = 0;
     for (const source of this.sources) {
       if (shouldStop()) break;
-      const silent = launching.includes(source.type);
+      const launch = launching.includes(source.type);
+      /** Recurrences with an earlier date that could not be recorded. */
+      const incomplete = new Set<string>();
       let failed = 0;
       let unfinished = false;
       try {
@@ -126,29 +130,37 @@ export class EvaluateNotificationTriggersUseCase {
         failed += detected.failed;
         for (const condition of detected.conditions)
           holding.add(keyOf(condition));
-        for (const condition of await this.unrecorded(
-          ownerId,
-          detected.conditions.filter((item) => !known.has(keyOf(item))),
+        for (const condition of silentFirst(
+          await this.unrecorded(
+            ownerId,
+            detected.conditions.filter((item) => !known.has(keyOf(item))),
+          ),
         )) {
           if (recorded >= this.limits.newMarks || shouldStop()) {
             unfinished = true;
             break;
           }
+          const series = overdueSeriesOf(condition);
+          const silent = condition.silent === true;
+          // Without the marks of its earlier dates, resolving this one would
+          // let them notify late. The next run tries all of them again.
+          if (!silent && series !== null && incomplete.has(series)) continue;
           try {
             const { created } = await this.recording.execute({
               ...condition,
               ownerId,
-              silent,
+              silent: launch || silent,
             });
             if (created) recorded += 1;
           } catch {
             failed += 1;
+            if (silent && series !== null) incomplete.add(series);
           }
         }
       } catch {
         failed += 1;
       }
-      if (silent && !unfinished) {
+      if (launch && !unfinished) {
         try {
           await this.settleLaunch(ownerId, source.type, failed);
         } catch {
@@ -163,9 +175,10 @@ export class EvaluateNotificationTriggersUseCase {
       if (shouldStop()) break;
       if (holding.has(keyOf(mark))) continue;
       const type = notificationTypeOf(mark.trigger);
+      const source = this.sources.find((item) => item.type === type);
+      if (source === undefined) continue;
       try {
-        const source = this.sources.find((item) => item.type === type);
-        if ((await source?.check(ownerId, mark)) !== 'ended') continue;
+        if ((await source.check(ownerId, mark)) !== 'ended') continue;
         const cleared = await this.clearing.execute({
           ownerId,
           referenceDate: mark.referenceDate,
@@ -175,7 +188,7 @@ export class EvaluateNotificationTriggersUseCase {
         ended += cleared.ended + cleared.removed;
       } catch {
         // Unknown: the mark stays as it is.
-        fail(type);
+        fail(source.type);
       }
     }
     return { ended, failures: Object.fromEntries(failures), recorded };
@@ -194,9 +207,9 @@ export class EvaluateNotificationTriggersUseCase {
   /** Asks for the marks this run did not read, instead of a write for each. */
   private async unrecorded(
     ownerId: string,
-    conditions: readonly NotificationCondition[],
-  ): Promise<readonly NotificationCondition[]> {
-    const missing: NotificationCondition[] = [];
+    conditions: readonly DetectedNotificationCondition[],
+  ): Promise<readonly DetectedNotificationCondition[]> {
+    const missing: DetectedNotificationCondition[] = [];
     const { pageSize } = this.limits;
     for (let from = 0; from < conditions.length; from += pageSize) {
       const batch = conditions.slice(from, from + pageSize);
@@ -295,6 +308,19 @@ export class EvaluateAllNotificationTriggersUseCase {
     }
     return { ended, failures, owners, recorded };
   }
+}
+
+/**
+ * A limit or a stop can then only leave out a notice, never the silent marks
+ * that keep the earlier dates of the same recurrence from notifying later.
+ */
+function silentFirst(
+  conditions: readonly DetectedNotificationCondition[],
+): readonly DetectedNotificationCondition[] {
+  return [
+    ...conditions.filter((item) => item.silent === true),
+    ...conditions.filter((item) => item.silent !== true),
+  ];
 }
 
 /** The key of a mark; an episode is one whatever its date. */

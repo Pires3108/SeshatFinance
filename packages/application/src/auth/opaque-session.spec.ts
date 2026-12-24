@@ -215,6 +215,7 @@ describe('OpaqueSessionService', () => {
     expect(revokeAll).toHaveBeenLastCalledWith(
       session.id,
       event({ id: 'id-2', action: 'all_sessions_revoked', sessionId: null }),
+      expect.any(Function),
     );
     await service.revokeAllForUser(userId);
     expect(revokeAll).toHaveBeenLastCalledWith(
@@ -224,7 +225,72 @@ describe('OpaqueSessionService', () => {
         action: 'recovery_sessions_revoked',
         sessionId: null,
       }),
+      null,
     );
+  });
+
+  it('notifies that every session was closed, or that the password changed', async () => {
+    let number = 0;
+    const uuid = (value: number): string =>
+      `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
+    service = new OpaqueSessionService(
+      {
+        ready: (): Promise<void> => Promise.resolve(),
+        create,
+        findByTokenHash,
+        touchIfActive,
+        listActiveForUser,
+        revokeCurrent,
+        revokeOwned,
+        revokeOthers,
+        revokeAll,
+      },
+      { generate: (): string => 'raw-token', hash: (): string => 'hash' },
+      { now: (): Date => now },
+      { generate: (): string => uuid((number += 1)) },
+      { currentCorrelationId: (): string => correlationId },
+    );
+    // Still the 28th in São Paulo, which is also used without a profile.
+    now = new Date('2026-09-29T02:00:00.000Z');
+    findByTokenHash.mockResolvedValue({
+      ...session,
+      createdAt: now,
+      lastSeenAt: now,
+    });
+    for (const [close, trigger] of [
+      [
+        (): Promise<void> => service.revokeAllSessions('raw-token'),
+        'all_sessions_revoked',
+      ],
+      [
+        (): Promise<void> => service.revokeAllAfterPasswordChange(userId),
+        'password_changed',
+      ],
+    ] as const) {
+      await close();
+      const [, changed, build] = revokeAll.mock.lastCall ?? [];
+      for (const [timeZone, on] of [
+        ['Asia/Tokyo', '2026-09-29'],
+        ['America/Sao_Paulo', '2026-09-28'],
+        [null, '2026-09-28'],
+      ] as const) {
+        const write = build?.(timeZone);
+        expect(write?.mark).toMatchObject({
+          createdAt: now,
+          ownerId: userId,
+          source: { kind: 'security_event', securityEventId: changed?.id },
+          state: 'pending',
+          trigger,
+          type: 'security',
+        });
+        expect(write?.mark.referenceDate.toString()).toBe(on);
+        expect(write?.deliveryJob).toMatchObject({
+          kind: 'notification.deliver.v1',
+          ownerId: userId,
+          payload: { markId: write?.mark.id },
+        });
+      }
+    }
   });
 
   it('signs out a known session and ignores an unknown token', async () => {

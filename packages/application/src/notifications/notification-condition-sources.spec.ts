@@ -225,6 +225,69 @@ describe('ObligationConditionSource', () => {
     expect(found.filter((name) => name.includes('due_soon'))).toHaveLength(4);
   });
 
+  /** The overdue dates that give a notice, by original and current date. */
+  const notifying = async (now: string): Promise<readonly string[]> =>
+    (await source(now).detect(ownerId)).conditions
+      .filter(
+        ({ silent, trigger }) =>
+          trigger === 'obligation_overdue' && silent !== true,
+      )
+      .map(({ referenceDate, source: from }) =>
+        [
+          from.kind === 'recurrence_occurrence'
+            ? from.scheduledOn.toString()
+            : from.kind,
+          referenceDate.toString(),
+        ].join(' '),
+      )
+      .sort();
+
+  it('notifies only the latest overdue date of a rule, and every event', async () => {
+    rule = ruleOf('2026-10-05');
+    event = eventOf('2026-10-20');
+    const now = '2026-12-09T15:00:00.000Z';
+    expect(await names(now)).toEqual([
+      'obligation_overdue 2026-10-05 2026-10-05',
+      'obligation_overdue 2026-11-05 2026-11-05',
+      'obligation_overdue 2026-12-05 2026-12-05',
+      'obligation_overdue forecast_event 2026-10-20',
+    ]);
+    expect(await notifying(now)).toEqual([
+      '2026-12-05 2026-12-05',
+      'forecast_event 2026-10-20',
+    ]);
+  });
+
+  it('compares every date of the window, and leaves the coming ones alone', async () => {
+    rule = ruleOf('2026-01-01', { frequency: 'daily' });
+    const now = '2026-12-09T15:00:00.000Z';
+    expect(await notifying(now)).toEqual(['2026-12-08 2026-12-08']);
+    const { conditions } = await source(now).detect(ownerId);
+    const soon = conditions.filter(
+      ({ trigger }) => trigger === 'obligation_due_soon',
+    );
+    expect(soon).toHaveLength(4);
+    expect(soon.every(({ silent }) => silent === undefined)).toBe(true);
+  });
+
+  it('compares the current dates, and both of two equal ones notify', async () => {
+    rule = ruleOf('2026-10-05');
+    const now = '2026-12-09T15:00:00.000Z';
+    await reschedule('2026-10-05', '2026-12-05');
+    expect(await notifying(now)).toEqual([
+      '2026-10-05 2026-12-05',
+      '2026-12-05 2026-12-05',
+    ]);
+  });
+
+  it('gives the notice to an older date moved after the others', async () => {
+    rule = ruleOf('2026-10-05');
+    await reschedule('2026-10-05', '2026-12-07');
+    expect(await notifying('2026-12-09T15:00:00.000Z')).toEqual([
+      '2026-10-05 2026-12-07',
+    ]);
+  });
+
   it('does not know about a rule or an event in the trash', async () => {
     rule = { lifecycle: 'trashed' } as RecurrenceRule;
     event = { lifecycle: 'trashed' } as ForecastEvent;

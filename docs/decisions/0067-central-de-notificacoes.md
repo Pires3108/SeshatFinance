@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceita em 22/12/2026, para a US-086 (SESHAT-102). Implementa a ADR-054. Domínio, persistência, API, entrega e limpeza pelo worker implementados. Quando cada gatilho ocorre e termina está na ADR-068 (US-087).
+Aceita em 22/12/2026, para a US-086 (SESHAT-102). Implementa a ADR-054. Domínio, persistência, API, entrega e limpeza pelo worker implementados. Quando cada gatilho ocorre e termina está na ADR-068 (US-087). Os avisos de segurança foram acrescentados em 24/12/2026.
 
 ## Contexto
 
@@ -45,6 +45,20 @@ Quatro tipos, antecedência de 3 dias, estados não lida e lida, retenção de 9
 
 A verificação de hora em hora da ADR-068 chama `ClearNotificationMarkUseCase` quando a condição termina e quando a origem é eliminada.
 
+### Avisos de segurança
+
+Os dois eventos foram aprovados pelo product owner em 24/12/2026 (ADR-054). O restante são escolhas técnicas.
+
+- **Tipo à parte.** O tipo `security` tem os gatilhos `password_changed` e `all_sessions_revoked`. Ele não está entre os tipos que se desligam: não tem preferência, estreia nem verificação de hora em hora. A marca nasce sempre `pending`.
+- **Origem.** O UUID do evento de acesso. `security_events` não mudou. Na troca de senha sem sessão aberta não há evento gravado (ADR-065), e o UUID serve só de identificador.
+- **Mesma transação.** A marca e o job são gravados com o encerramento das sessões. Se um falha, nada fica. Uma sessão que já foi encerrada não encerra as demais nem gera aviso.
+- **Marca já encerrada.** O evento é único e passado, então `condition_ended_at` recebe o instante dele. A verificação não lê a marca, e a limpeza a apaga junto com o aviso, aos 90 dias.
+- **Troca de senha.** A recuperação encerra as sessões antes e depois de trocar a senha. Só o segundo encerramento gera o aviso; uma senha recusada não gera nenhum, e a recuperação nunca gera também o de sessões encerradas.
+- **Data de referência.** O dia do evento no fuso do perfil. Sem linha de perfil, vale `America/Sao_Paulo`, o padrão do próprio perfil.
+- **Abertura.** O alvo é `{ "kind": "security" }`, sem identificador: leva à página de acesso e segurança do titular.
+- **Limite.** Se a última transação da recuperação falha, a senha já foi trocada no provedor, não há aviso e a API responde 503, como antes. O provedor não participa da transação. O mesmo ocorre se ele aplicar a troca, mas a resposta não chegar.
+- **Falha ao gravar o aviso.** Ela desfaz "encerrar todas as sessões", e o titular recebe um erro. Na recuperação de senha, o primeiro encerramento não depende do aviso.
+
 ### Preferências e auditoria
 
 - Sem linha gravada, os quatro tipos estão ligados, na versão 1. `PUT` exige `If-Match`: 428 sem o cabeçalho e 409 com versão antiga, como nas recorrências (ADR-045). Um pedido que cite `security` é recusado.
@@ -60,9 +74,15 @@ A verificação de hora em hora da ADR-068 chama `ClearNotificationMarkUseCase` 
 ## Consequências
 
 - Um aviso por evento, mesmo com repetição, concorrência ou depois da retenção.
-- Criar um tipo ou gatilho exige migração, por causa das listas fechadas no banco. O primeiro aviso de segurança depende da lista ainda não aprovada.
+- Criar um tipo ou gatilho exige migração, por causa das listas fechadas no banco.
 - Entre os 90 dias e a próxima limpeza, o aviso continua visível.
 - **Implantação:** aplicar a migração `20261222170000_notifications` antes da nova versão da API. Ela só cria tabelas.
+- **Implantação dos avisos de segurança.** A API anterior não conhece os gatilhos novos, e um só aviso desses faz falhar a lista inteira do titular. O aviso só aparece quando um worker o entrega, e o worker anterior também entrega. A ordem é:
+  1. aplicar a migração `20261224110000_security_notices`, que só amplia a lista aceita;
+  2. parar o worker;
+  3. publicar o web e trocar todas as instâncias da API;
+  4. iniciar o novo worker. Até lá, as marcas e os jobs esperam no banco.
+- **Voltar a versão da API** depois de um aviso de segurança entregue faz falhar a lista desse titular. Nesse caso, corrigir com uma nova versão, sem voltar.
 - **Para a US-101:** a eliminação da conta deve apagar, nesta ordem, avisos, marcas, preferências e alterações de preferência.
 
 ## Alternativas consideradas
@@ -77,4 +97,4 @@ A verificação de hora em hora da ADR-068 chama `ClearNotificationMarkUseCase` 
 
 RF-085 a RF-087; RN-001, RN-054 a RN-056; CA-026; INV-036, INV-042, INV-044; ADR-036, ADR-045, ADR-053, ADR-054, ADR-065, ADR-068; US-063, US-086, US-087, US-101.
 
-Testes: `notification.spec.ts`, `deliver-notification.spec.ts`, `notification-center.spec.ts`, `notification-preferences.spec.ts`, `prisma-notification-repository.integration.spec.ts` (concorrência, reversão de marca e job, tipo desligado, 90 dias exatos, marca após a limpeza, isolamento e corrida de preferência em PostgreSQL), `notification-http.e2e.spec.ts` e `notifications.integration.spec.ts` do worker (job repetido, recuperação e limpeza).
+Testes: `notification.spec.ts`, `deliver-notification.spec.ts`, `notification-center.spec.ts`, `notification-preferences.spec.ts`, `prisma-notification-repository.integration.spec.ts` (concorrência, reversão de marca e job, tipo desligado, 90 dias exatos, marca após a limpeza, isolamento e corrida de preferência em PostgreSQL), `notification-http.e2e.spec.ts` e `notifications.integration.spec.ts` do worker (job repetido, recuperação e limpeza). Avisos de segurança: `opaque-session.spec.ts`, `supabase-password-recovery-completion.gateway.spec.ts`, `prisma-opaque-session-repository.integration.spec.ts` e `notifications.integration.spec.ts` da API.

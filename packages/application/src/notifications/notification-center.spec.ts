@@ -221,6 +221,20 @@ describe('OpenNotificationTargetUseCase', () => {
     [{ goalId: id(6), kind: 'goal' }, { goalId: id(6) }],
   ];
 
+  it('leads a security notice to the security page, without identifiers', async () => {
+    const source: NotificationSource = {
+      kind: 'security_event',
+      securityEventId: id(8),
+    };
+    await expect(open(source, records().sources)).resolves.toEqual({
+      status: 'available',
+      target: { kind: 'security' },
+    });
+    await expect(
+      open(source, records().sources, 'another-owner'),
+    ).rejects.toBeInstanceOf(NotificationNotFoundError);
+  });
+
   it.each(available)('resolves %j to identifiers', async (source, ids) => {
     await expect(open(source, records().sources)).resolves.toEqual({
       status: 'available',

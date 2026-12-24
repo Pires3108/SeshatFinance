@@ -159,7 +159,9 @@ export type NotificationTarget =
       occurrenceId: string | null;
     }>
   | Readonly<{ kind: 'forecast_event'; eventId: string; occurrenceId: string }>
-  | Readonly<{ kind: 'goal'; goalId: string }>;
+  | Readonly<{ kind: 'goal'; goalId: string }>
+  /** The access and security page of the user; it names no event. */
+  | Readonly<{ kind: 'security' }>;
 
 /** `unavailable` does not say what the record was, nor why (ADR-054). */
 export type NotificationTargetResult =
@@ -265,6 +267,9 @@ export class OpenNotificationTargetUseCase {
         );
         return goal === null ? null : { goalId: goal.id, kind: source.kind };
       }
+      case 'security_event':
+        // No record of another module is behind it, and the page is its own.
+        return { kind: 'security' };
     }
   }
 }

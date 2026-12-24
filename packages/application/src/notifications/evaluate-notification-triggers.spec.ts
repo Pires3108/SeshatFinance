@@ -17,6 +17,7 @@ import {
   type OpenNotificationMark,
 } from './evaluate-notification-triggers.js';
 import type {
+  DetectedNotificationCondition,
   NotificationCondition,
   NotificationConditionSource,
 } from './notification-condition-sources.js';
@@ -36,6 +37,22 @@ const negative = (value: number, on: string): NotificationCondition => ({
   source: { accountId: id(value), kind: 'account' },
   trigger: 'balance_negative',
 });
+const overdue = (
+  rule: number,
+  on: string,
+  silent = false,
+): DetectedNotificationCondition => {
+  const condition: NotificationCondition = {
+    referenceDate: CivilDate.parse(on),
+    source: {
+      kind: 'recurrence_occurrence',
+      ruleId: id(rule),
+      scheduledOn: CivilDate.parse(on),
+    },
+    trigger: 'obligation_overdue',
+  };
+  return silent ? { ...condition, silent: true } : condition;
+};
 const nameOf = ({
   referenceDate,
   source,
@@ -45,7 +62,7 @@ const nameOf = ({
 
 /** One type of condition whose records the test sets by hand. */
 class FakeSource implements NotificationConditionSource {
-  public holding: NotificationCondition[] = [];
+  public holding: DetectedNotificationCondition[] = [];
   public failed = 0;
   public broken = false;
   public readonly states = new Map<string, NotificationConditionState>();
@@ -74,6 +91,7 @@ class FakeSource implements NotificationConditionSource {
 describe('EvaluateNotificationTriggersUseCase', () => {
   let goals: FakeSource;
   let balances: FakeSource;
+  let obligations: FakeSource;
   let open: OpenNotificationMark[];
   let launch: NotificationType[];
   let failedRuns: NotificationType[];
@@ -85,6 +103,7 @@ describe('EvaluateNotificationTriggersUseCase', () => {
   beforeEach(() => {
     goals = new FakeSource('goal');
     balances = new FakeSource('negative_balance');
+    obligations = new FakeSource('obligation');
     open = [];
     launch = [];
     failedRuns = [];
@@ -130,7 +149,7 @@ describe('EvaluateNotificationTriggersUseCase', () => {
               .slice(0, limit),
           ),
       },
-      [balances, goals],
+      [balances, obligations, goals],
       {
         execute: (command) => {
           if (nameOf(command) === refused)
@@ -256,6 +275,115 @@ describe('EvaluateNotificationTriggersUseCase', () => {
     for (const mark of open) goals.states.set(nameOf(mark), 'unknown');
     await run({}, () => goals.checked.length >= 1);
     expect(goals.checked).toHaveLength(1);
+  });
+
+  describe('with several overdue dates of one recurrence', () => {
+    const done = (): readonly string[] =>
+      recorded.map(
+        (command) =>
+          `${nameOf(command)} ${command.silent === true ? 'silent' : 'notice'}`,
+      );
+    /** What the runs recorded is what the next one finds. */
+    const keepMarks = (): void => {
+      open = recorded.map(({ referenceDate, source, trigger }, index) => ({
+        id: id(index + 1),
+        referenceDate,
+        source,
+        trigger,
+      }));
+    };
+
+    beforeEach(() => {
+      obligations.holding = [
+        overdue(1, '2026-12-03'),
+        overdue(2, '2026-12-01'),
+        overdue(1, '2026-12-01', true),
+        overdue(1, '2026-12-02', true),
+      ];
+    });
+
+    it('records the silent dates before any notice', async () => {
+      await expect(run()).resolves.toMatchObject({ failures: {}, recorded: 4 });
+      expect(done()).toEqual([
+        '00000001 2026-12-01 silent',
+        '00000001 2026-12-02 silent',
+        '00000001 2026-12-03 notice',
+        '00000002 2026-12-01 notice',
+      ]);
+    });
+
+    const splits: readonly (readonly [
+      name: string,
+      limits: Partial<NotificationEvaluationLimits>,
+      shouldStop: () => boolean,
+    ])[] = [
+      ['the limit', { newMarks: 2 }, (): boolean => false],
+      ['a stop', {}, (): boolean => recorded.length >= 2],
+    ];
+    it.each(splits)(
+      'gives the same result split by %s',
+      async (_name, limits, stop) => {
+        await run(limits, stop);
+        expect(done()).toEqual([
+          '00000001 2026-12-01 silent',
+          '00000001 2026-12-02 silent',
+        ]);
+        keepMarks();
+        await run();
+        expect(done().slice(2)).toEqual([
+          '00000001 2026-12-03 notice',
+          '00000002 2026-12-01 notice',
+        ]);
+        keepMarks();
+        await expect(run()).resolves.toMatchObject({ recorded: 0 });
+      },
+    );
+
+    it('holds back only the notice of a rule whose silent date failed', async () => {
+      refused = nameOf(overdue(1, '2026-12-01'));
+      await expect(run()).resolves.toMatchObject({
+        failures: { obligation: 1 },
+        recorded: 2,
+      });
+      expect(done()).toEqual([
+        '00000001 2026-12-02 silent',
+        '00000002 2026-12-01 notice',
+      ]);
+      keepMarks();
+      refused = null;
+      await run();
+      expect(done().slice(2)).toEqual([
+        '00000001 2026-12-01 silent',
+        '00000001 2026-12-03 notice',
+      ]);
+    });
+
+    it('gives no late notice when the latest one is resolved', async () => {
+      await run();
+      keepMarks();
+      // The second date is now the latest pending one.
+      obligations.holding = [
+        overdue(2, '2026-12-01'),
+        overdue(1, '2026-12-01', true),
+        overdue(1, '2026-12-02'),
+      ];
+      obligations.states.set(nameOf(overdue(1, '2026-12-03')), 'ended');
+      await expect(run()).resolves.toMatchObject({ ended: 1, recorded: 0 });
+    });
+
+    it('notifies a date that falls due later', async () => {
+      await run();
+      keepMarks();
+      obligations.holding = [
+        overdue(2, '2026-12-01'),
+        overdue(1, '2026-12-01', true),
+        overdue(1, '2026-12-02', true),
+        overdue(1, '2026-12-03', true),
+        overdue(1, '2026-12-04'),
+      ];
+      await run();
+      expect(done().slice(4)).toEqual(['00000001 2026-12-04 notice']);
+    });
   });
 
   describe('at the launch', () => {

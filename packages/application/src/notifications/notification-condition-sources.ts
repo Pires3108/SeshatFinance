@@ -55,9 +55,16 @@ export type NotificationCondition = Readonly<
   Pick<NotificationMarkKey, 'trigger' | 'source' | 'referenceDate'>
 >;
 
+/**
+ * A condition that holds now. `silent`: it is recorded without a notice,
+ * because a later one of the same record speaks for it (ADR-068).
+ */
+export type DetectedNotificationCondition = NotificationCondition &
+  Readonly<{ silent?: true }>;
+
 export type DetectedNotificationConditions = Readonly<{
   /** Conditions that hold now. */
-  conditions: readonly NotificationCondition[];
+  conditions: readonly DetectedNotificationCondition[];
   /** Records that could not be read; their conditions are unknown. */
   failed: number;
 }>;
@@ -256,7 +263,7 @@ export class ObligationConditionSource implements NotificationConditionSource {
       1,
       Math.floor(STEP_RULE_DAYS / Math.max(1, rules.length)),
     );
-    const found = new Map<string, NotificationCondition>();
+    const found = new Map<string, PlacedCondition>();
     for (
       let start = from;
       start.compare(toExclusive) < 0;
@@ -268,14 +275,19 @@ export class ObligationConditionSource implements NotificationConditionSource {
         toExclusive: end.compare(toExclusive) < 0 ? end : toExclusive,
       };
       for (const item of await this.pending(ownerId, rules, window)) {
-        const age =
-          now.getTime() - occurrenceDueInstant(item.occurrence).getTime();
+        const dueAt = occurrenceDueInstant(item.occurrence).getTime();
         const condition = conditionOf(item, now);
-        if (condition !== null && age <= OVERDUE_DETECTION_DAYS * DAY_MS)
-          found.set(item.occurrence.id, condition);
+        if (
+          condition !== null &&
+          now.getTime() - dueAt <= OVERDUE_DETECTION_DAYS * DAY_MS
+        )
+          found.set(item.occurrence.id, { condition, dueAt });
       }
     }
-    return { conditions: [...found.values()], failed: 0 };
+    return {
+      conditions: silenceEarlierOverdue([...found.values()]),
+      failed: 0,
+    };
   }
 
   public async check(
@@ -454,6 +466,46 @@ export class GoalDeadlineConditionSource implements NotificationConditionSource 
       today: await this.calendar.today(ownerId),
     });
   }
+}
+
+type PlacedCondition = Readonly<{
+  condition: NotificationCondition;
+  /** When the occurrence falls due, in epoch milliseconds. */
+  dueAt: number;
+}>;
+
+/**
+ * Of the overdue dates of one recurrence, only the latest notifies: the
+ * others are recorded in silence (ADR-068). It looks at what holds, never at
+ * the marks, so splitting the work over several runs changes nothing. This is
+ * the only place that decides it.
+ */
+function silenceEarlierOverdue(
+  found: readonly PlacedCondition[],
+): readonly DetectedNotificationCondition[] {
+  const latest = new Map<string, number>();
+  for (const { condition, dueAt } of found) {
+    const series = overdueSeriesOf(condition);
+    if (series !== null)
+      latest.set(series, Math.max(dueAt, latest.get(series) ?? dueAt));
+  }
+  return found.map(({ condition, dueAt }): DetectedNotificationCondition => {
+    const series = overdueSeriesOf(condition);
+    return series !== null && dueAt < (latest.get(series) ?? dueAt)
+      ? { ...condition, silent: true }
+      : condition;
+  });
+}
+
+/** The rule of an overdue occurrence; null for any other condition. */
+export function overdueSeriesOf({
+  source,
+  trigger,
+}: NotificationCondition): string | null {
+  return trigger === 'obligation_overdue' &&
+    source.kind === 'recurrence_occurrence'
+    ? source.ruleId
+    : null;
 }
 
 function conditionOf(

@@ -207,8 +207,10 @@ export function NotificationPreferencesForm(): ReactNode {
             })}
           </fieldset>
           <p>
-            <strong>Segurança: sempre ligada.</strong> Notificações de segurança
-            não podem ser desligadas.
+            <strong>Segurança: sempre ligada.</strong> Você recebe uma
+            notificação quando a senha da sua conta é alterada e quando todas as
+            sessões são encerradas de uma vez. Notificações de segurança não
+            podem ser desligadas.
           </p>
           <p className="field-note" id="notification-types-note">
             Desligar um tipo mantém as notificações que você já tem. Ligar de

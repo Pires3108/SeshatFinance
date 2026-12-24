@@ -3,6 +3,7 @@ import {
   InvalidRecoveryTokenError,
   PasswordRejectedError,
   type PasswordRecoveryCompletionGateway,
+  type RecoverySessionRevocation,
 } from '@seshat/application';
 import { z } from 'zod';
 
@@ -41,7 +42,7 @@ export class SupabasePasswordRecoveryCompletionGateway implements PasswordRecove
   public async complete(
     tokenHash: string,
     password: string,
-    revokeSessions: (userId: string) => Promise<void>,
+    revokeSessions: RecoverySessionRevocation,
     runExclusive: (email: string, action: () => Promise<void>) => Promise<void>,
     checkPassword: () => Promise<void>,
   ): Promise<void> {
@@ -67,7 +68,7 @@ export class SupabasePasswordRecoveryCompletionGateway implements PasswordRecove
       // The same per-email lock covers login authentication and session issuance.
       // Revoke before changing the credential so a database outage fails closed.
       await checkPassword();
-      await revokeSessions(user.data.id);
+      await revokeSessions.beforeChange(user.data.id);
       let result: Awaited<ReturnType<typeof client.auth.updateUser>>;
       try {
         result = await client.auth.updateUser({ password });
@@ -83,7 +84,7 @@ export class SupabasePasswordRecoveryCompletionGateway implements PasswordRecove
           throw new PasswordRejectedError();
         throw new IdentityProviderUnavailableError();
       }
-      await revokeSessions(user.data.id);
+      await revokeSessions.afterChange(user.data.id);
     });
   }
 }
