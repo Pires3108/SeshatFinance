@@ -139,6 +139,32 @@ describe('Inter account PDF', () => {
     expect(unproven.bankTemplate?.balanceCheck.result).toBe('mismatched');
   });
 
+  it('takes the oldest value off its line only when the rest of the page is proven', () => {
+    const page = (closing: string): PrintedText[] => [
+      ...cover(),
+      day(130, '4 de Dezembro de 2026', '100,00'),
+      ...titles(130),
+      entry(150, received),
+      ...values(143, 'R$ 100,00', 'R$ 100,00'),
+      day(176, '5 de Dezembro de 2026', closing),
+      entry(196, sent),
+      ...values(189, '-R$ 30,00', 'R$ 70,00'),
+    ];
+    expect(facts(read(page('70,00')))).toMatchObject([
+      { amount: '100.00' },
+      { amount: '-30.00' },
+    ]);
+    // Its own day closes right, which says nothing about its value.
+    expect(facts(read(page('71,00')))[0]).toMatchObject({
+      amount: null,
+      issues: ['ambiguous_amount'],
+    });
+    const alone = read(page('70,00').slice(0, -4));
+    expect(facts(alone)).toMatchObject([
+      { amount: null, issues: ['ambiguous_amount'] },
+    ]);
+  });
+
   it('gives no value to any row of a page that lacks one', () => {
     const result = read([
       ...cover(),

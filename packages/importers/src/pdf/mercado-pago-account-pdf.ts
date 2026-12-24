@@ -139,6 +139,8 @@ export const mercadoPagoAccountPdf: PdfBankTemplate = {
       for (const line of page.lines) {
         if (columnTitles(line) !== null) {
           started = true;
+          // Every page may print the end of the statement before its foot.
+          ended = false;
           // Whatever was above the titles of a later page is its header.
           if (rows.length === 0 && pageValues.length === 0) texts.length = 0;
           continue;
@@ -149,7 +151,8 @@ export const mercadoPagoAccountPdf: PdfBankTemplate = {
           continue;
         }
         if (ended) {
-          leftOut.add(line, mayBeMovement(line));
+          // The next page may repeat the box of totals.
+          if (!readTotals(line, {})) leftOut.add(line, mayBeMovement(line));
           continue;
         }
         if (

@@ -139,6 +139,31 @@ describe('Nubank account PDF', () => {
     expect(result.document?.notices ?? []).toEqual([]);
   });
 
+  it.each(['NU PAGAMENTOS - IP Agência: 1', 'CNPJ 00.000.000/0000-00'])(
+    'does not take a wrapped description for the footer: %s',
+    (wrapped) => {
+      const [first, second] = statement();
+      const result = read(
+        first.flatMap((text) =>
+          text.text === 'Origem Sintetica'
+            ? [text, { text: wrapped, x: DETAIL, y: 231 }]
+            : [text],
+        ),
+        second,
+      );
+      expect(result.rows.map(({ amount }) => amount)).toEqual([
+        '100.00',
+        '-15.00',
+        '-25.00',
+        '-5.00',
+      ]);
+      expect(result.rows[0]?.description).toBe(
+        `${received} - Origem Sintetica ${wrapped}`,
+      );
+      expect(result.bankTemplate?.balanceCheck.result).toBe('matched');
+    },
+  );
+
   it('tells of the net yield, which no movement shows', () => {
     const result = read(
       ...statement({ ...noYield, closing: '65,07', yield: '+0,07' }),

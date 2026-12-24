@@ -83,6 +83,14 @@ const namesCurrency = (line: PdfLine): boolean =>
 const opensMovements = (line: PdfLine): boolean =>
   startsWith(line, /^movimentacoes$/u);
 
+/**
+ * The footer starts at the page margin. At the details column the same words
+ * are the bank of a transfer, on a wrapped line.
+ */
+const isFooter = (line: PdfLine, typeLeft: number): boolean =>
+  (line.cells[0]?.left ?? typeLeft) < typeLeft - TYPE_REACH &&
+  startsWith(line, footer);
+
 function fits(slot: Slot, value: PlacedMoney): boolean {
   const { sign } = value.money;
   if (slot.kind === 'movement') return sign === null;
@@ -203,7 +211,7 @@ export const nubankAccountPdf: PdfBankTemplate = {
             ?.left ?? null);
 
       for (const line of page.lines) {
-        ended ||= inside && startsWith(line, footer);
+        ended ||= inside && isFooter(line, typeLeft);
         const isValue = (cell: PdfCell): boolean => {
           const money = readMoney(cell.text);
           return (

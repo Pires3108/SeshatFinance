@@ -161,9 +161,9 @@ export function readBalancedTable(
     finalBalance === null || balanced[latest]?.balance === finalBalance;
   if (endsRight && finalBalance !== null) closed += 1;
   else if (!endsRight && entries.length > 0) wrong.add(latest);
+  const oldest = newestFirst ? entries.length - 1 : 0;
   for (const [group, members] of groups) {
     // Only the oldest row may have nothing to be compared with.
-    const oldest = newestFirst ? entries.length - 1 : 0;
     const follows = members.every(
       (index) =>
         steps[index] === 'matched' ||
@@ -181,11 +181,25 @@ export function readBalancedTable(
     } else proven.add(group);
   }
 
+  // Nothing printed before the oldest row checks its value. Off its line, it
+  // is only its own when every other value of the page is proven.
+  const isProven = (index: number): boolean => {
+    const group = entries[index]?.anchor.group ?? null;
+    return group !== null && proven.has(group);
+  };
+  const others = entries.flatMap(({ page }, index) =>
+    index !== oldest && page === entries[oldest]?.page ? [index] : [],
+  );
+  const oldestProven =
+    steps[oldest] === 'matched' ||
+    (others.length > 0 &&
+      others.every((index) => steps[index] === 'matched' && isProven(index)));
+
   const unpairedBalances = entries.some(({ withoutBalance }) => withoutBalance);
   const amounts: (bigint | null)[] = [];
   const rows = entries.map(({ anchor, displaced, page, value }, index) => {
     const unproven =
-      displaced && (anchor.group === null || !proven.has(anchor.group));
+      displaced && (!isProven(index) || (index === oldest && !oldestProven));
     const amount = unproven ? null : (balanced[index]?.amount ?? null);
     amounts.push(amount);
     if (amount === null) wrong.add(index);

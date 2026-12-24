@@ -129,6 +129,31 @@ describe('Mercado Pago account PDF', () => {
     }
   });
 
+  it('goes on when the titles come back after a printed end', () => {
+    const result = read(
+      [
+        ...cover(totals),
+        ...titles(150),
+        ...row(180, '30-12-2026', first),
+        ...values(180, '100,00', '110,00'),
+        ...footer(330),
+      ],
+      [
+        ...cover(totals),
+        ...titles(150),
+        ...row(180, '31-12-2026', second),
+        ...values(180, '-45,00', '65,00'),
+        ...footer(330),
+      ],
+    );
+    expect(result.rows.map(({ amount }) => amount)).toEqual([
+      '100.00',
+      '-45.00',
+    ]);
+    expect(result.bankTemplate?.balanceCheck.result).toBe('matched');
+    expect(result.document?.notices).toEqual([]);
+  });
+
   const displaced = (value: string, closing = '65,00'): PrintedText[] => [
     ...cover({ ...totals, closing }),
     ...titles(150),
