@@ -882,6 +882,98 @@ describe('notification triggers through the worker (US-087, ADR-068)', () => {
     );
   });
 
+  async function setRuleLifecycle(
+    ruleId: string,
+    lifecycle: 'active' | 'trashed',
+  ): Promise<void> {
+    await client.$executeRaw`
+      UPDATE recurrence_rules SET lifecycle = ${lifecycle}
+      WHERE id = ${ruleId}::uuid`;
+  }
+
+  it('gives one notice, of the latest date, for a recurrence restored with several overdue', async () => {
+    const holder = await createHolder();
+    const { ownerId } = holder;
+    now = registration;
+    const ruleId = await createRule(ownerId, { frequency: 'daily' });
+    now = start;
+    const overdue = async (): Promise<readonly string[]> =>
+      (await marksOf(ownerId))
+        .filter((mark) => mark.startsWith(`obligation_overdue ${ruleId}`))
+        .map((mark) => mark.split(' ').slice(2).join(' '));
+    const notices = async (): Promise<readonly string[]> =>
+      (
+        await client.notification.findMany({
+          orderBy: { referenceDate: 'asc' },
+          where: {
+            ownerId,
+            sourceId: { startsWith: ruleId },
+            trigger: 'obligation_overdue',
+          },
+        })
+      ).map(({ referenceDate }) => referenceDate.toISOString().slice(0, 10));
+
+    await setRuleLifecycle(ruleId, 'trashed');
+    await check();
+    expect((await marksOf(ownerId)).join()).not.toContain(ruleId);
+
+    now = new Date('2026-06-15T15:00:00.000Z');
+    await setRuleLifecycle(ruleId, 'active');
+    const earlier = ['09', '10', '11', '12', '13'].map(
+      (day) => `2026-06-${day} suppressed`,
+    );
+    for (let run = 0; run < 2; run += 1) {
+      await check();
+      await deliver();
+      expect(await overdue()).toEqual([...earlier, '2026-06-14 delivered']);
+      expect(await notices()).toEqual(['2026-06-14']);
+    }
+
+    // The 13th is now the latest pending date, and stays silent.
+    await discard({ ...holder, ruleId }, '2026-06-14');
+    await check();
+    await deliver();
+    expect(await overdue()).toEqual([...earlier, '2026-06-14 delivered ended']);
+    expect(await notices()).toEqual(['2026-06-14']);
+
+    // A date that falls due later notifies, with the others still pending.
+    now = new Date('2026-06-16T15:00:00.000Z');
+    await check();
+    await deliver();
+    expect(await notices()).toEqual(['2026-06-14', '2026-06-15']);
+  });
+
+  it('gives the same single notices when the limit of marks splits the work', async () => {
+    const { ownerId } = await createHolder();
+    now = registration;
+    const ruleIds: string[] = [];
+    for (let rule = 0; rule < 3; rule += 1)
+      ruleIds.push(await createRule(ownerId, { frequency: 'daily' }));
+    // 90 overdue dates of each rule, above the 200 marks of one check.
+    now = new Date('2026-09-15T15:00:00.000Z');
+    const overdue = async (): Promise<readonly string[]> =>
+      (await marksOf(ownerId)).filter((mark) =>
+        ruleIds.some((id) => mark.startsWith(`obligation_overdue ${id}`)),
+      );
+    await check();
+    const first = await overdue();
+    expect(first.length).toBeGreaterThan(100);
+    expect(first.length).toBeLessThan(270);
+    expect(first.every((mark) => mark.endsWith(' suppressed'))).toBe(true);
+
+    await check();
+    await deliver();
+    await check();
+    await deliver();
+    const all = await overdue();
+    expect(all).toHaveLength(270);
+    expect(all.filter((mark) => !mark.endsWith(' suppressed'))).toEqual(
+      ruleIds
+        .map((id) => `obligation_overdue ${id}.2026-09-14 2026-09-14 delivered`)
+        .sort(),
+    );
+  });
+
   it('keeps the marks of records in the trash until they are eliminated', async () => {
     const holder = await createHolder();
     await check();
