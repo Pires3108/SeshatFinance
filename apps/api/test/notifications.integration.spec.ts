@@ -600,7 +600,9 @@ describe('US-086 notification center across HTTP and PostgreSQL', () => {
     );
     expect(off.statusCode).toBe(200);
 
-    const silenced = await trigger(owner, sources.goal);
+    // One date for both calls, so midnight between them changes nothing.
+    const today = daysFromToday(0);
+    const silenced = await trigger(owner, sources.goal, today);
     expect(silenced.state).toBe('suppressed');
     expect(await deliver.execute(silenced.markId)).toBe('suppressed');
     // A type still on, and another user, are not affected.
@@ -614,7 +616,7 @@ describe('US-086 notification center across HTTP and PostgreSQL', () => {
 
     const on = await putPreferences(owner, allTypes, '"2"');
     expect(on.statusCode).toBe(200);
-    expect(await trigger(owner, sources.goal)).toMatchObject({
+    expect(await trigger(owner, sources.goal, today)).toMatchObject({
       created: false,
       state: 'suppressed',
     });

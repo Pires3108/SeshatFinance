@@ -680,6 +680,39 @@ test.describe('with route fixtures', () => {
     await expect(failure).toHaveCount(0);
   });
 
+  test('a late first count does not replace the newer one', async ({
+    page,
+  }) => {
+    await mockServer(page);
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let requests = 0;
+    let counted = false;
+    await page.route('**/api/notifications/unread-count', async (route) => {
+      requests += 1;
+      // The dev server mounts twice: every count before the reading is old.
+      const old = !counted;
+      if (old) await held;
+      await route
+        .fulfill({ json: { unread: old ? 2 : 1 } })
+        .catch(() => undefined);
+    });
+    await openCenter(page);
+    await expect.poll(() => requests).toBeGreaterThan(0);
+    counted = true;
+    await readButton(cards(page).first()).click();
+    await expect(panel(page)).toContainText('1 notificação não lida.');
+
+    const late = page.waitForResponse('**/api/notifications/unread-count');
+    release();
+    await late;
+    // Gives a wrong update the time to appear.
+    await page.waitForTimeout(500);
+    await expect(panel(page)).toContainText('1 notificação não lida.');
+  });
+
   test('removes a notification that no longer exists', async ({ page }) => {
     const server = await mockServer(page);
     await openCenter(page);

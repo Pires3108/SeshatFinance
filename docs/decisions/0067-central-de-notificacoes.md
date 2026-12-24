@@ -23,7 +23,7 @@ Quatro tipos, antecedência de 3 dias, estados não lida e lida, retenção de 9
 - **Entrega.** Um único comando muda a marca de `pending` para `delivered` e cria o aviso na mesma transação. Repetições e execuções simultâneas geram um só aviso. A garantia está nessas tabelas, não na fila, que apaga a própria chave de deduplicação (ADR-053).
 - **Job.** Uma marca pendente cria, na mesma transação, o job `notification.deliver.v1`, cujo único dado é o id da marca. Marca suprimida não cria job. Se a transação falha, não ficam nem marca nem job.
 - **Isolamento.** As escritas usam Read Committed, chaves únicas e atualizações condicionais. Nenhuma precisa ser repetida por falha de serialização.
-- **Limites de tempo.** A transação de entrega espera até 2 s por conexão, e o Prisma a desfaz depois de 5 s. Esse limite não interrompe um comando já preso no banco; nesse caso valem o limite do job e a saída do processo (ADR-053). O job tem 30 s por tentativa, acima da soma de 7 s. O handler abre a transação logo no início e não começa se já foi abortado.
+- **Limites de tempo.** A transação de entrega espera até 2 s por conexão, e o Prisma a desfaz depois de 5 s. Esse limite não interrompe um comando já preso no banco; no job, valem então o limite dele e a saída do processo (ADR-053). A recuperação e a limpeza de hora em hora não têm essa proteção: um comando preso nelas as suspende até o worker reiniciar. O job tem 30 s por tentativa, acima da soma de 7 s. O handler abre a transação logo no início e não começa se já foi abortado.
 - **Texto.** Não é gravado. A API devolve tipo, gatilho e data; o web monta o texto em pt-BR.
 
 ### Quando a condição termina
