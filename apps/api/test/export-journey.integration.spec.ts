@@ -209,7 +209,10 @@ describe('US-085 export journey', () => {
     expect(file.body).not.toContain('Etiqueta alheia');
     expect(Buffer.byteLength(file.body)).toBe(status.sizeBytes);
     // INV-041: each step has its event, with the correlation of its request.
-    const { rows } = await sql.query<{ action: string; correlation: string }>(
+    const { rows } = await sql.query<{
+      action: string;
+      correlation: string | null;
+    }>(
       `SELECT action, correlation_id AS correlation FROM security_events
        WHERE user_id = $1 AND export_id = $2 ORDER BY occurred_at, action DESC`,
       [owner, id],

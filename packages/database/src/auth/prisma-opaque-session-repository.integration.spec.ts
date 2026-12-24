@@ -517,6 +517,7 @@ describe('PrismaOpaqueSessionRepository', () => {
     expect(columns.rows.map((row) => row.column_name)).toEqual([
       'action',
       'correlation_id',
+      'export_id',
       'id',
       'occurred_at',
       'result',

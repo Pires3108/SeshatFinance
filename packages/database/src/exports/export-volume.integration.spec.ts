@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 
 import {
+  ExportAuditEvents,
   exportGenerationJob,
   GenerateExportUseCase,
   JobFactory,
@@ -96,6 +97,9 @@ describe('export of 100,000 records (US-085, RNF-011)', () => {
         new JobFactory(clock, identifiers),
         clock,
         identifiers,
+        new ExportAuditEvents(identifiers, {
+          currentCorrelationId: () => null,
+        }),
       ).execute({
         format,
         idempotencyKey: randomUUID(),
