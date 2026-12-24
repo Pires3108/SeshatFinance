@@ -2468,7 +2468,8 @@ export type paths = {
         readonly get: operations["ExportController_get"];
         readonly put?: never;
         readonly post?: never;
-        readonly delete?: never;
+        /** Delete an export and its file, in any state, before it expires */
+        readonly delete: operations["ExportController_remove"];
         readonly options?: never;
         readonly head?: never;
         readonly patch?: never;
@@ -19078,7 +19079,7 @@ export interface operations {
                                  */
                                 readonly from: string | null;
                                 /** @description Data sets of the export contract v1 (ADR-060). */
-                                readonly sets: readonly ("user_profile" | "time_zone_changes" | "holiday_settings" | "declared_holidays" | "manual_exchange_quotes" | "counterparties" | "categories" | "tags" | "cost_centers" | "accounts" | "account_reserves" | "credit_cards" | "import_mapping_templates" | "import_batches" | "transactions" | "transfers" | "balance_adjustments" | "refund_links" | "card_purchases" | "card_installment_plans" | "card_installments" | "card_installment_plan_changes" | "card_invoices" | "invoice_settlements" | "loans" | "loan_installments" | "loan_events" | "goals" | "goal_account_links" | "goal_contributions" | "budgets" | "budget_limits" | "investments" | "investment_events" | "investment_current_values" | "recurrence_rules" | "recurrence_rule_versions" | "forecast_events" | "forecast_occurrence_resolutions" | "forecast_scenarios" | "forecast_scenario_revisions")[];
+                                readonly sets: readonly ("user_profile" | "time_zone_changes" | "holiday_settings" | "declared_holidays" | "notification_preferences" | "manual_exchange_quotes" | "counterparties" | "categories" | "tags" | "cost_centers" | "accounts" | "account_reserves" | "credit_cards" | "import_mapping_templates" | "import_batches" | "transactions" | "transfers" | "balance_adjustments" | "refund_links" | "card_purchases" | "card_installment_plans" | "card_installments" | "card_installment_plan_changes" | "card_invoices" | "invoice_settlements" | "loans" | "loan_installments" | "loan_events" | "goals" | "goal_account_links" | "goal_contributions" | "budgets" | "budget_limits" | "investments" | "investment_events" | "investment_current_values" | "recurrence_rules" | "recurrence_rule_versions" | "forecast_events" | "forecast_occurrence_resolutions" | "forecast_scenarios" | "forecast_scenario_revisions")[];
                                 /** @description Default: active and archived. The trash only on request. */
                                 readonly states: readonly ("active" | "archived" | "trashed")[];
                                 /** @description IANA name. */
@@ -19142,7 +19143,7 @@ export interface operations {
                      */
                     readonly from?: string | null;
                     /** @description Data sets of the export contract v1 (ADR-060). */
-                    readonly sets: readonly ("user_profile" | "time_zone_changes" | "holiday_settings" | "declared_holidays" | "manual_exchange_quotes" | "counterparties" | "categories" | "tags" | "cost_centers" | "accounts" | "account_reserves" | "credit_cards" | "import_mapping_templates" | "import_batches" | "transactions" | "transfers" | "balance_adjustments" | "refund_links" | "card_purchases" | "card_installment_plans" | "card_installments" | "card_installment_plan_changes" | "card_invoices" | "invoice_settlements" | "loans" | "loan_installments" | "loan_events" | "goals" | "goal_account_links" | "goal_contributions" | "budgets" | "budget_limits" | "investments" | "investment_events" | "investment_current_values" | "recurrence_rules" | "recurrence_rule_versions" | "forecast_events" | "forecast_occurrence_resolutions" | "forecast_scenarios" | "forecast_scenario_revisions")[];
+                    readonly sets: readonly ("user_profile" | "time_zone_changes" | "holiday_settings" | "declared_holidays" | "notification_preferences" | "manual_exchange_quotes" | "counterparties" | "categories" | "tags" | "cost_centers" | "accounts" | "account_reserves" | "credit_cards" | "import_mapping_templates" | "import_batches" | "transactions" | "transfers" | "balance_adjustments" | "refund_links" | "card_purchases" | "card_installment_plans" | "card_installments" | "card_installment_plan_changes" | "card_invoices" | "invoice_settlements" | "loans" | "loan_installments" | "loan_events" | "goals" | "goal_account_links" | "goal_contributions" | "budgets" | "budget_limits" | "investments" | "investment_events" | "investment_current_values" | "recurrence_rules" | "recurrence_rule_versions" | "forecast_events" | "forecast_occurrence_resolutions" | "forecast_scenarios" | "forecast_scenario_revisions")[];
                     /** @description Default: active and archived. The trash only on request. */
                     readonly states?: readonly ("active" | "archived" | "trashed")[];
                     /** @description IANA name. */
@@ -19199,7 +19200,7 @@ export interface operations {
                              */
                             readonly from: string | null;
                             /** @description Data sets of the export contract v1 (ADR-060). */
-                            readonly sets: readonly ("user_profile" | "time_zone_changes" | "holiday_settings" | "declared_holidays" | "manual_exchange_quotes" | "counterparties" | "categories" | "tags" | "cost_centers" | "accounts" | "account_reserves" | "credit_cards" | "import_mapping_templates" | "import_batches" | "transactions" | "transfers" | "balance_adjustments" | "refund_links" | "card_purchases" | "card_installment_plans" | "card_installments" | "card_installment_plan_changes" | "card_invoices" | "invoice_settlements" | "loans" | "loan_installments" | "loan_events" | "goals" | "goal_account_links" | "goal_contributions" | "budgets" | "budget_limits" | "investments" | "investment_events" | "investment_current_values" | "recurrence_rules" | "recurrence_rule_versions" | "forecast_events" | "forecast_occurrence_resolutions" | "forecast_scenarios" | "forecast_scenario_revisions")[];
+                            readonly sets: readonly ("user_profile" | "time_zone_changes" | "holiday_settings" | "declared_holidays" | "notification_preferences" | "manual_exchange_quotes" | "counterparties" | "categories" | "tags" | "cost_centers" | "accounts" | "account_reserves" | "credit_cards" | "import_mapping_templates" | "import_batches" | "transactions" | "transfers" | "balance_adjustments" | "refund_links" | "card_purchases" | "card_installment_plans" | "card_installments" | "card_installment_plan_changes" | "card_invoices" | "invoice_settlements" | "loans" | "loan_installments" | "loan_events" | "goals" | "goal_account_links" | "goal_contributions" | "budgets" | "budget_limits" | "investments" | "investment_events" | "investment_current_values" | "recurrence_rules" | "recurrence_rule_versions" | "forecast_events" | "forecast_occurrence_resolutions" | "forecast_scenarios" | "forecast_scenario_revisions")[];
                             /** @description Default: active and archived. The trash only on request. */
                             readonly states: readonly ("active" | "archived" | "trashed")[];
                             /** @description IANA name. */
@@ -19317,7 +19318,7 @@ export interface operations {
                              */
                             readonly from: string | null;
                             /** @description Data sets of the export contract v1 (ADR-060). */
-                            readonly sets: readonly ("user_profile" | "time_zone_changes" | "holiday_settings" | "declared_holidays" | "manual_exchange_quotes" | "counterparties" | "categories" | "tags" | "cost_centers" | "accounts" | "account_reserves" | "credit_cards" | "import_mapping_templates" | "import_batches" | "transactions" | "transfers" | "balance_adjustments" | "refund_links" | "card_purchases" | "card_installment_plans" | "card_installments" | "card_installment_plan_changes" | "card_invoices" | "invoice_settlements" | "loans" | "loan_installments" | "loan_events" | "goals" | "goal_account_links" | "goal_contributions" | "budgets" | "budget_limits" | "investments" | "investment_events" | "investment_current_values" | "recurrence_rules" | "recurrence_rule_versions" | "forecast_events" | "forecast_occurrence_resolutions" | "forecast_scenarios" | "forecast_scenario_revisions")[];
+                            readonly sets: readonly ("user_profile" | "time_zone_changes" | "holiday_settings" | "declared_holidays" | "notification_preferences" | "manual_exchange_quotes" | "counterparties" | "categories" | "tags" | "cost_centers" | "accounts" | "account_reserves" | "credit_cards" | "import_mapping_templates" | "import_batches" | "transactions" | "transfers" | "balance_adjustments" | "refund_links" | "card_purchases" | "card_installment_plans" | "card_installments" | "card_installment_plan_changes" | "card_invoices" | "invoice_settlements" | "loans" | "loan_installments" | "loan_events" | "goals" | "goal_account_links" | "goal_contributions" | "budgets" | "budget_limits" | "investments" | "investment_events" | "investment_current_values" | "recurrence_rules" | "recurrence_rule_versions" | "forecast_events" | "forecast_occurrence_resolutions" | "forecast_scenarios" | "forecast_scenario_revisions")[];
                             /** @description Default: active and archived. The trash only on request. */
                             readonly states: readonly ("active" | "archived" | "trashed")[];
                             /** @description IANA name. */
@@ -19343,6 +19344,47 @@ export interface operations {
                 content?: never;
             };
             /** @description Export not found, or exports are off */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Exports are on without usable encryption keys */
+            readonly 503: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly ExportController_remove: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly exportId: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Export deleted */
+            readonly 204: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The same answer for an unknown, foreign or already deleted export */
             readonly 404: {
                 headers: {
                     readonly [name: string]: unknown;

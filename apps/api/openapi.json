@@ -37186,6 +37186,7 @@
                         "time_zone_changes",
                         "holiday_settings",
                         "declared_holidays",
+                        "notification_preferences",
                         "manual_exchange_quotes",
                         "counterparties",
                         "categories",
@@ -37360,6 +37361,7 @@
                               "time_zone_changes",
                               "holiday_settings",
                               "declared_holidays",
+                              "notification_preferences",
                               "manual_exchange_quotes",
                               "counterparties",
                               "categories",
@@ -37603,6 +37605,7 @@
                                     "time_zone_changes",
                                     "holiday_settings",
                                     "declared_holidays",
+                                    "notification_preferences",
                                     "manual_exchange_quotes",
                                     "counterparties",
                                     "categories",
@@ -37849,6 +37852,7 @@
                               "time_zone_changes",
                               "holiday_settings",
                               "declared_holidays",
+                              "notification_preferences",
                               "manual_exchange_quotes",
                               "counterparties",
                               "categories",
@@ -37973,6 +37977,41 @@
           }
         ],
         "summary": "Get the state and progress of an export",
+        "tags": ["exports"]
+      },
+      "delete": {
+        "operationId": "ExportController_remove",
+        "parameters": [
+          {
+            "name": "exportId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Export deleted"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "The same answer for an unknown, foreign or already deleted export"
+          },
+          "503": {
+            "description": "Exports are on without usable encryption keys"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Delete an export and its file, in any state, before it expires",
         "tags": ["exports"]
       }
     },
