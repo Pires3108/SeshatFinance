@@ -81,14 +81,15 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 
 ### Escopo detalhado da S14
 
-- **US-085 / SESHAT-101:** RF-081 a RF-083 (JSON e CSV), RN-045, CA-017, RF-088, RNF-011, RNF-035, RNF-039, RNF-058, INV-035 e INV-041, conforme a ADR-062. As RN-076 a RN-079 foram aprovadas em 24/12/2026. A funcionalidade está desligada por configuração até que a emissão do link peça a senha do titular.
+- **US-085 / SESHAT-101:** RF-081 a RF-083 (JSON e CSV), RN-045, CA-017, RF-088, RNF-011, RNF-035, RNF-039, RNF-058, INV-035 e INV-041, conforme a ADR-062. As RN-076 a RN-079 foram aprovadas em 24/12/2026. A funcionalidade está desligada por configuração até que a emissão do link peça a senha do titular, o que cabe à US-089 (SESHAT-105).
   - **Exclusão antes do prazo:** `export-journey.integration.spec.ts` e `prisma-export-request-repository.integration.spec.ts`, com exportação alheia, pedidos simultâneos, geração e download em curso, vaga liberada e evento `export_deleted`.
   - **Exportação em segundo plano:** `apps/api/test/export-journey.integration.spec.ts` pede, gera e baixa pela API com PostgreSQL, e confere que o arquivo só tem dados do titular. A geração é chamada pelo teste, sem o processo do worker.
   - **Acesso revogado antes do download:** a mesma suíte e `prisma-export-request-repository.integration.spec.ts`, com cadastro não confirmado e com entidade eliminada.
   - **Resultado expirado:** as mesmas suítes, no instante exato e 1 ms antes, e com a limpeza repetida.
   - **Auditoria (INV-041):** `prisma-export-request-repository.integration.spec.ts` confere um evento por ação, a correlação, o evento desfeito junto com o pedido, a recusa de alterá-lo e a permanência depois que a exportação é apagada. `export-journey.integration.spec.ts` confere os eventos das requisições reais. A limpeza após 12 meses (RNF-058) fica para a US-101.
   - **Volume:** `export-volume.integration.spec.ts`, com 100 mil movimentações sintéticas.
-  - **Sem prova automatizada:** a tela (outro PR) e o Playwright pedido na história.
+  - **Tela** (`apps/web/tests/e2e/exports.e2e.ts`): no navegador, contra a API, o banco e o processo do worker reais: pedir, recusar o segundo pedido simultâneo, acompanhar até ficar pronta, baixar sem que o link apareça no navegador, excluir com confirmação, pedir de novo depois de excluir, arquivo expirado, exportação já excluída, largura de 320 px e servidor com a exportação desligada. Com respostas simuladas: limite geral, mais de 200 mil registros, progresso e ausência de releitura sem exportação em andamento. O intervalo com a aba oculta é conferido só em `export-request.spec.ts`.
+  - **Sem prova automatizada:** a confirmação por senha (US-089) e o limite de 5 arquivos na tela, cuja mensagem só tem teste de unidade.
 
 ### Escopo detalhado da S15
 
