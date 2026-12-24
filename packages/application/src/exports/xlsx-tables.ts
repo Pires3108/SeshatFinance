@@ -153,7 +153,8 @@ export function xlsxTables(
     recordTable(set),
     ...XLSX_ITEM_TABLES.filter(
       ({ parents }) =>
-        parents.findLast((parent) => present.has(parent.set))?.set === set.name,
+        parents.filter((parent) => present.has(parent.set)).at(-1)?.set ===
+        set.name,
     ).map((items) => itemTable(items, present)),
   ]);
 }

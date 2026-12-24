@@ -541,7 +541,9 @@ describe('serializeExportXlsx', () => {
       { accountIds: [id(1)] },
     );
     const rows = book.rows('Resumo');
-    const header = rows.findLast((row) => row.get('A')?.value === 'Conjunto');
+    const header = rows
+      .filter((row) => row.get('A')?.value === 'Conjunto')
+      .at(-1);
     const cell = (sheet: string, title: string): string | undefined => {
       const letter = [...(header ?? [])].find(
         ([, { value }]) => value === title,
