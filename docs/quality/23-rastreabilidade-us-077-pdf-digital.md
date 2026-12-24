@@ -30,9 +30,16 @@ Todos os arquivos de teste são sintéticos e gerados em código. Nenhum extrato
 | ADR-056            | Tempo esgotado, fila cheia, API livre durante a leitura          | `pdf-statement-parser`: "ends a reading that runs out of time and frees its slot"; "keeps the request thread free while a file is read"; HTTP: "answers 503 with a public code…"           |
 | RNF-019            | Nada do arquivo na saída do processo                             | `pdf-statement-parser`: "writes nothing about the file to the output"                                                                                                                      |
 | RF-077, RF-078     | Aviso, correção e confirmação na interface                       | Playwright: "a digital PDF warns about the pages to check and is corrected before it can be confirmed"                                                                                     |
+| ADR-052, ADR-056   | Nenhuma linha some em silêncio                                   | `generic-pdf-layout`: grupo "no line disappears in silence"; `import-messages`: "groups the PDF pages to check by reason (ADR-052)"                                                        |
+| RNF-030, ADR-056   | Conteúdo danificado no meio, também cifrado                      | `pdf-statement-parser`: "reports a %s page damaged in the middle as unreadable"; "refuses a file whose only page is damaged"                                                               |
+| ADR-056            | Texto inclinado ou na vertical                                   | `pdf-statement-parser`: "warns about text drawn at an angle, which is not read"                                                                                                            |
+| RN-081             | Períodos impressos que divergem                                  | `pdf-values`: "asks every printed period, and refuses when they disagree"; `generic-pdf-layout`: "flags a date without a year unless the period settles it"                                |
+| ADR-056            | Uma leitura por titular; leituras por processo; versão do Node   | `manage-import-batch`: "gives each holder one PDF reading or waiting…"; `pdf-reader-configuration.spec.ts`; `node-version.spec.ts`                                                         |
 
 ## Lacunas
 
+- A RN-081 e o limiar de 10% de imagem aguardam confirmação do product owner.
+- O limite por titular não foi testado com mais de uma instância da API, porque ele vale para cada processo.
 - Nenhum teste usa um extrato emitido por banco. A leitura dos modelos reais é da US-079.
 - A detecção de duplicidades não tem cenário próprio em PDF: ela não distingue o formato e está coberta na matriz da Sprint 12.
 - Memória e tempo foram limitados e testados com arquivos sintéticos. A medição na infraestrutura escolhida fica para a US-096.

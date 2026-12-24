@@ -110,11 +110,11 @@ Os critérios validam as jornadas críticas sem repetir cada requisito funcional
 ### CA-015 — Importação
 
 **Dado** arquivo suportado, **quando** for processado, **então** nenhuma linha afetará saldos antes da confirmação; erros, mapeamentos e duplicidades serão exibidos.  
-**Dado** um PDF com qualquer texto extraível, **quando** for importado, **então** será tratado como digital, seus bytes não serão armazenados e o usuário será informado, antes da confirmação, das páginas não lidas ou possivelmente incompletas: toda página sem linhas de movimentação reconhecidas, mesmo que tenha algum texto, e toda página com linhas reconhecidas em que imagens cobrem uma parte relevante (definição técnica da ADR-052; limiar de 10% da área da página, ADR-056).  
+**Dado** um PDF com qualquer texto extraível, **quando** for importado, **então** será tratado como digital, seus bytes não serão armazenados e o usuário será informado, antes da confirmação, das páginas não lidas ou possivelmente incompletas: toda página sem linhas de movimentação reconhecidas, mesmo que tenha algum texto, e toda página com linhas reconhecidas em que imagens cobrem uma parte relevante (definição técnica da ADR-052; limiar de 10% da área da página, ADR-056, **pendente de confirmação do product owner**).  
 **Dado** um PDF digital com sinal, moeda, data ou valor que não esteja claro, **quando** a prévia for exibida, **então** a linha mostrará o problema, nada será presumido e a confirmação ficará bloqueada até o titular corrigir ou excluir a linha.  
 **Dado** um PDF com senha, corrompido, só com imagens, sem movimentações reconhecidas ou acima dos limites, **quando** for enviado, **então** será recusado com o motivo e nenhuma linha será criada.  
 **Dado** um PDF escaneado em que nenhuma página tem texto extraível, **quando** for enviado, **então** seus bytes ficarão somente cifrados e serão apagados ao fim do processamento, com sucesso ou falha, e em no máximo 1 hora.  
-**Referências:** RF-074 a RF-079; RN-038 a RN-040, RN-044, RN-081; ADR-051, ADR-052, ADR-056.
+**Referências:** RF-074 a RF-079; RN-038 a RN-040, RN-044, RN-081 (proposta, **pendente de confirmação do product owner**); ADR-051, ADR-052, ADR-056.
 
 ### CA-016 — Reversão
 

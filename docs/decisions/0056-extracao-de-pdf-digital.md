@@ -40,26 +40,40 @@ Cada arquivo é lido numa thread própria (`worker_threads`), sem variáveis de 
 | Pixels de uma imagem                   | 4 milhões; acima, não é decodificada    |
 | Tempo de leitura                       | 15 segundos                             |
 | Memória do V8 e de buffers             | 256 MB e 192 MB, conferida a cada 25 ms |
-| Leituras simultâneas e em espera       | 2 e 8 por processo da API               |
+| Descompressão na conferência           | 128 MB por arquivo                      |
+| Leituras simultâneas                   | 1 por processo da API, configurável     |
+| Leituras em espera                     | 4 por processo da API                   |
+| Leituras por titular                   | 1, ativa ou em espera                   |
 
-- Acima da fila, a API responde 503 `IMPORT_READER_BUSY`. Nada é registrado e a mesma `Idempotency-Key` pode ser reenviada.
-- A leitura de memória dos buffers usa `Worker.getHeapStatistics`, que existe a partir do Node 22.16. Por isso o `engines` do projeto sobe para essa versão. O `.nvmrc` já é mais novo.
-- No pior caso, duas leituras somam cerca de 900 MB. O número de leituras simultâneas deve ser revisto quando a infraestrutura for escolhida.
+- **Por titular:** o caso de uso aceita uma leitura de PDF por titular de cada vez, ativa ou em espera, para que ninguém ocupe a fila dos outros. O controle fica na memória do processo: com várias instâncias da API, vale para cada uma.
+- **Por processo:** `IMPORT_PDF_MAX_CONCURRENT_READS` aceita de 1 a 16; um valor inválido impede a partida. O padrão é 1 até a hospedagem ser escolhida. O último da fila espera cerca de 1 minuto no pior caso.
+- Acima de qualquer um desses limites, a API responde 503 `IMPORT_READER_BUSY`. Nada é registrado e a mesma `Idempotency-Key` pode ser reenviada.
+- A leitura de memória dos buffers usa `Worker.getHeapStatistics`, que existe a partir do Node 22.16. Por isso o `engines` do projeto sobe para essa versão e a API se recusa a iniciar em uma anterior, com uma mensagem que diz a versão exigida. O `.nvmrc` já é mais novo.
+- No pior caso, cada leitura simultânea usa cerca de 450 MB. O número deve ser revisto quando a infraestrutura for escolhida.
 
 ### Recusas
 
 Um arquivo que não começa com `%PDF-` recebe 415 e não gera lote. Os demais geram um lote `failed`, sem linhas, com um destes códigos:
 
-| Código                    | Quando                                                         |
-| ------------------------- | -------------------------------------------------------------- |
-| `password_protected`      | Só abre com senha. O PDF cifrado que abre sem senha é lido     |
-| `unreadable_content`      | Corrompido ou cortado, sem `%%EOF` no fim                      |
-| `no_extractable_text`     | Nenhuma página tem texto; é o ponto de entrada do OCR (US-078) |
-| `unrecognized_layout`     | Há texto, mas nenhuma tabela de movimentações                  |
-| `no_rows`                 | A tabela existe e está vazia                                   |
-| `resource_limit_exceeded` | Passou de algum limite acima                                   |
+| Código                    | Quando                                                                                         |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `password_protected`      | Só abre com senha. O PDF cifrado que abre sem senha é lido                                     |
+| `unreadable_content`      | Corrompido, cortado (sem `%%EOF` no fim) ou sem nenhum lançamento lido havendo página ilegível |
+| `no_extractable_text`     | Nenhuma página tem texto; é o ponto de entrada do OCR (US-078)                                 |
+| `unrecognized_layout`     | Há texto, mas nenhuma tabela de movimentações                                                  |
+| `no_rows`                 | A tabela existe e está vazia                                                                   |
+| `resource_limit_exceeded` | Passou de algum limite acima                                                                   |
 
 O arquivo cortado é recusado porque a biblioteca reconstruiria o que sobrou, e lançamentos sumiriam sem aviso.
+
+### Conteúdo comprimido danificado
+
+A biblioteca lê um conteúdo comprimido até o ponto do dano e segue como se ele estivesse completo. Lançamentos sumiriam, ou um valor poderia mudar, sem aviso. Por isso a thread confere a integridade, com o código de verificação do próprio formato:
+
+- antes da leitura, cada conteúdo comprimido do arquivo é descomprimido e conferido, exceto imagens, metadados e anexos, que não viram texto;
+- durante a leitura, é conferido o que a própria biblioteca descomprime, o que alcança o PDF cifrado que abre sem senha.
+
+A página atingida vira `unreadable` e nenhuma linha dela entra na prévia. Um dano em algo compartilhado, como uma fonte, ou cuja página não pode ser identificada, vale para todas as páginas, e o arquivo é recusado. A mensagem da biblioteca nunca é repassada.
 
 ### Leitura genérica
 
@@ -69,8 +83,9 @@ Um único perfil lê qualquer extrato impresso como tabela, ou como linhas com d
 
 - `ambiguous_sign`: valor sem sinal, sem coluna de débito ou crédito e sem saldo corrente que comprove a direção. O tipo fica vazio, sem sugestão. Um sinal de menos ao lado de valores sem sinal também cai aqui: numa fatura de cartão ele é pagamento ou estorno, não saída;
 - `ambiguous_currency`: moeda não informada, ou um `$` isolado;
-- `ambiguous_date`: dia e mês sem um ano único possível no período do extrato;
-- `ambiguous_amount`: mais de um valor possível para a linha.
+- `ambiguous_date`: dia e mês sem um ano único possível, considerados todos os períodos impressos no extrato;
+- `ambiguous_amount`: mais de um valor possível para a linha, ou um valor só na última coluna de uma tabela sem títulos, que pode ser de créditos ou de saldo;
+- `conflicting_kind`: sinal contrário à coluna, como um valor negativo em Crédito ou positivo em Débito.
 
 O saldo corrente só serve de prova por aritmética inteira exata. Valores exigem duas casas decimais e nunca passam por `number`.
 
@@ -78,7 +93,20 @@ Cada linha guarda a página, a posição e a confiança da leitura: `high`, quan
 
 ### Páginas a conferir
 
-O limiar de "parte relevante" da ADR-052 é **10% da área da página**. Imagens sobrepostas contam em dobro, para nunca subestimar um documento escaneado em faixas. Uma imagem que não pôde ser lida conta como página inteira. O lote guarda o número de páginas e, por página, um motivo: `unreadable`, `no_rows` ou `images`.
+O limiar de "parte relevante" da ADR-052 é **10% da área da página**. Imagens sobrepostas contam em dobro, para nunca subestimar um documento escaneado em faixas. Uma imagem que não pôde ser lida conta como página inteira. O percentual está **pendente de confirmação do product owner**.
+
+O lote guarda o número de páginas e, por página, os motivos para conferi-la:
+
+| Motivo            | Quando                                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `unreadable`      | A página não pôde ser lida ou está danificada                                                                                   |
+| `no_rows`         | Nenhum lançamento foi reconhecido nela                                                                                          |
+| `images`          | Imagens cobrem uma parte relevante ao lado de lançamentos reconhecidos                                                          |
+| `slanted_text`    | Há texto inclinado ou na vertical, que não é lido                                                                               |
+| `summary_lines`   | Linhas com rótulo de saldo ou total ficaram de fora, com a quantidade                                                           |
+| `unmatched_lines` | Outras linhas que podem ser lançamentos ficaram de fora, com a quantidade, como as impressas acima do primeiro título de tabela |
+
+**Nenhuma linha some em silêncio.** Depois da leitura, cada linha impressa com data e número é comparada com as que viraram lançamento, e a diferença é contada em `unmatched_lines`. Entra também a linha com texto e valor impressa entre os lançamentos. Cabeçalhos e rodapés repetidos, sem valor, não contam.
 
 ### Persistência
 
@@ -90,8 +118,10 @@ O limiar de "parte relevante" da ADR-052 é **10% da área da página**. Imagens
 
 - As linhas do PDF passam pela mesma prévia editável, detecção de duplicidades e confirmação da Sprint 12 (RN-038, RN-039, INV-030, INV-031).
 - Extratos sem sinal e sem saldo por linha geram trabalho manual até haver um perfil da instituição.
-- Linhas de saldo e de total são reconhecidas pelo rótulo ("Saldo…", "Total de…") e ficam fora da prévia. Um lançamento real cuja descrição comece assim também ficaria. O aviso é por página, não por linha.
-- O limite de leituras é por processo, não por titular. Um titular pode ocupar a fila de PDF; os outros formatos não são afetados.
+- Linhas de saldo e de total são reconhecidas pelo rótulo ("Saldo…", "Total de…") e ficam fora da prévia. Um lançamento real cuja descrição comece assim também fica, e por isso a página informa quantas foram. O aviso diz a página e a quantidade, não qual é a linha. Quase todo extrato com saldo impresso terá esse aviso.
+- As leituras são contadas por processo, sem coordenação entre instâncias da API. Os outros formatos não são afetados.
+- Um arquivo com o código de verificação errado é tratado como danificado, mesmo que outros leitores o abram.
+- Num PDF cifrado, um dano na tabela interna de objetos ou no mapa de caracteres de uma fonte não é conferido. Só o conteúdo das páginas é.
 - Texto fora da área da página é ignorado, porque o titular não o vê no extrato.
 
 ## Alternativas consideradas
