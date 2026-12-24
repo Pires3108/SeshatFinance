@@ -267,7 +267,7 @@ function summaryRows(
     [
       textCell('Valores de cenários'),
       textCell(
-        'Em "Hipóteses de cenários" e "Totais de cenários" os valores são só texto, porque o mesmo dinheiro se repete: a versão atual de um cenário também é uma revisão, e cenários diferentes podem copiar as mesmas previsões. Os totais já são somas da previsão copiada na criação do cenário. Para somar hipóteses, filtre um só "ID do cenário", uma só "Versão do cenário", um só "Conjunto de origem (código)", um só "Tipo de registro", "Presente" verdadeiro e uma só moeda, e converta o "valor exato" em número.',
+        'Em "Hipóteses de cenários" e "Totais de cenários" os valores são só texto, porque o mesmo dinheiro se repete: a versão atual de um cenário também é uma revisão, e cenários diferentes podem copiar as mesmas previsões. Uma hipótese com "Repetição" diferente de none aparece uma só vez, na primeira data; as datas seguintes não estão no arquivo, e a soma não as inclui. Os totais já são somas da previsão copiada na criação do cenário. Para somar hipóteses, filtre um só "ID do cenário", uma só "Versão do cenário", um só "Conjunto de origem (código)", um só "Tipo de registro", "Presente" verdadeiro e uma só moeda, e converta o "valor exato" em número.',
       ),
     ],
     [

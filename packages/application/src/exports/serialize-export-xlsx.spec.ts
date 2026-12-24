@@ -900,6 +900,12 @@ describe('serializeExportXlsx', () => {
         .rows('Resumo')
         .find((row) => row.get('A')?.value === 'Valores de cenários');
       expect(note?.get('B')?.value).toContain('também é uma revisão');
+      expect(note?.get('B')?.value).toContain(
+        '"Repetição" diferente de none aparece uma só vez',
+      );
+      expect(note?.get('B')?.value).toContain(
+        'as datas seguintes não estão no arquivo',
+      );
     }
     // Other lists keep their number columns.
     const declared = (await open(store, sets)).table('Valores declarados');
