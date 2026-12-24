@@ -289,6 +289,7 @@ export {
   type TimeZoneChangeScope,
   type UpdateOwnUserProfileCommand,
   type UserProfile,
+  type UserDirectoryReader,
   type UserProfileRepository,
   type UserTimeZoneChange,
 } from './users/update-own-user-profile.js';
@@ -465,6 +466,8 @@ export {
   type CardInvoiceInstallment,
   type CardInvoiceInstallmentReader,
   type CardInvoicePurchaseReader,
+  type CardInvoiceDateReader,
+  type CardInvoiceReference,
   type CardInvoiceRepository,
   type CardInvoiceView,
   type CardInvoiceStateView,
@@ -595,6 +598,7 @@ export {
   type GoalDetailsInput,
   type GoalLifecycleAction,
   type GoalQuoteSource,
+  type GoalDeadlineReader,
   type GoalRepository,
   type GoalShareInput,
   type GoalView,
@@ -967,6 +971,69 @@ export type {
   StatementSheetPreview,
 } from './imports/import-ports.js';
 export { StatementReaderBusyError } from './imports/import-ports.js';
+export {
+  ClearNotificationMarkUseCase,
+  DeliverPendingNotificationUseCase,
+  NOTIFICATION_RETENTION_DAYS,
+  PurgeExpiredNotificationsUseCase,
+  RecordNotificationTriggerUseCase,
+  RecoverPendingNotificationsUseCase,
+  type ClearedNotificationMarks,
+  type ClearNotificationMarkCommand,
+  type NotificationDeliveryRepository,
+  type NotificationDeliveryResult,
+  type NotificationMarkWrite,
+  type NotificationPurgeResult,
+  type NotificationRecoveryResult,
+  type RecordedNotificationMark,
+  type RecordNotificationTriggerCommand,
+} from './notifications/deliver-notification.js';
+export {
+  EvaluateAllNotificationTriggersUseCase,
+  EvaluateNotificationTriggersUseCase,
+  MAX_FAILED_LAUNCH_RUNS,
+  type AllNotificationTriggersResult,
+  type NotificationTriggerFailures,
+  type NotificationTriggerRepository,
+  type NotificationTriggerResult,
+  type OpenNotificationMark,
+} from './notifications/evaluate-notification-triggers.js';
+export {
+  CardInvoiceConditionSource,
+  GoalDeadlineConditionSource,
+  NegativeBalanceConditionSource,
+  ObligationConditionSource,
+  OVERDUE_DETECTION_DAYS,
+  type NotificationCondition,
+  type NotificationConditionSource,
+} from './notifications/notification-condition-sources.js';
+export {
+  NOTIFICATION_DELIVERY_TRANSACTION_LIMITS,
+  notificationDeliveryJob,
+} from './notifications/notification-delivery-job.js';
+export {
+  CountUnreadNotificationsUseCase,
+  DEFAULT_NOTIFICATION_PAGE_SIZE,
+  InvalidNotificationCursorError,
+  ListNotificationsUseCase,
+  MarkNotificationReadUseCase,
+  MAX_NOTIFICATION_PAGE_SIZE,
+  NotificationNotFoundError,
+  OpenNotificationTargetUseCase,
+  type NotificationCenterRepository,
+  type NotificationCursor,
+  type NotificationPage,
+  type NotificationTarget,
+  type NotificationTargetResult,
+  type NotificationTargetSources,
+} from './notifications/notification-center.js';
+export {
+  GetNotificationPreferencesUseCase,
+  NotificationPreferencesVersionConflictError,
+  UpdateNotificationPreferencesUseCase,
+  type NotificationPreferenceChange,
+  type NotificationPreferencesRepository,
+} from './notifications/notification-preferences.js';
 export {
   defineJob,
   InvalidJobDefinitionError,

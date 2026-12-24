@@ -81,6 +81,36 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 
 ### Escopo detalhado da S15
 
+- **US-086 / SESHAT-102:** RF-085 e RF-087, RN-054 e RN-055, CA-026 na parte da central e das preferências, com INV-036, INV-042 e INV-044, conforme as ADR-054 e ADR-067. Cada comportamento tem o teste que o verifica:
+  - **API e banco** (`apps/api/test/notifications.integration.spec.ts`): a API completa com PostgreSQL e registros de origem criados pela própria API. Os gatilhos são gravados pelo caso de uso que a US-087 chama e entregues pelo que o worker executa. A suíte verifica:
+    - a lista, a contagem, a leitura e a abertura separadas por titular, com o mesmo 404 para o aviso de outro titular e para o inexistente (INV-036);
+    - a nova autorização da origem a cada abertura, nos cinco tipos de registro, e a mesma resposta "indisponível", sem nenhum outro dado, para registro na lixeira, apagado, de outro titular ou fatura inexistente;
+    - a leitura repetida e simultânea com um só instante, sem mudar nenhuma outra tabela além da sessão, o que inclui registros financeiros e auditoria;
+    - o tipo desligado, que não cria aviso nem ao ser religado, e o evento seguinte, que cria;
+    - a preferência recusada sem versão, com versão antiga ou que cite segurança, e uma linha de auditoria por mudança aceita;
+    - o 401 sem sessão em todas as rotas e a ausência de identificadores e conteúdo nos logs da API (INV-042).
+  - **Persistência** (`packages/database/src/notifications/prisma-notification-repository.integration.spec.ts`): um aviso por evento sob concorrência, reversão conjunta de marca e job, limite exato de 90 dias (INV-044), marca mantida após a limpeza e paginação sem lacunas.
+  - **Worker** (`apps/worker/test/notifications.integration.spec.ts`): job repetido com um só aviso, recuperação após uma hora e limpeza aos 90 dias.
+  - **Tela** (`apps/web/tests/e2e/notifications.e2e.ts`): os três cenários Gherkin no navegador, contra a API e o banco reais: abrir o registro e marcar como lida; recusar o registro cujo acesso terminou; e desligar um tipo. Com respostas simuladas: teclado, foco, nomes acessíveis, 320 px, lista vazia, paginação, falhas com nova tentativa, sessão terminada, contagem no cabeçalho das três páginas principais e conflito de preferências.
+  - **Sem prova automatizada:** a criação de avisos de segurança, cuja lista de eventos não foi aprovada; a eliminação da origem, simulada com a exclusão da linha no banco (a eliminação da conta é da US-101); e o anúncio por leitor de tela, do qual só o papel e o foco são verificados. Nestas suítes o gatilho é informado pelo teste; quando cada um ocorre é da US-087, abaixo.
+- **US-087 / SESHAT-103:** RF-086 e a parte de gatilhos dos RF-085 e RF-087, RN-001 e RN-054, CA-011 na parte notificável (US-063 / SESHAT-79) e CA-026 na parte dos gatilhos, com INV-016, INV-018, INV-024, INV-036 e INV-044, conforme as ADR-054 e ADR-068. Cada comportamento tem o teste que o verifica:
+  - **Regras** (`packages/domain/src/notifications/notification-conditions.spec.ts`): os limites da janela de 3 dias, o instante exato do vencimento, inclusive na mudança do horário de verão, o item opcional, a obrigação já vencida no cadastro, a fatura quitada ou sem compras e a meta concluída, pausada ou sem cotação.
+  - **Avaliação** (`evaluate-notification-triggers.spec.ts` e `notification-condition-sources.spec.ts`, em `packages/application/src/notifications/`): marca encerrada só quando o próprio registro confirma, falha de um registro, tipo ou titular sem impedir os demais, estreia em silêncio por tipo, repetida quando há falha, limite de marcas novas por verificação, ocorrência reagendada e limite de 90 dias para detectar uma obrigação vencida.
+  - **Persistência** (`packages/database/src/notifications/prisma-notification-triggers.integration.spec.ts`): titulares existentes na migração, estreia encerrada ao atingir o limite de falhas, páginas de titulares, marcas abertas de um só titular, metas e faturas por data e consulta bloqueada encerrada pelo limite de tempo.
+  - **Worker** (`apps/worker/test/notification-triggers.integration.spec.ts`): da verificação ao aviso, pela fila, em PostgreSQL e com relógio controlado. A suíte verifica:
+    - um aviso para cada um dos seis gatilhos, com verificação repetida e simultânea;
+    - todas as tabelas fora de avisos e fila idênticas antes e depois, o que inclui contas, cartões, faturas e auditoria (INV-016), e logs sem identificadores;
+    - a obrigação vencida com um só aviso e ainda na lista de pendências, onde também fica, sem aviso, com o tipo Obrigação desligado (INV-024);
+    - a quitação parcial, que mantém a condição, e a total, que a encerra (INV-018);
+    - a marca encerrada ao zerar o saldo, fechar a fatura, confirmar a obrigação, reagendar, descartar, mudar o prazo e eliminar a origem, e mantida com a origem na lixeira;
+    - o tipo desligado, a separação entre titulares (INV-036) e a estreia sem avisos, mesmo com falha no meio ou com dois workers ao mesmo tempo;
+    - o vencimento efetivo da fatura, quando o previsto cai no fim de semana, e nenhum aviso novo depois da limpeza de 90 dias enquanto a condição durar (INV-044).
+  - **Tela** (`apps/web/tests/e2e/notification-triggers.e2e.ts`): os três cenários Gherkin e o saldo negativo no navegador, com registros criados pela API real e avisos criados pela verificação e pela fila do worker, em outro processo:
+    - a obrigação não confirmada gera um aviso ao se aproximar e outro ao vencer, sem repetição com duas verificações simultâneas nem no dia seguinte, e continua como "Vencida" nas pendências (INV-024);
+    - a fatura quitada não gera aviso de vencimento, e a quitada em parte gera um (INV-018);
+    - com o tipo Meta desligado na tela, a meta próxima do prazo não gera aviso, e a mesma meta de outro titular gera;
+    - a conta que fica negativa gera um só aviso, sem valor nem nome, e conta, saldo e lançamentos continuam iguais.
+  - **Sem prova automatizada:** o agendamento de hora em hora dentro do processo do worker (`main.ts`), do qual só o laço e a verificação são testados, em separado; o volume de titulares e de marcas em produção; e os avisos de segurança, cuja lista de eventos não foi aprovada.
 - **US-091 / SESHAT-107:** RF-005, a parte de sessão da CA-001, RNF-026 e RNF-032, com INV-036, INV-041 e INV-042, conforme a ADR-065. Cada comportamento tem o teste que o verifica:
   - **API e banco** (`apps/api/test/session-management.integration.spec.ts`): duas instâncias da API com o mesmo PostgreSQL e um relógio controlado em cada uma. O caso de uso de autenticação é simulado por inteiro. A suíte verifica:
     - encerrar uma de duas sessões, que é recusada na próxima requisição em qualquer instância enquanto a outra continua ativa;

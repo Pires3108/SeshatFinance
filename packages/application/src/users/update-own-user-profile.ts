@@ -54,6 +54,12 @@ export interface UserProfileRepository {
   ): Promise<UserProfile | null>;
 }
 
+/** Every user, for work the worker does user by user (US-087). */
+export interface UserDirectoryReader {
+  /** Ids in ascending order, after `after` when it is not null. */
+  listUserIds(after: string | null, limit: number): Promise<readonly string[]>;
+}
+
 export class InvalidUserProfilePreferencesError extends Error {
   public constructor() {
     super('Invalid user profile preferences.');

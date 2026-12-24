@@ -25,7 +25,10 @@ export type JobDefinition<Fields extends JobPayloadFields = JobPayloadFields> =
     timeoutMs: number;
     /**
      * Longest database transaction of the handler, waiting time included. It
-     * must fit in `timeoutMs`, so that an abort never races a healthy commit.
+     * must be below `timeoutMs`, but that covers only a transaction opened at
+     * the start. A handler that works first must check, right before opening
+     * it, that this much time is left until `timeoutMs` and `expiresAt`.
+     * Otherwise the abort can arrive while the transaction still commits.
      */
     transactionTimeoutMs: number;
     /**

@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceita em 22/12/2026 por decisão do product owner (D2), para as US-086 e US-087 e para a parte notificável da US-063 (SESHAT-79). Implementação pendente. Decide o RII-023.
+Aceita em 22/12/2026 por decisão do product owner (D2), para as US-086 e US-087 e para a parte notificável da US-063 (SESHAT-79). Implementada pelas ADR-067 (central, US-086) e ADR-068 (gatilhos, US-087), menos os avisos de segurança, cuja lista falta aprovar. Decide o RII-023.
 
 ## Contexto
 

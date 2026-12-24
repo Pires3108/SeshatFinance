@@ -1272,6 +1272,83 @@ model ImportMappingTemplate {
   @@map("import_mapping_templates")
 }
 
+/// Deduplication mark without text; it outlives the notification (ADR-067).
+/// The database also allows one open mark per account in `balance_negative`.
+model NotificationMark {
+  id               String        @id @db.Uuid
+  ownerId          String        @map("owner_id") @db.Uuid
+  type             String        @db.VarChar(32)
+  trigger          String        @db.VarChar(32)
+  sourceType       String        @map("source_type") @db.VarChar(32)
+  sourceId         String        @map("source_id") @db.VarChar(47)
+  referenceDate    DateTime      @map("reference_date") @db.Date
+  state            String        @db.VarChar(16)
+  createdAt        DateTime      @map("created_at") @db.Timestamptz(6)
+  /// Set when the condition ended while the notification still exists.
+  conditionEndedAt DateTime?     @map("condition_ended_at") @db.Timestamptz(6)
+  notification     Notification?
+
+  @@unique([ownerId, type, trigger, sourceType, sourceId, referenceDate], map: "notification_marks_event_key")
+  @@unique([id, ownerId])
+  @@map("notification_marks")
+}
+
+/// Codes and identifiers only: the text is built by the web (ADR-054).
+model Notification {
+  id            String           @id @db.Uuid
+  markId        String           @map("mark_id") @db.Uuid
+  ownerId       String           @map("owner_id") @db.Uuid
+  mark          NotificationMark @relation(fields: [markId, ownerId], references: [id, ownerId], onDelete: Restrict)
+  type          String           @db.VarChar(32)
+  trigger       String           @db.VarChar(32)
+  sourceType    String           @map("source_type") @db.VarChar(32)
+  sourceId      String           @map("source_id") @db.VarChar(47)
+  referenceDate DateTime         @map("reference_date") @db.Date
+  createdAt     DateTime         @map("created_at") @db.Timestamptz(6)
+  readAt        DateTime?        @map("read_at") @db.Timestamptz(6)
+
+  @@unique([markId, ownerId])
+  @@index([ownerId, createdAt, id])
+  @@index([createdAt, id])
+  @@map("notifications")
+}
+
+/// Types not yet evaluated whole for a user that existed when the triggers
+/// were launched: what already holds gives no notice (ADR-068).
+model NotificationLaunchOwner {
+  ownerId    String @map("owner_id") @db.Uuid
+  type       String
+  failedRuns Int    @default(0) @map("failed_runs") @db.SmallInt
+
+  @@id([ownerId, type])
+  @@map("notification_launch_owners")
+}
+
+/// No row means every type on, version 1. Security has no column (RN-054).
+model NotificationPreferences {
+  ownerId         String   @id @map("owner_id") @db.Uuid
+  negativeBalance Boolean  @map("negative_balance")
+  cardInvoice     Boolean  @map("card_invoice")
+  obligation      Boolean
+  goal            Boolean
+  version         Int
+  updatedAt       DateTime @map("updated_at") @db.Timestamptz(6)
+
+  @@map("notification_preferences")
+}
+
+/// Append-only trail, separate from the financial chain (ADR-036, ADR-067).
+model NotificationPreferenceChange {
+  id        String   @id @db.Uuid
+  ownerId   String   @map("owner_id") @db.Uuid
+  type      String   @db.VarChar(32)
+  enabled   Boolean
+  changedAt DateTime @map("changed_at") @db.Timestamptz(6)
+
+  @@index([ownerId, changedAt])
+  @@map("notification_preference_changes")
+}
+
 /// ADR-053: background job queue and transactional outbox. Identifiers and
 /// codes only; state checks live in the migration SQL.
 model BackgroundJob {

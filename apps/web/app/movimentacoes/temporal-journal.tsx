@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { NotificationLink } from '../notificacoes/notification-link';
 import {
   FORECAST_ENTRY_GUIDANCE,
   FORECAST_ENTRY_LABEL,
@@ -176,12 +177,13 @@ export function TemporalJournal(): ReactNode {
       <a className="skip-link" href="#main-content">
         Pular para o conteúdo
       </a>
-      <header className="site-header">
+      <header className="site-header header-wrap">
         <Link className="brand" href="/">
           Seshat Finance
         </Link>
         <Link href="/contas">Contas</Link>
         <Link href="/pesquisa">Pesquisar</Link>
+        <NotificationLink />
       </header>
       <main
         className="accounts-page temporal-page"

@@ -1,6 +1,7 @@
 import {
   GoalVersionConflictError,
   type ExistingAccountShare,
+  type GoalDeadlineReader,
   type GoalRepository,
   type GoalWrite,
   type IdempotencyRequest,
@@ -9,6 +10,7 @@ import {
   Currency,
   Goal,
   Money,
+  type CivilDate,
   type GoalAccountLinkSnapshot,
   type GoalLifecycle,
   type GoalMode,
@@ -33,7 +35,9 @@ type PersistedGoal = Prisma.GoalGetPayload<{ include: typeof goalInclude }>;
 
 const MAX_GOALS = 200;
 
-export class PrismaGoalRepository implements GoalRepository {
+export class PrismaGoalRepository
+  implements GoalRepository, GoalDeadlineReader
+{
   private readonly transactions: PrismaTransactionRunner;
 
   public constructor(
@@ -68,6 +72,26 @@ export class PrismaGoalRepository implements GoalRepository {
       where: { ownerId },
     });
     return rows.map(restore);
+  }
+
+  public async listActiveIdsWithDeadlineBetween(
+    ownerId: string,
+    from: CivilDate,
+    to: CivilDate,
+  ): Promise<readonly string[]> {
+    const rows = await this.client.goal.findMany({
+      orderBy: [{ deadline: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+      where: {
+        deadline: {
+          gte: new Date(`${from.toString()}T00:00:00.000Z`),
+          lte: new Date(`${to.toString()}T00:00:00.000Z`),
+        },
+        lifecycle: 'active',
+        ownerId,
+      },
+    });
+    return rows.map((row) => row.id);
   }
 
   public listSharesForAccounts(

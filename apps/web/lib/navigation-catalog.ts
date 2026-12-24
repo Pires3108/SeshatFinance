@@ -125,10 +125,22 @@ export const navigationCatalog: readonly NavigationEntry[] = [
     ],
   },
   {
+    route: '/notificacoes',
+    label: 'Notificações',
+    description: 'Avisos sobre saldo, faturas, obrigações e metas.',
+    keywords: ['avisos', 'alertas', 'não lidas', 'lembretes'],
+  },
+  {
     route: '/preferencias',
     label: 'Preferências',
-    description: 'Fuso horário, feriados e apresentação de reembolsos.',
-    keywords: ['configurações', 'fuso horário', 'feriados', 'reembolso'],
+    description: 'Fuso horário, feriados, reembolsos e tipos de notificação.',
+    keywords: [
+      'configurações',
+      'fuso horário',
+      'feriados',
+      'reembolso',
+      'notificações',
+    ],
   },
   {
     route: '/seguranca',
