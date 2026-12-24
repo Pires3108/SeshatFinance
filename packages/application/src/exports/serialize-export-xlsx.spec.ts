@@ -1028,6 +1028,39 @@ describe('serializeExportXlsx', () => {
     });
   });
 
+  it('refuses the rows of list items over the limit while writing', async () => {
+    // Above every other sheet, so only the items decide.
+    const limit = 200;
+    const write = (count: number, layout: XlsxLayout): Promise<Buffer> =>
+      build(
+        {
+          forecast_scenarios: [
+            record('forecast_scenarios', id(1), {
+              base_totals: [],
+              hypotheses: hypotheses(count),
+            }),
+          ],
+        },
+        ['forecast_scenarios'],
+        (document) =>
+          // The one record fits, so the call itself does not refuse.
+          bytesOf(serializeExportXlsx(document, { layout }, limit)),
+      );
+    // The header takes a row, and one table also has the scenario itself.
+    for (const [layout, most] of [
+      ['entities', limit - 1],
+      ['single', limit - 2],
+    ] as const) {
+      const sheets = unzip(await write(most, layout));
+      expect([...sheets.values()].join('')).toContain(
+        `<row r="${String(limit)}">`,
+      );
+      await expect(write(most + 1, layout)).rejects.toThrow(
+        new XlsxLimitError('rows'),
+      );
+    }
+  });
+
   it('falls back to the general format when Excel has no room for more', () => {
     const styles = new XlsxStyles();
     for (let index = 0; index < 197; index += 1)

@@ -51,9 +51,10 @@ type Sheet = Readonly<{
 export function serializeExportXlsx(
   document: ExportDocument,
   options: XlsxExportOptions = {},
+  maxRows: number = XLSX_MAX_ROWS,
 ): AsyncGenerator<Uint8Array> {
   const layout = options.layout ?? 'entities';
-  assertRowsFit(document.manifest, layout);
+  assertRowsFit(document.manifest, layout, maxRows);
   const styles = new XlsxStyles();
   const zone = document.manifest.time_zone;
   const tables = xlsxTables(document.sets);
@@ -71,19 +72,23 @@ export function serializeExportXlsx(
       : [{ name: 'Dados', rows: () => singleRows(tables, zone, styles) }]),
   ];
   return writeZip(
-    workbookParts(sheets, styles),
+    workbookParts(sheets, styles, maxRows),
     new Date(document.manifest.generated_at),
   );
 }
 
 /** Refuses before the first byte; the rows of lists are counted later. */
-function assertRowsFit(manifest: ExportManifest, layout: XlsxLayout): void {
+function assertRowsFit(
+  manifest: ExportManifest,
+  layout: XlsxLayout,
+  maxRows: number,
+): void {
   const records = manifest.sets.map((set) => set.records);
   const largest =
     layout === 'single'
       ? records.reduce((sum, count) => sum + count, 0)
       : Math.max(0, ...records);
-  if (largest + 1 > XLSX_MAX_ROWS) throw new XlsxLimitError('rows');
+  if (largest + 1 > maxRows) throw new XlsxLimitError('rows');
 }
 
 async function* entityRows(
@@ -377,6 +382,7 @@ const SPREADSHEET =
 function* workbookParts(
   sheets: readonly Sheet[],
   styles: XlsxStyles,
+  maxRows: number,
 ): Generator<ZipPart> {
   const numbered = sheets.map((sheet, index) => ({
     file: `worksheets/sheet${String(index + 1)}.xml`,
@@ -418,7 +424,7 @@ function* workbookParts(
       )}<Relationship Id="${stylesId}" Type="${OFFICE}/styles" Target="styles.xml"/></Relationships>`,
   );
   for (const { file, sheet } of numbered)
-    yield { chunks: () => sheetXml(sheet), name: `xl/${file}` };
+    yield { chunks: () => sheetXml(sheet, maxRows), name: `xl/${file}` };
   yield { chunks: () => ready([styles.xml()]), name: 'xl/styles.xml' };
 }
 
@@ -426,13 +432,16 @@ function part(name: string, body: string): ZipPart {
   return { chunks: () => ready([`${XML}${body}`]), name };
 }
 
-async function* sheetXml(sheet: Sheet): AsyncGenerator<string> {
+async function* sheetXml(
+  sheet: Sheet,
+  maxRows: number,
+): AsyncGenerator<string> {
   let chunk = `${XML}<worksheet xmlns="${MAIN}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultColWidth="${String(COLUMN_WIDTH)}" defaultRowHeight="15"/><sheetData>`;
   const letters: string[] = [];
   let number = 0;
   for await (const cells of sheet.rows()) {
     number += 1;
-    if (number > XLSX_MAX_ROWS) throw new XlsxLimitError('rows');
+    if (number > maxRows) throw new XlsxLimitError('rows');
     const row = String(number);
     chunk += `<row r="${row}">`;
     cells.forEach((cell, index) => {
