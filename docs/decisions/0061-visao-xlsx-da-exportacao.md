@@ -4,8 +4,8 @@
 
 Complementa a [ADR-060](0060-contrato-de-exportacao-portatil.md) na US-083 (SESHAT-99).
 
-- **Decidido:** abas por entidade como padrão. O product owner registrou isso em 29/09/2026, em comentário da SESHAT-99 (id 10156), citado na RII-021.
-- **Proposta, aguardando confirmação do product owner:** a RN-080, incluída a política de recusa quando o arquivo passa dos limites do Excel.
+- **Decidido:** abas por entidade como padrão e valores exibidos em pt-BR, preservando o contrato técnico quando aplicável. O product owner registrou isso em 29/09/2026, em comentário da SESHAT-99 (id 10156), citado na RII-021.
+- **Proposta, aguardando confirmação do product owner:** o restante da RN-080, ou seja, a forma escolhida aqui para cumprir essa decisão (colunas por moeda, valores só em texto onde o dinheiro se repete, textos inertes) e a política de recusa quando o arquivo passa dos limites do Excel.
 
 ## Contexto
 
@@ -42,11 +42,13 @@ O texto original do RF-084 indicava a tabela única como padrão. A decisão de 
 
 **Limites.** O que não cabe é recusado com `XlsxLimitError`, sem truncar:
 
-| Limite                                    | Quando é verificado    |
-| ----------------------------------------- | ---------------------- |
-| 1.048.576 linhas por aba, com o cabeçalho | Antes do primeiro byte |
-| 32.767 caracteres por célula              | Ao escrever a célula   |
-| 4 GiB por parte e no arquivo, sem ZIP64   | Durante a escrita      |
+| Limite                                    | Quando é verificado                                                   |
+| ----------------------------------------- | --------------------------------------------------------------------- |
+| 1.048.576 linhas por aba, com o cabeçalho | Registros: antes do primeiro byte. Itens de listas: durante a escrita |
+| 32.767 caracteres por célula              | Ao escrever a célula                                                  |
+| 4 GiB por parte e no arquivo, sem ZIP64   | Durante a escrita                                                     |
+
+Os itens de listas só são contados durante a escrita, porque o manifesto conta registros. Nesse caso, o destino já recebeu parte do arquivo e deve descartá-la.
 
 O erro de célula informa o conjunto e o campo, nunca o conteúdo.
 
