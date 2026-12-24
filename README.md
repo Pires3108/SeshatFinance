@@ -4,7 +4,7 @@ Seshat Finance records and organizes financial information. It never initiates o
 
 ## Requirements
 
-- Node.js 22, version 22.16 or newer (the API refuses to start on an older one; `.nvmrc` has the version the project uses)
+- Node.js 22, version 22.16 or a newer 22.x (the API refuses to start without the thread memory reading that 22.16 added; `.nvmrc` has the version the project uses)
 - pnpm 11.22.0 through Corepack
 - Docker with Compose
 

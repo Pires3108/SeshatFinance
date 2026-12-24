@@ -1,20 +1,21 @@
-/** `Worker.getHeapStatistics`, the memory limit of a PDF read (ADR-056). */
-const MINIMUM = [22, 16] as const;
+import { Worker } from 'node:worker_threads';
 
 /**
- * Without this check an older Node starts and only fails when the first PDF
- * arrives, with the memory limit missing.
+ * The memory limit of a PDF read (ADR-056) needs `getHeapStatistics`. The
+ * method is what is checked, not the version: 22.16 has it and 23 does not.
+ * Without this check the API would start and only fail on the first PDF.
  */
 export function assertSupportedNodeVersion(
+  worker: object = Worker.prototype,
   version: string = process.versions.node,
 ): void {
-  const [major = 0, minor = 0] = version
-    .split('.')
-    .map((part) => Number.parseInt(part, 10));
-  if (major > MINIMUM[0] || (major === MINIMUM[0] && minor >= MINIMUM[1])) {
+  if (
+    'getHeapStatistics' in worker &&
+    typeof worker.getHeapStatistics === 'function'
+  ) {
     return;
   }
   throw new Error(
-    `The API needs Node.js ${MINIMUM.join('.')} or newer; this is ${version}. Use the version in .nvmrc.`,
+    `The API needs a Node.js with Worker.getHeapStatistics (22.16 or a newer 22.x); this is ${version}. Use the version in .nvmrc.`,
   );
 }
