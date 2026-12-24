@@ -371,7 +371,10 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
       request(owner, { limits: { ...wide, filesPerOwner: 1 } }),
     ).rejects.toMatchObject({ reason: 'files' });
     // A crash of the database empties the unlogged table of the files.
-    await prisma().$executeRaw`TRUNCATE export_file_chunks`;
+    // Withdrawing a leaked key deletes its parts, with the same effect.
+    await prisma().$executeRaw`
+      DELETE FROM export_file_chunks WHERE key_id = 'k1'
+    `;
     expect(await get(id, owner)).toMatchObject({
       failureCode: 'file_unavailable',
       status: 'failed',

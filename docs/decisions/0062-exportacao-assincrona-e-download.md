@@ -16,7 +16,7 @@ O RNF-011 pede até 100 mil registros em segundo plano, com progresso e resultad
 
 **Limites.** Uma exportação em andamento por titular, 5 arquivos disponíveis por titular (um arquivo perdido em uma queda do banco não conta) e 10 exportações em andamento no total. Um lock transacional faz pedidos simultâneos respeitarem os limites. Uma exportação não terminada 2 horas depois do pedido é dada como falha e deixa de contar.
 
-**Geração.** O worker usa um `JobWorker` só para exportações, uma por vez em cada processo. São até 3 tentativas de 12 minutos. Cada tentativa:
+**Geração.** O worker usa um `JobWorker` só para exportações, uma por vez em cada processo. A reserva de jobs e a renovação do lease usam as conexões com limite curto de espera da fila (ADR-053); a leitura do snapshot e a gravação do arquivo usam as conexões sem esse limite, porque levam mais tempo. São até 3 tentativas de 12 minutos. Cada tentativa:
 
 1. assume a exportação com um id de arquivo novo, o que tira o direito de publicar de qualquer tentativa anterior;
 2. confere de novo o titular e cada id do filtro;
@@ -39,7 +39,13 @@ Um arquivo parcial nunca é alcançável. Repetir o job de uma exportação term
 2. com todos atualizados, passe a nova para a **frente**, nos dois;
 3. pelo menos 24 horas depois de o último processo passar pela etapa 2, remova a antiga e destrua-a.
 
-Com suspeita de vazamento, remova a antiga na hora: os arquivos cifrados com ela deixam de abrir e precisam ser pedidos de novo.
+Com suspeita de vazamento, não espere as 24 horas:
+
+1. coloque uma chave nova no lugar da antiga, na API e no worker, e reinicie os dois;
+2. depois que nenhum processo usar mais a antiga, apague as partes cifradas com ela: `DELETE FROM export_file_chunks WHERE key_id = '<id removido>'`;
+3. destrua a chave antiga.
+
+Os arquivos cifrados com ela deixam de abrir já na etapa 1, e os links já emitidos deixam de valer. Sem a etapa 2, essas exportações continuariam aparecendo como prontas e ocupando o limite de 5 arquivos. Com ela, aparecem como falha (`file_unavailable`), deixam de contar e podem ser pedidas de novo. A chave nova precisa ter outro id, porque a etapa 2 apaga pelo id.
 
 **Download.** `POST /exports/:id/download-link` confere titular, estado, prazo, escopo e existência do arquivo, e devolve um link assinado que vale 60 segundos, sem passar da expiração do arquivo. `GET /exports/:id/file` exige as três coisas: a assinatura, a sessão do titular e a mesma conferência de autorização. Um link vazado não serve a outra pessoa, e revogar o acesso para os links já emitidos. A assinatura é HMAC-SHA256, com chave derivada da chave de cifra. Um download lento é interrompido quando o arquivo expira.
 
