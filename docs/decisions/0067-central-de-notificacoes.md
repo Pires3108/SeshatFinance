@@ -56,7 +56,8 @@ Os dois eventos foram aprovados pelo product owner em 24/12/2026 (ADR-054). O re
 - **Troca de senha.** A recuperação encerra as sessões antes e depois de trocar a senha. Só o segundo encerramento gera o aviso; uma senha recusada não gera nenhum, e a recuperação nunca gera também o de sessões encerradas.
 - **Data de referência.** O dia do evento no fuso do perfil. Sem linha de perfil, vale `America/Sao_Paulo`, o padrão do próprio perfil.
 - **Abertura.** O alvo é `{ "kind": "security" }`, sem identificador: leva à página de acesso e segurança do titular.
-- **Limite.** Se a última transação da recuperação falha, a senha já foi trocada no provedor, não há aviso e a API responde 503, como antes. O provedor não participa da transação.
+- **Limite.** Se a última transação da recuperação falha, a senha já foi trocada no provedor, não há aviso e a API responde 503, como antes. O provedor não participa da transação. O mesmo ocorre se ele aplicar a troca, mas a resposta não chegar.
+- **Falha ao gravar o aviso.** Ela desfaz "encerrar todas as sessões", e o titular recebe um erro. Na recuperação de senha, o primeiro encerramento não depende do aviso.
 
 ### Preferências e auditoria
 

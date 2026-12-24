@@ -53,7 +53,7 @@ describe('CompletePasswordRecoveryUseCase', () => {
     await new CompletePasswordRecoveryUseCase(
       recovery,
       sessions,
-      { runExclusive: vi.fn() } as unknown as LoginAttemptRepository,
+      { runExclusive: vi.fn() },
       { isCompromised: () => Promise.resolve(false) },
     ).execute('proof', 'new-password');
     expect(calls).toEqual(['before user', 'change', 'after user']);

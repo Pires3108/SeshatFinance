@@ -66,7 +66,9 @@ A migração grava em `notification_launch_owners` uma linha por titular existen
 - Uma leitura que falha sempre aparece no log a cada hora, só com tipo e quantidade, sem dizer de quem é.
 - **Saldo negativo duas vezes no mesmo dia:** um só aviso, pela chave da ADR-054. O product owner decidiu em 24/12/2026 manter assim.
 - **Na estreia:** o que estava como "não se sabe" naquele momento não recebe marca. Desarquivar depois uma conta negativa, ou restaurar uma regra com datas vencidas, notifica sobre condições anteriores à estreia; no caso da regra, uma só vez. Nenhuma regra foi criada para isso.
-- Uma marca silenciosa que falha sempre retém os avisos de vencimento daquela regra. A falha aparece no log a cada hora.
+- Uma marca silenciosa que falha sempre retém os avisos de vencimento daquela regra, até a data com falha sair da janela de 90 dias. A falha aparece no log a cada hora.
+- As marcas silenciosas contam no limite de 200. Depois de restaurar uma recorrência com muitas datas vencidas, os outros avisos do titular podem atrasar uma ou mais horas. Se a data mais recente for resolvida antes disso, aquela recorrência não gera aviso.
+- Resolver a mais recente e depois desfazer a resolução de uma anterior pode gerar aviso para a anterior, que voltou a ser a pendência mais recente e já não tem marca.
 - **Implantação:** aplicar a migração `20261224100000_notification_triggers` logo antes do novo worker. Quem se cadastra entre as duas etapas recebe avisos normais.
 - **Para a US-101:** a eliminação da conta deve apagar também as linhas de `notification_launch_owners`.
 
