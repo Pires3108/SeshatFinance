@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+import { OWNER_TIME_ZONE } from './tests/e2e/support/owner-time-zone';
+
 const port = 3100;
 
 export default defineConfig({
@@ -11,6 +13,9 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${String(port)}`,
     serviceWorkers: 'block',
+    // The screens propose the browser's date and the API refuses dates after
+    // the holder's today: in UTC they differ from 00:00 to 03:00.
+    timezoneId: OWNER_TIME_ZONE,
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
