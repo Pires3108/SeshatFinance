@@ -98,7 +98,10 @@ export type StatementPreviewResult =
     }>
   | Readonly<{ ok: false; reason: StatementParseFailure }>;
 
-/** Too many files are being read; the same upload can be sent again. */
+/**
+ * Too many files are being read, or the holder already has one being read;
+ * the same upload can be sent again.
+ */
 export class StatementReaderBusyError extends Error {
   public constructor() {
     super('Too many statement files are being read.');

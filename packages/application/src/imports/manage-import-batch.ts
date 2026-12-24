@@ -30,8 +30,11 @@ import type {
   StagedRowRecord,
   StatementParser,
   StatementParseFailure,
+  StatementParseInput,
+  StatementParseResult,
   StatementSheetPreview,
 } from './import-ports.js';
+import { StatementReaderBusyError } from './import-ports.js';
 import {
   reviseImportDuplicates,
   withImportDuplicates,
@@ -175,6 +178,9 @@ export type ImportBatchDetails = Readonly<{
  * staging never writes transactions or balances (RN-038, INV-030).
  */
 export class CreateImportBatchUseCase {
+  /** Holders with a PDF being read or waiting for its turn (ADR-056). */
+  private readonly readingOwners = new Set<string>();
+
   public constructor(
     private readonly batches: ImportBatchRepository,
     private readonly accounts: ImportAccountDirectory,
@@ -251,7 +257,7 @@ export class CreateImportBatchUseCase {
       receivedAt: at,
     });
     batch.startValidation(at);
-    const parsed = await parser.parse({
+    const parsed = await this.parseInTurn(command.actorId, parser, {
       bytes: command.bytes,
       mapping,
       maxRows: IMPORT_MAX_ROWS,
@@ -301,6 +307,25 @@ export class CreateImportBatchUseCase {
       serializeImportBatchResponse,
     );
     return parseImportBatchResponse(stored);
+  }
+
+  /**
+   * PDF reading is the only slow one, and its line is shared by everyone:
+   * each holder takes one place at most, reading or waiting.
+   */
+  private async parseInTurn(
+    ownerId: string,
+    parser: StatementParser,
+    input: StatementParseInput,
+  ): Promise<StatementParseResult> {
+    if (parser.format !== 'pdf') return parser.parse(input);
+    if (this.readingOwners.has(ownerId)) throw new StatementReaderBusyError();
+    this.readingOwners.add(ownerId);
+    try {
+      return await parser.parse(input);
+    } finally {
+      this.readingOwners.delete(ownerId);
+    }
   }
 
   /** An explicit mapping wins; otherwise the owner's template, if any. */

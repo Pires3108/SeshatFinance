@@ -19,9 +19,13 @@ export const PDF_MAX_BUFFER_BYTES = 192 * 1024 * 1024;
 /** What the integrity check may decompress in one file. */
 export const PDF_MAX_INFLATED_BYTES = 128 * 1024 * 1024;
 export const PDF_MEMORY_POLL_MILLISECONDS = 25;
-/** Files read at the same time in one API process, and waiting. */
-export const PDF_MAX_CONCURRENT_READS = 2;
-export const PDF_MAX_QUEUED_READS = 8;
+/**
+ * Files read at the same time in one API process (configurable), and
+ * waiting. One at a time until the hosting, and its memory, is chosen.
+ */
+export const PDF_MAX_CONCURRENT_READS = 1;
+/** With the time limit, the last in line waits about one minute at most. */
+export const PDF_MAX_QUEUED_READS = 4;
 /**
  * ADR-052: a page with recognized rows is reported as possibly incomplete
  * when images cover at least this share of it. A logo stays below.
