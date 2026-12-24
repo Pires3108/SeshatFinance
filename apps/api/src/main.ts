@@ -8,8 +8,10 @@ import {
 
 import { AppModule } from './app.module.js';
 import { configureApplication } from './platform/configure-application.js';
+import { assertSupportedNodeVersion } from './platform/node-version.js';
 
 export async function bootstrap(): Promise<void> {
+  assertSupportedNodeVersion();
   const application = await NestFactory.create<NestFastifyApplication>(
     AppModule,
     new FastifyAdapter({ trustProxy: false }),
