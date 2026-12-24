@@ -154,7 +154,8 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
       identifiers,
     ).execute({
       exportId,
-      lastAttempt: false,
+      attempt: 1,
+      expiresAt: null,
       ownerId,
       runUntil: new Date(now + exportGenerationJob.timeoutMs),
       signal: new AbortController().signal,

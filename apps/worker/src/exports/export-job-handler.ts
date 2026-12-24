@@ -16,8 +16,9 @@ export function exportJobHandler(
     if (ownerId === null) return;
     const timeoutAt = clock.now().getTime() + exportGenerationJob.timeoutMs;
     await generate.execute({
+      attempt,
+      expiresAt,
       exportId: payload.exportId,
-      lastAttempt: attempt >= exportGenerationJob.maxAttempts,
       ownerId,
       runUntil: new Date(
         Math.min(timeoutAt, expiresAt?.getTime() ?? Number.POSITIVE_INFINITY),

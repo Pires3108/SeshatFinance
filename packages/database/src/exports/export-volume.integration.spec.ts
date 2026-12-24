@@ -122,7 +122,8 @@ describe('export of 100,000 records (US-085, RNF-011)', () => {
         identifiers,
       ).execute({
         exportId: id,
-        lastAttempt: true,
+        attempt: exportGenerationJob.maxAttempts,
+        expiresAt: null,
         ownerId: owner,
         runUntil: new Date(Date.now() + exportGenerationJob.timeoutMs),
         signal: new AbortController().signal,

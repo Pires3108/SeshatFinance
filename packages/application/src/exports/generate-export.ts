@@ -1,4 +1,9 @@
-import { JobFailedError } from '../jobs/job-failure.js';
+import {
+  decideJobFailure,
+  JobAbortedError,
+  JobFailedError,
+  type JobAbortCause,
+} from '../jobs/job-failure.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdentifierGenerator } from '../ports/identifier-generator.js';
 import {
@@ -17,6 +22,7 @@ import {
   EXPORT_LIFETIME_MS,
   EXPORT_SNAPSHOT_LIMIT_MS,
   exportFailureCodes,
+  exportGenerationJob,
   ExportFileTooLargeError,
   ExportScopeUnavailableError,
   type ExportAccessReader,
@@ -36,8 +42,9 @@ const PROGRESS_INTERVAL_MS = 1_000;
 export type GenerateExportCommand = Readonly<{
   exportId: string;
   ownerId: string;
-  /** No other attempt follows: a failure is final. */
-  lastAttempt: boolean;
+  /** Attempt and deadline of the job, which decide if another one follows. */
+  attempt: number;
+  expiresAt: Date | null;
   /** When the worker or the deadline of the job interrupts this attempt. */
   runUntil: Date;
   signal: AbortSignal;
@@ -80,11 +87,23 @@ export class GenerateExportUseCase {
       });
       if (!published) await this.files.delete(file.fileId);
     } catch (error) {
-      const failure = failureOf(error);
-      const final =
-        !command.signal.aborted && (!failure.retryable || command.lastAttempt);
+      const cause = abortCause(command.signal);
+      const failure =
+        cause === undefined ? failureOf(error) : interruptions[cause];
+      const declared = new JobFailedError(failure.code, {
+        retryable: failure.retryable,
+      });
+      // The same decision the worker takes about the job, so the export never
+      // stays queued without a job. A shutdown gives the attempt back.
+      const { outcome } = decideJobFailure(
+        exportGenerationJob,
+        { ...command, maxAttempts: exportGenerationJob.maxAttempts },
+        declared,
+        this.clock.now(),
+      );
+      const final = cause !== 'shutdown' && outcome === 'dead';
       await this.release(file, final ? failure.code : null);
-      throw new JobFailedError(failure.code, { retryable: failure.retryable });
+      throw declared;
     }
   }
 
@@ -206,9 +225,21 @@ async function* bytes(
     yield typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
 }
 
-function failureOf(
-  error: unknown,
-): Readonly<{ code: ExportFailureCode; retryable: boolean }> {
+type ExportFailure = Readonly<{ code: ExportFailureCode; retryable: boolean }>;
+
+const interruptions: Readonly<Record<JobAbortCause, ExportFailure>> = {
+  deadline: { code: 'timed_out', retryable: false },
+  lease_lost: { code: 'generation_failed', retryable: true },
+  shutdown: { code: 'generation_failed', retryable: true },
+  timeout: { code: 'timed_out', retryable: true },
+};
+
+function abortCause(signal: AbortSignal): JobAbortCause | undefined {
+  const reason: unknown = signal.reason;
+  return reason instanceof JobAbortedError ? reason.abortCause : undefined;
+}
+
+function failureOf(error: unknown): ExportFailure {
   if (error instanceof ExportTooLargeError)
     return { code: 'too_many_records', retryable: false };
   if (error instanceof ExportFileTooLargeError)

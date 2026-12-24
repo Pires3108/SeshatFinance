@@ -185,7 +185,8 @@ describe('US-085 export journey', () => {
       { generate: () => randomUUID() },
     ).execute({
       exportId,
-      lastAttempt: true,
+      attempt: exportGenerationJob.maxAttempts,
+      expiresAt: null,
       ownerId: owner,
       runUntil: new Date(Date.now() + exportGenerationJob.timeoutMs),
       signal: new AbortController().signal,

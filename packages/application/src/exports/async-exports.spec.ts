@@ -3,7 +3,11 @@ import { crc32, gunzipSync, gzipSync, inflateRawSync } from 'node:zlib';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { JobFactory } from '../jobs/job-factory.js';
-import { JobFailedError } from '../jobs/job-failure.js';
+import {
+  JobAbortedError,
+  JobFailedError,
+  type JobAbortCause,
+} from '../jobs/job-failure.js';
 import type { NewJob } from '../jobs/job-queue.js';
 import type { IdempotencyRequest } from '../ports/idempotency.js';
 import type { ExportRecord, ExportSnapshotReader } from './export-ports.js';
@@ -321,7 +325,8 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
     exportId: string,
     input: Partial<
       Readonly<{
-        lastAttempt: boolean;
+        attempt: number;
+        expiresAt: Date;
         maxRecords: number;
         ownerId: string;
         runUntil: Date;
@@ -339,7 +344,9 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
       input.maxRecords,
     ).execute({
       exportId,
-      lastAttempt: input.lastAttempt ?? false,
+      attempt: input.attempt ?? 1,
+      expiresAt:
+        input.expiresAt ?? new Date(start.getTime() + EXPORT_DEADLINE_MS),
       ownerId: input.ownerId ?? owner,
       runUntil: input.runUntil ?? new Date(now + exportGenerationJob.timeoutMs),
       signal: input.signal ?? new AbortController().signal,
@@ -520,21 +527,50 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
     expect(await get(id)).toMatchObject({ failureCode, status: 'failed' });
   });
 
-  it('fails for good on the last attempt, but not when it was interrupted', async () => {
+  const last = exportGenerationJob.maxAttempts;
+  const interrupted = (cause: JobAbortCause): AbortSignal =>
+    AbortSignal.abort(new JobAbortedError(cause));
+
+  it('fails for good when no attempt follows', async () => {
     const { id } = await request();
     files.failAfter = 1;
-    const interrupted = new AbortController();
-    interrupted.abort();
-    await expect(
-      generate(id, { lastAttempt: true, signal: interrupted.signal }),
-    ).rejects.toThrow(JobFailedError);
-    expect((await get(id)).status).toBe('queued');
-    await expect(generate(id, { lastAttempt: true })).rejects.toThrow();
+    await expect(generate(id, { attempt: last })).rejects.toThrow(
+      JobFailedError,
+    );
     expect(await get(id)).toMatchObject({
       failureCode: 'generation_failed',
       status: 'failed',
     });
   });
+
+  it('fails for good when the next attempt would pass the deadline', async () => {
+    const { id } = await request();
+    files.failAfter = 1;
+    // The worker waits 30 s before the second attempt, and buries this job.
+    const expiresAt = new Date(now + exportGenerationJob.backoffBaseMs);
+    await expect(generate(id, { attempt: 1, expiresAt })).rejects.toThrow(
+      JobFailedError,
+    );
+    expect((await get(id)).status).toBe('failed');
+  });
+
+  it.each([
+    ['timeout', last - 1, 'queued', null],
+    ['timeout', last, 'failed', 'timed_out'],
+    ['lease_lost', last - 1, 'queued', null],
+    ['lease_lost', last, 'failed', 'generation_failed'],
+    ['deadline', 1, 'failed', 'timed_out'],
+    ['shutdown', last, 'queued', null],
+  ] as const)(
+    'after a %s on attempt %i the export is %s',
+    async (cause, attempt, status, failureCode) => {
+      const { id } = await request();
+      await expect(
+        generate(id, { attempt, signal: interrupted(cause) }),
+      ).rejects.toThrow(JobFailedError);
+      expect(await get(id)).toMatchObject({ failureCode, status });
+    },
+  );
 
   it('does not start a long read without time to finish it', async () => {
     const { id } = await request();

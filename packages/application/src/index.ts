@@ -986,7 +986,9 @@ export {
 } from './jobs/job-factory.js';
 export {
   decideJobFailure,
+  JobAbortedError,
   JobFailedError,
+  type JobAbortCause,
   type JobFailureDecision,
 } from './jobs/job-failure.js';
 export {

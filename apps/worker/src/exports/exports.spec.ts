@@ -30,7 +30,7 @@ afterEach((): void => {
 });
 
 describe('export job handler', () => {
-  it('passes the time left and whether another attempt follows', async () => {
+  it('passes the attempt, its deadline and the time left', async () => {
     const commands: GenerateExportCommand[] = [];
     const handle = exportJobHandler(
       {
@@ -52,10 +52,11 @@ describe('export job handler', () => {
     await handle({ ...execution, attempt: 3, expiresAt: soon });
     expect(commands).toMatchObject([
       {
-        lastAttempt: false,
+        attempt: 1,
+        expiresAt: null,
         runUntil: new Date(now.getTime() + exportGenerationJob.timeoutMs),
       },
-      { lastAttempt: true, runUntil: soon },
+      { attempt: 3, expiresAt: soon, runUntil: soon },
     ]);
   });
 });
