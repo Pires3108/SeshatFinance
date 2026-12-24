@@ -4,6 +4,7 @@ import type {
   DuplicateTransactionRecord,
   FinancialAuditEvent,
   ImportBatch,
+  ImportDocumentReading,
   ImportFormat,
   ImportMapping,
   ImportMappingTemplate,
@@ -47,7 +48,9 @@ export interface ImportFileInspector {
  * Why a parser produced no rows. `unknown_columns`: no known header (US-073
  * adds mapping); `unsupported_version`: a versioned format with an unknown
  * version; `unsafe_content`: a construct refused for safety (DOCTYPE,
- * ENTITY, external references).
+ * ENTITY, external references). PDF only (US-077): `password_protected`;
+ * `no_extractable_text`: no page has text, so only OCR could read it
+ * (US-078); `resource_limit_exceeded`: time, memory, pages or objects.
  */
 export type StatementParseFailure =
   | 'unreadable_content'
@@ -56,10 +59,18 @@ export type StatementParseFailure =
   | 'unsupported_version'
   | 'unsafe_content'
   | 'no_rows'
-  | 'too_many_rows';
+  | 'too_many_rows'
+  | 'password_protected'
+  | 'no_extractable_text'
+  | 'resource_limit_exceeded';
 
 export type StatementParseResult =
-  | Readonly<{ ok: true; rows: readonly RawStatementRow[] }>
+  | Readonly<{
+      ok: true;
+      rows: readonly RawStatementRow[];
+      /** Pages read and pages the holder must check (PDF only). */
+      document?: ImportDocumentReading;
+    }>
   | Readonly<{ ok: false; reason: StatementParseFailure }>;
 
 export type StatementParseInput = Readonly<{
@@ -87,10 +98,21 @@ export type StatementPreviewResult =
     }>
   | Readonly<{ ok: false; reason: StatementParseFailure }>;
 
+/** Too many files are being read; the same upload can be sent again. */
+export class StatementReaderBusyError extends Error {
+  public constructor() {
+    super('Too many statement files are being read.');
+    this.name = 'StatementReaderBusyError';
+  }
+}
+
 /** Reads one format into raw rows; never evaluates cell content. */
 export interface StatementParser {
   readonly format: ImportFormat;
-  parse(input: StatementParseInput): StatementParseResult;
+  /** Asynchronous when the file is read outside the request thread. */
+  parse(
+    input: StatementParseInput,
+  ): StatementParseResult | Promise<StatementParseResult>;
   /** Tabular formats only: the sheets and a suggested mapping. */
   preview?(input: Readonly<{ bytes: Uint8Array }>): StatementPreviewResult;
 }

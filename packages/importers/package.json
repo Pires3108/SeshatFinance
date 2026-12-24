@@ -8,13 +8,14 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "lint": "eslint src",
-    "test": "vitest run src",
+    "test": "tsc -p tsconfig.build.json && vitest run src",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@seshat/application": "workspace:*",
     "@seshat/domain": "workspace:*",
-    "csv-parse": "^6.1.0"
+    "csv-parse": "^6.1.0",
+    "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
     "@types/node": "latest"

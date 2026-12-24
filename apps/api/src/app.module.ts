@@ -252,6 +252,7 @@ import {
 import {
   CsvStatementParser,
   JsonStatementParser,
+  PdfStatementParser,
   XlsxStatementParser,
   OfxStatementParser,
   Sha256ContentDigest,
@@ -375,12 +376,16 @@ import { HolidaySettingsController } from './users/holiday-settings.controller.j
 import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-repository.js';
 
 /** ADR-051 / US-073: every statement format the importer reads. */
+/** One reader for the process: it bounds how many PDFs are read at once. */
+const pdfStatementParser = new PdfStatementParser();
+
 function statementParsers(): StatementParserRegistry {
   return new StatementParserRegistry([
     new OfxStatementParser(),
     new CsvStatementParser(),
     new JsonStatementParser(),
     new XlsxStatementParser(),
+    pdfStatementParser,
   ]);
 }
 

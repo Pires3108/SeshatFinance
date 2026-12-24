@@ -2,6 +2,7 @@ import { CivilDate } from '../calendar/civil-date.js';
 import type { Currency } from '../money/currency.js';
 import { Money } from '../money/money.js';
 import type { TransactionKind } from '../transactions/transaction.js';
+import type { StagedRowExtraction } from './import-document.js';
 import {
   IMPORT_COUNTERPARTY_NAME_MAX_LENGTH,
   IMPORT_DESCRIPTION_MAX_LENGTH,
@@ -41,6 +42,14 @@ const stagedRowErrorCatalog = {
   invalid_row: { action: 'fix_format', field: 'row' },
   /** A spreadsheet formula; never evaluated. The parser names the field. */
   formula_cell: { action: 'replace_formula_with_value', field: 'row' },
+  /**
+   * US-077: a printed statement did not say it, so it is never guessed and
+   * the holder decides by correcting the row.
+   */
+  ambiguous_date: { action: 'provide_value', field: 'date' },
+  ambiguous_amount: { action: 'provide_value', field: 'amount' },
+  ambiguous_sign: { action: 'provide_value', field: 'kind' },
+  ambiguous_currency: { action: 'confirm_currency', field: 'currency' },
 } as const satisfies Record<
   string,
   Readonly<{ field: string; action: string }>
@@ -72,6 +81,7 @@ export const stagedRowErrorActions = [
   'shorten_text',
   'choose_matching_account',
   'replace_formula_with_value',
+  'confirm_currency',
 ] as const;
 export type StagedRowErrorAction = (typeof stagedRowErrorActions)[number];
 
@@ -129,6 +139,8 @@ export type RawStatementRow = Readonly<{
   externalId?: string | null | undefined;
   counterpartyName?: string | null | undefined;
   currency?: string | null | undefined;
+  /** Where a printed row was read and how surely (US-077). */
+  extraction?: StagedRowExtraction | null | undefined;
   issues?: readonly StagedRowIssue[] | undefined;
 }>;
 
@@ -142,6 +154,8 @@ export type StagedRowSnapshot = Readonly<{
   externalId: string | null;
   counterpartyName: string | null;
   errors: readonly StagedRowError[];
+  /** Kept through edits; absent or null for formats without pages. */
+  extraction?: StagedRowExtraction | null;
 }>;
 
 export class InvalidStagedRowError extends Error {
@@ -196,6 +210,7 @@ export function stageImportRow(
       kind: null,
       occurredOn: null,
       rowNumber: raw.rowNumber,
+      ...extractionOf(raw),
     };
   }
 
@@ -281,6 +296,7 @@ export function stageImportRow(
     kind,
     occurredOn,
     rowNumber: raw.rowNumber,
+    ...extractionOf(raw),
   };
   return { ...staged, errors };
 }
@@ -315,8 +331,12 @@ export function editStagedRow(
   edit: StagedRowEdit,
   currency: Currency,
 ): StagedRowSnapshot {
-  const errors: StagedRowError[] = row.errors.filter((error) =>
-    fieldsKeptOnEdit.includes(error.field),
+  // The edited amount is typed in the batch currency, so saving the row is
+  // the holder's answer to a currency the statement did not state (US-077).
+  const errors: StagedRowError[] = row.errors.filter(
+    (error) =>
+      fieldsKeptOnEdit.includes(error.field) &&
+      error.code !== 'ambiguous_currency',
   );
   const report = (code: StagedRowErrorCode): void => {
     errors.push(stagedRowError(code));
@@ -378,7 +398,14 @@ export function editStagedRow(
     kind,
     occurredOn,
     rowNumber: row.rowNumber,
+    ...extractionOf(row),
   };
+}
+
+function extractionOf(
+  row: Readonly<{ extraction?: StagedRowExtraction | null | undefined }>,
+): Pick<StagedRowSnapshot, 'extraction'> {
+  return row.extraction == null ? {} : { extraction: { ...row.extraction } };
 }
 
 export function isStagedRowValid(row: StagedRowSnapshot): boolean {

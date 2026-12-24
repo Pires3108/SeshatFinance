@@ -251,7 +251,7 @@ export class CreateImportBatchUseCase {
       receivedAt: at,
     });
     batch.startValidation(at);
-    const parsed = parser.parse({
+    const parsed = await parser.parse({
       bytes: command.bytes,
       mapping,
       maxRows: IMPORT_MAX_ROWS,
@@ -261,6 +261,8 @@ export class CreateImportBatchUseCase {
       if (parsed.reason === 'too_many_rows') {
         throw new ImportRowLimitExceededError();
       }
+      // US-078: `no_extractable_text` is where a scanned PDF leaves for OCR
+      // instead of failing (ADR-052). Until then it is a safe refusal.
       batch.fail(parsed.reason, at);
     } else if (parsed.rows.length > IMPORT_MAX_ROWS) {
       throw new ImportRowLimitExceededError();
@@ -289,6 +291,7 @@ export class CreateImportBatchUseCase {
       batch.presentPreview(
         { invalid: rows.length - valid, rows: rows.length, valid },
         at,
+        parsed.document ?? null,
       );
     }
     const stored = await this.batches.stageAtomically(
