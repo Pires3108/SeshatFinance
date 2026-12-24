@@ -389,12 +389,10 @@ describe('generic PDF layout: no line disappears in silence', () => {
   });
 
   it.each([
-    'Saldo',
     'Saldo do dia',
     'Saldo anterior',
     'Saldo em 05/12/2026',
     'Saldo do dia 05 DEZ',
-    'Total',
     'Total de saídas',
     'Subtotal do período',
   ])('says nothing about %s, which is only a balance or a total', (label) => {
@@ -405,6 +403,71 @@ describe('generic PDF layout: no line disappears in silence', () => {
         ...line(134, '05/12/2026', label, '-20,00'),
       ]),
     ).toEqual([]);
+  });
+
+  it('names a day balance printed on the line of a movement', () => {
+    // The day heading, its balance and a movement drawn on one line.
+    const texts: PrintedText[] = [
+      { text: 'Valor', x: 420, y: 100 },
+      { text: 'Saldo por transação', x: 480, y: 100 },
+      { text: '9 de dezembro de 2026 Saldo do dia: R$ 90,00', x: 40, y: 120 },
+      { right: 445, text: '-R$ 10,00', y: 120 },
+      { right: 570, text: 'R$ 80,00', y: 120 },
+      { text: 'Pix enviado', x: 40, y: 140 },
+      { right: 445, text: '-R$ 5,00', y: 140 },
+      { right: 570, text: 'R$ 75,00', y: 140 },
+      // The same balance alone says nothing new.
+      { text: '10 de dezembro de 2026 Saldo do dia: R$ 75,00', x: 40, y: 160 },
+    ];
+    expect(leftOut(texts)).toEqual([{ page: 1, summary: [2], unmatched: [] }]);
+  });
+
+  it('names a balance whose only value is in the column of movements', () => {
+    expect(
+      leftOut([
+        ...header(100),
+        { right: 640, text: 'Saldo', y: 100 },
+        ...line(120, '05/12/2026', 'Mercado', '-10,00'),
+        ...line(134, '05/12/2026', 'Saldo do dia', '-20,00'),
+        { text: 'Saldo do dia', x: 120, y: 148 },
+        { right: 640, text: '70,00', y: 148 },
+      ]),
+    ).toEqual([{ page: 1, summary: [3], unmatched: [] }]);
+  });
+
+  it.each(['Total', 'TOTAL', 'Subtotal', 'Saldo'])(
+    'does not take a dated %s alone for a sum',
+    (label) => {
+      expect(
+        leftOut([
+          ...header(100),
+          ...line(120, '05/12/2026', 'Mercado', '-10,00'),
+          ...line(134, '05/12/2026', label, '-150,00'),
+          { text: label, x: 120, y: 148 },
+          { right: 540, text: '-160,00', y: 148 },
+        ]),
+      ).toEqual([{ page: 1, summary: [3], unmatched: [] }]);
+    },
+  );
+
+  it('loses no purchase at a shop named "Total" with a number', () => {
+    const purchase = (y: number): PrintedText[] =>
+      line(y, '05/12/2026', 'TOTAL 0123', '-150,00');
+    const texts = [...purchase(60), ...header(100), ...purchase(120)];
+    expect(read(documentOf(texts))).toMatchObject([
+      { amount: '-150.00', description: 'TOTAL 0123' },
+    ]);
+    expect(leftOut(texts)).toEqual([{ page: 1, summary: [], unmatched: [1] }]);
+    // The number may be in a column of its own.
+    expect(
+      leftOut([
+        ...header(100),
+        { text: 'ID', x: 300, y: 100 },
+        ...line(120, '05/12/2026', 'Mercado', '-10,00'),
+        ...line(134, '05/12/2026', 'TOTAL', '-150,00'),
+        { text: '0123', x: 300, y: 134 },
+      ]),
+    ).toEqual([{ page: 1, summary: [3], unmatched: [] }]);
   });
 
   it('keeps a value that no column took out of the description above', () => {

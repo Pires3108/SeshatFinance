@@ -120,6 +120,8 @@ const startsAsMovement = (line: PdfLine): boolean => {
   return readLeadingDate(text) !== null && hasDateAndNumber(text);
 };
 
+const isDate = (text: string): boolean => readLeadingDate(text)?.rest === '';
+
 const wordsOf = (line: PdfLine): string =>
   normalizeLabel(
     line.cells
@@ -127,22 +129,40 @@ const wordsOf = (line: PdfLine): string =>
         ({ text }) =>
           readMoney(text) === null &&
           !/^[-+\d.,R$\s]*$/u.test(text) &&
-          readLeadingDate(text)?.rest !== '',
+          !isDate(text),
       )
       .map(({ text }) => text)
       .join(' '),
   );
 
 /**
- * Nothing but a balance or a total, whatever date it names. Other lines
- * under `summaryLabel` ("Total da Construção") may be a movement.
+ * The words of a balance or a total and nothing else, whatever date they
+ * name. Others under `summaryLabel` ("Total da Construção") may be the
+ * description of a movement.
  */
 const certainSummary =
   /^(?:saldo(?: (?:anterior|inicial|final|atual|disponivel|bloqueado|parcial|total|(?:do|no) (?:dia|mes|periodo)|em conta(?: corrente)?))?|(?:sub)?total(?: (?:geral|(?:do|no) (?:dia|mes|periodo)|d(?:e|as|os) (?:entradas|saidas|creditos|debitos|lancamentos)))?|(?:opening|closing) balance)(?: (?:em|de|do dia|ate))?[ :]*$/u;
-const isCertainSummary = (line: PdfLine): boolean =>
-  certainSummary.test(
-    normalizeLabel(withoutDates(wordsOf(line)).replace(/[\d/.,:-]+/gu, ' ')),
+const bareSummary = /^(?:saldo|(?:sub)?total)$/u;
+
+/**
+ * Only a balance or a total: its label is certain and it prints no value
+ * but its own. On a line with its own date, "Total" alone may be a shop.
+ */
+function isCertainSummary(line: PdfLine): boolean {
+  const label = normalizeLabel(
+    withoutDates(wordsOf(line)).replace(/[/.,:-]+/gu, ' '),
   );
+  const values = line.cells.filter(
+    ({ text }) =>
+      readMoney(text) !== null ||
+      (/^[-+\d.,R$\s]*\d[-+\d.,\s]*$/u.test(text) && !isDate(text)),
+  );
+  return (
+    certainSummary.test(label) &&
+    values.length <= 1 &&
+    !(bareSummary.test(label) && line.cells.some(({ text }) => isDate(text)))
+  );
+}
 
 /** The box of an account's totals, such as "Entradas 10,00 Saídas 5,00". */
 const isTotalsBox = (line: PdfLine): boolean =>
@@ -173,8 +193,12 @@ class LeftOutLines {
     }
   }
 
-  public add(line: PdfLine, mayBeMovement: boolean): void {
-    if (isCertainSummary(line)) return;
+  /**
+   * `movesMoney`: its value is in a movement column although the table has
+   * one for balances.
+   */
+  public add(line: PdfLine, mayBeMovement: boolean, movesMoney = false): void {
+    if (!movesMoney && isCertainSummary(line)) return;
     const isSummary =
       summaryLabel.test(wordsOf(line)) &&
       line.cells.some(({ text }) => endsInNumber(text));
@@ -508,7 +532,12 @@ class GenericReader {
       const inTable =
         line.y >= top && line.y <= bottom && isTextWithMoney(source);
       if (inTable) bottom = Math.max(bottom, line.y + pitch * 6);
-      this.leftOut.add(source, inTable || hasDateAndNumber(lineText(source)));
+      this.leftOut.add(
+        source,
+        inTable || hasDateAndNumber(lineText(source)),
+        block.table.columns.balance !== undefined &&
+          (line.values.length > 0 || line.unreadValue),
+      );
     });
   }
 

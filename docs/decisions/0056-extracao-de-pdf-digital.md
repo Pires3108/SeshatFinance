@@ -108,7 +108,7 @@ O lote guarda o número de páginas e, por página, os motivos para conferi-la:
 
 Os dois últimos motivos dizem quais são as linhas, contadas do topo da página, nunca o texto.
 
-**Nenhuma linha some em silêncio.** Depois da leitura, cada linha impressa com data e número é comparada com as que viraram lançamento, e a diferença vai para `unmatched_lines`. Entra também a linha com texto e valor dentro da tabela, ou abaixo de um título de dia acima do primeiro cabeçalho. Um valor longe de todas as colunas não é colado à descrição vizinha, e o lançamento ao lado fica com confiança `low`. Não geram aviso os cabeçalhos e rodapés repetidos sem valor, o quadro de "Entradas" e "Saídas" e os rótulos inequívocos, como "Saldo do dia", "Saldo anterior" e "Total de saídas".
+**Nenhuma linha some em silêncio.** Depois da leitura, cada linha impressa com data e número é comparada com as que viraram lançamento, e a diferença vai para `unmatched_lines`. Entra também a linha com texto e valor dentro da tabela, ou abaixo de um título de dia acima do primeiro cabeçalho. Um valor longe de todas as colunas não é colado à descrição vizinha, e o lançamento ao lado fica com confiança `low`. Não geram aviso os cabeçalhos e rodapés repetidos sem valor, o quadro de "Entradas" e "Saídas" e os rótulos inequívocos, como "Saldo do dia", "Saldo anterior" e "Total de saídas", quando o único valor da linha é o do próprio rótulo. Se houver outro valor, ou se ele estiver na coluna de movimento de uma tabela que tem coluna de saldo, a linha gera aviso. "Total", "Subtotal" e "Saldo" sozinhos também geram, se a linha tiver data própria.
 
 ### Persistência
 
