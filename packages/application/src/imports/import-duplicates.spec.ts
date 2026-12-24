@@ -89,6 +89,7 @@ describe('assisted duplicate detection (US-075, RF-078, RN-039, INV-031)', () =>
     },
   };
   const accounts = {
+    isCardAccount: () => Promise.resolve(false),
     activeAccountCurrency: (actor: string): Promise<Currency | null> =>
       Promise.resolve(actor === ownerId ? brl : null),
   };

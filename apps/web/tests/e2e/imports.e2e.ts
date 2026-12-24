@@ -941,6 +941,79 @@ test('a digital PDF warns about the pages to check and is corrected before it ca
     .toMatchObject({ amount: '957.65' });
 });
 
+test('a card invoice is read by its bank template, which the holder may refuse (US-079)', async ({
+  page,
+  context,
+  request,
+}) => {
+  const headers = { Cookie: cookie };
+  const created = await request.post(`${apiUrl}/api/v1/accounts`, {
+    headers,
+    data: {
+      name: 'Cartao da fatura',
+      typeKey: 'credit-card',
+      initialBalance: '0.00',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      color: null,
+      description: null,
+      icon: null,
+      institution: null,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const account = (await created.json()) as { id: string };
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  await page.goto('/importacoes');
+  await page.getByLabel('Conta', { exact: true }).selectOption(account.id);
+  await page.getByLabel('Arquivo do extrato').setInputFiles({
+    name: 'fatura.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      [
+        'date,title,amount',
+        '2026-12-04,Loja sintetica da fatura,"82,35"',
+        '2026-12-05,Pagamento recebido,"- 82,35"',
+      ].join('\n'),
+    ),
+  });
+  await page.getByRole('button', { name: 'Analisar arquivo' }).click();
+  await expect(page.getByRole('heading', { name: '2. Enviar' })).toBeVisible();
+  await expect(
+    page.getByText('Modelo usado: Nubank, fatura do cartão (versão 1).'),
+  ).toBeVisible();
+
+  // Without the template, the holder maps the columns.
+  await page
+    .getByRole('button', { name: 'Não usar o modelo do banco' })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: '2. Mapear colunas' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Usar o modelo do banco' }).click();
+
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  await expect(
+    page.getByRole('heading', { name: '3. Prévia da importação' }),
+  ).toBeVisible();
+  const rows = page.getByRole('table', { name: /Linhas da prévia/u });
+  const payment = rows.getByRole('row').filter({ hasText: 'Pagamento' });
+  await expect(payment).toContainText('pagamento da fatura');
+  await expect(
+    page.getByRole('button', { name: 'Revisar e confirmar' }),
+  ).toBeDisabled();
+});
+
 test('suspected and exact duplicates are compared, block the confirmation until decided and never touch the existing entries', async ({
   page,
   context,

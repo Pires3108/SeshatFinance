@@ -17,6 +17,8 @@ import {
 } from './import-contract';
 import { ImportEffects } from './import-effects';
 import {
+  balanceCheckMessage,
+  bankTemplateMessage,
   documentNotices,
   failureMessage,
   rowErrorMessage,
@@ -162,6 +164,9 @@ export function BatchPreview({
   const noticesId = useId();
   const { batch, rows, summary } = details;
   const { mapping } = batch;
+  const { bankTemplate } = batch;
+  const balanceCheck =
+    bankTemplate === null ? null : balanceCheckMessage(bankTemplate);
   const notices =
     batch.document === null ? [] : documentNotices(batch.document);
   const reviewable = batch.status === 'preview';
@@ -259,6 +264,28 @@ export function BatchPreview({
           </>
         )}
       </dl>
+      {bankTemplate !== null && (
+        <p
+          className={
+            bankTemplate.status === 'layout_changed'
+              ? 'form-message warning'
+              : 'form-message'
+          }
+        >
+          {bankTemplateMessage(bankTemplate)}
+        </p>
+      )}
+      {balanceCheck !== null && (
+        <p
+          className={
+            bankTemplate?.balanceCheck.result === 'mismatched'
+              ? 'form-message warning'
+              : 'form-message'
+          }
+        >
+          {balanceCheck}
+        </p>
+      )}
       {notices.length > 0 && (
         <div className="form-message warning">
           <p id={noticesId}>

@@ -173,6 +173,7 @@ describe('import mapping templates in PostgreSQL (US-073, RF-076, INV-030)', () 
     const batch = await new CreateImportBatchUseCase(
       batches,
       {
+        isCardAccount: () => Promise.resolve(false),
         activeAccountCurrency: (owner: string) =>
           Promise.resolve(owner === ownerId ? brl : null),
       },

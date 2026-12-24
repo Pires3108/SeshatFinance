@@ -24,6 +24,7 @@ import {
   parseImportDuplicateEvidence,
   parseImportMapping,
   stagedRowError,
+  validImportBankTemplate,
   validImportDocument,
   type DuplicateProbeRow,
   type DuplicateTransactionRecord,
@@ -435,6 +436,18 @@ function batchColumns(
   const value = batch.toSnapshot();
   return {
     accountId: value.accountId,
+    ...(value.bankTemplate == null
+      ? {}
+      : {
+          bankTemplate: {
+            ...value.bankTemplate,
+            balanceCheck: {
+              result: value.bankTemplate.balanceCheck.result,
+              rows: [...value.bankTemplate.balanceCheck.rows],
+            },
+            evidence: [...value.bankTemplate.evidence],
+          },
+        }),
     confirmedAt: value.confirmedAt,
     contentSha256: value.contentSha256,
     createdAt: value.createdAt,
@@ -505,6 +518,7 @@ function rowColumns(
 function restoreBatch(row: PersistedBatch): ImportBatch {
   return ImportBatch.restore({
     accountId: row.accountId,
+    bankTemplate: validImportBankTemplate(row.bankTemplate),
     confirmedAt: row.confirmedAt,
     contentSha256: row.contentSha256,
     createdAt: row.createdAt,

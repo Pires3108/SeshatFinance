@@ -380,6 +380,7 @@ describe('mapping on upload and inspection (US-073)', () => {
     expect(
       inspect.execute({ bytes: new Uint8Array([1]), fileName: 'a.csv' }),
     ).toEqual({
+      bankTemplate: null,
       failureCode: null,
       format: 'csv',
       mappingApplicable: true,

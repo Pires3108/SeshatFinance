@@ -87,6 +87,7 @@ describe('import inspect proxy', () => {
   it('forwards the file with only the session cookie', async () => {
     const fetch = vi.fn().mockResolvedValue(
       Response.json({
+        bankTemplate: null,
         failureCode: null,
         format: 'csv',
         mappingApplicable: true,
@@ -213,6 +214,7 @@ describe('import upload proxy', () => {
     vi.stubGlobal('fetch', fetch);
     const fields = {
       accountId,
+      bankTemplate: 'none',
       mapping: JSON.stringify({ version: 1 }),
     };
 
@@ -235,6 +237,7 @@ describe('import upload proxy', () => {
     expect(init.headers).toEqual({ Cookie: session, 'Idempotency-Key': key });
     const sent = init.body as FormData;
     expect(sent.get('accountId')).toBe(accountId);
+    expect(sent.get('bankTemplate')).toBe('none');
     expect(sent.get('mapping')).toBe(fields.mapping);
     expect((sent.get('file') as File).name).toBe('extrato.csv');
   });

@@ -56,6 +56,7 @@ describe('PrismaCreditCardRepository', () => {
       '../../prisma/migrations/20261211090000_import_duplicate_decisions/migration.sql',
 
       '../../prisma/migrations/20261222180000_pdf_import_staging/migration.sql',
+      '../../prisma/migrations/20261224090000_import_bank_template/migration.sql',
       '../../prisma/migrations/20261112130000_trash_elimination/migration.sql',
       '../../prisma/migrations/20261113100000_card_cycle_and_holiday_settings/migration.sql',
       '../../prisma/migrations/20261113140000_card_invoice_attention_days/migration.sql',

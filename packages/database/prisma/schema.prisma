@@ -1200,6 +1200,8 @@ model ImportBatch {
   mappingTemplateId      String?           @map("mapping_template_id") @db.Uuid
   /// US-077: page count and pages to check of a PDF; never content.
   document               Json?
+  /// US-079: bank template found in the file, as codes; never content.
+  bankTemplate           Json?             @map("bank_template")
   createdAt              DateTime          @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime          @map("updated_at") @db.Timestamptz(6)
   discardedAt            DateTime?         @map("discarded_at") @db.Timestamptz(6)

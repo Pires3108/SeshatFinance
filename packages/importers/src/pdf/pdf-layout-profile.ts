@@ -28,14 +28,11 @@ export type PdfLayoutReading = Readonly<{
 }>;
 
 /**
- * One way of reading a statement. US-079 adds one profile per institution
- * to `pdfLayoutProfiles`; the first that matches wins and the generic
- * profile is always last. A profile sees text and positions only, never the
+ * One way of reading a statement: the generic one, which the bank templates
+ * of US-079 come before (`PdfBankTemplate`). A profile sees text and positions only, never the
  * file, and reports what it cannot tell as row issues instead of guessing.
  * A line that may be a movement becomes a row or is listed in `leftOut`.
  */
 export interface PdfLayoutProfile {
-  readonly id: string;
-  matches(document: PdfDocumentText): boolean;
   read(document: PdfDocumentText): PdfLayoutReading;
 }

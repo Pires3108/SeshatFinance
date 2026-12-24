@@ -74,6 +74,7 @@ describe('import preview and confirmation in PostgreSQL (US-074, INV-030, INV-03
   const clock = { now: (): Date => now };
   const identifiers = { generate: (): string => randomUUID() };
   const accounts = {
+    isCardAccount: () => Promise.resolve(false),
     activeAccountCurrency: (owner: string): Promise<Currency | null> =>
       Promise.resolve(owner === ownerId ? brl : null),
   };

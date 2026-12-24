@@ -3,6 +3,7 @@ import type {
   DuplicateProbeRow,
   DuplicateTransactionRecord,
   FinancialAuditEvent,
+  ImportBankTemplateReading,
   ImportBatch,
   ImportDocumentReading,
   ImportFormat,
@@ -70,15 +71,27 @@ export type StatementParseResult =
       rows: readonly RawStatementRow[];
       /** Pages read and pages the holder must check (PDF only). */
       document?: ImportDocumentReading;
+      /** The bank template found in the file (US-079), used or not. */
+      bankTemplate?: ImportBankTemplateReading;
     }>
-  | Readonly<{ ok: false; reason: StatementParseFailure }>;
+  | Readonly<{
+      ok: false;
+      reason: StatementParseFailure;
+      bankTemplate?: ImportBankTemplateReading;
+    }>;
 
 export type StatementParseInput = Readonly<{
   bytes: Uint8Array;
   maxRows: number;
   /** Column mapping for tabular formats; OFX and JSON ignore it. */
   mapping?: ImportMapping | null | undefined;
+  /** `none`: the holder refused the bank template (US-079). */
+  bankTemplate?: ImportBankTemplateChoice | undefined;
 }>;
+
+export const importBankTemplateChoices = ['auto', 'none'] as const;
+export type ImportBankTemplateChoice =
+  (typeof importBankTemplateChoices)[number];
 
 /** One sheet as shown before mapping: labels and a few sample rows. */
 export type StatementSheetPreview = Readonly<{
@@ -95,6 +108,8 @@ export type StatementPreviewResult =
       sheets: readonly StatementSheetPreview[];
       /** From the known header aliases; null when none match. */
       suggestedMapping: ImportMapping | null;
+      /** What an upload without a mapping would use (US-079). */
+      bankTemplate?: ImportBankTemplateReading;
     }>
   | Readonly<{ ok: false; reason: StatementParseFailure }>;
 
@@ -131,6 +146,8 @@ export interface ImportAccountDirectory {
     ownerId: string,
     accountId: string,
   ): Promise<Currency | null>;
+  /** Whether the owned account is of the credit card type (US-079). */
+  isCardAccount(ownerId: string, accountId: string): Promise<boolean>;
 }
 
 /**

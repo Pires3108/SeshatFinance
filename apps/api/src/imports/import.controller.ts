@@ -7,6 +7,7 @@ import {
   GetOwnedImportBatchUseCase,
   IMPORT_PAGE_MAX_LIMIT,
   ImportAccountUnavailableError,
+  importBankTemplateChoices,
   ImportBatchConflictError,
   ImportBatchNotFoundError,
   ImportBatchNotStagedError,
@@ -33,6 +34,11 @@ import {
   IMPORT_COUNTERPARTY_NAME_MAX_LENGTH,
   IMPORT_DESCRIPTION_MAX_LENGTH,
   IMPORT_DUPLICATE_REASON_MAX_LENGTH,
+  importBankTemplateChecks,
+  importBankTemplateConfidences,
+  importBankTemplateEvidences,
+  importBankTemplateIds,
+  importBankTemplateStatuses,
   ImportBatchStateError,
   importDocumentNoticeReasons,
   importDuplicateDecisions,
@@ -46,6 +52,7 @@ import {
   stagedRowErrorActions,
   stagedRowErrorCodes,
   stagedRowErrorFields,
+  type ImportBankTemplateReading,
   type ImportBatch,
   type ImportMapping,
   type StagedRowDuplicate,
@@ -114,6 +121,7 @@ const uploadFieldsSchema = z
   .object({
     accountId: z.uuid(),
     format: z.enum(importFormats).optional(),
+    bankTemplate: z.enum(importBankTemplateChoices).optional(),
     mapping: importMappingFieldSchema.optional(),
     templateId: z.uuid().optional(),
   })
@@ -173,8 +181,52 @@ function definedPage(query: PageRequest): { limit?: number; offset?: number } {
   };
 }
 
+const bankTemplateProperties: Record<string, SchemaObject> = {
+  balanceCheck: {
+    description:
+      'Printed balances and totals against the rows read; rows: where they stop matching (at most 50, may be empty).',
+    properties: {
+      result: { enum: [...importBankTemplateChecks], type: 'string' },
+      rows: { items: { minimum: 1, type: 'integer' }, type: 'array' },
+    },
+    required: ['result', 'rows'],
+    type: 'object',
+  },
+  confidence: {
+    description:
+      'high: the file names the institution. medium: only its layout tells.',
+    enum: [...importBankTemplateConfidences],
+    type: 'string',
+  },
+  evidence: {
+    description: 'What identified the layout; codes only.',
+    items: { enum: [...importBankTemplateEvidences], type: 'string' },
+    type: 'array',
+  },
+  status: {
+    description:
+      'applied: the template read the rows. layout_changed: the file resembles the institution but not the known layout, so the generic reader was used. refused: the holder chose not to use it.',
+    enum: [...importBankTemplateStatuses],
+    type: 'string',
+  },
+  template: { enum: [...importBankTemplateIds], type: 'string' },
+  version: {
+    description: 'Layout version of the template.',
+    minimum: 1,
+    type: 'integer',
+  },
+};
+const bankTemplateSchema: SchemaObject = {
+  description:
+    'Bank template found in the file (US-079); null when none matches.',
+  nullable: true,
+  properties: bankTemplateProperties,
+  required: Object.keys(bankTemplateProperties),
+  type: 'object',
+};
 const batchProperties: Record<string, SchemaObject> = {
   accountId: { format: 'uuid', type: 'string' },
+  bankTemplate: bankTemplateSchema,
   createdAt: { format: 'date-time', type: 'string' },
   currencyCode: { pattern: '^[A-Z]{3}$', type: 'string' },
   currencyMinorUnitScale: { maximum: 18, minimum: 0, type: 'integer' },
@@ -499,6 +551,11 @@ const listProperties: Record<string, SchemaObject> = {
 };
 
 const inspectionProperties: Record<string, SchemaObject> = {
+  bankTemplate: {
+    ...bankTemplateSchema,
+    description:
+      'Bank template an upload without a mapping would use, for a CSV; null when none. Other formats tell it in the batch.',
+  },
   failureCode: {
     description: 'Why the content could not be read; null when it was.',
     enum: [...importFailureCodes],
@@ -538,7 +595,17 @@ const inspectionProperties: Record<string, SchemaObject> = {
   },
 };
 
+export type ImportBankTemplateResponse = Readonly<{
+  template: string;
+  version: number;
+  status: string;
+  confidence: string;
+  evidence: readonly string[];
+  balanceCheck: Readonly<{ result: string; rows: readonly number[] }>;
+}>;
+
 export type ImportInspectionResponse = Readonly<{
+  bankTemplate: ImportBankTemplateResponse | null;
   format: string;
   mappingApplicable: boolean;
   sheets: readonly Readonly<{
@@ -552,6 +619,7 @@ export type ImportInspectionResponse = Readonly<{
 
 export type ImportBatchResponse = Readonly<{
   id: string;
+  bankTemplate: ImportBankTemplateResponse | null;
   accountId: string;
   fileName: string;
   format: string;
@@ -721,6 +789,12 @@ export class ImportController {
     schema: {
       properties: {
         accountId: { format: 'uuid', type: 'string' },
+        bankTemplate: {
+          description:
+            'auto (default) uses the bank template found in the file; none refuses it. A mapping or a templateId also refuses it.',
+          enum: [...importBankTemplateChoices],
+          type: 'string',
+        },
         file: {
           description:
             'One .ofx, .csv, .json, .xlsx or digital .pdf file up to 5 MiB.',
@@ -785,6 +859,7 @@ export class ImportController {
         await this.createBatch.execute({
           accountId: fields.data.accountId,
           actorId,
+          bankTemplate: fields.data.bankTemplate,
           bytes: upload.bytes,
           declaredFormat: fields.data.format,
           fileName: upload.fileName,
@@ -853,6 +928,7 @@ export class ImportController {
         fileName: upload.fileName,
       });
       return {
+        bankTemplate: mapBankTemplate(result.bankTemplate),
         failureCode: result.failureCode,
         format: result.format,
         mappingApplicable: result.mappingApplicable,
@@ -1243,10 +1319,29 @@ export class ImportController {
   }
 }
 
+function mapBankTemplate(
+  value: ImportBankTemplateReading | null | undefined,
+): ImportBankTemplateResponse | null {
+  return value == null
+    ? null
+    : {
+        balanceCheck: {
+          result: value.balanceCheck.result,
+          rows: [...value.balanceCheck.rows],
+        },
+        confidence: value.confidence,
+        evidence: [...value.evidence],
+        status: value.status,
+        template: value.template,
+        version: value.version,
+      };
+}
+
 export function mapBatch(batch: ImportBatch): ImportBatchResponse {
   const value = batch.toSnapshot();
   return {
     accountId: value.accountId,
+    bankTemplate: mapBankTemplate(value.bankTemplate),
     createdAt: value.createdAt.toISOString(),
     currencyCode: value.currency.code,
     currencyMinorUnitScale: value.currency.minorUnitScale,

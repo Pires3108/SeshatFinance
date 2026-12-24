@@ -74,6 +74,7 @@ describe('assisted duplicate detection in PostgreSQL (US-075, INV-031, INV-032)'
   const clock = { now: (): Date => now };
   const identifiers = { generate: (): string => randomUUID() };
   const accounts = {
+    isCardAccount: () => Promise.resolve(false),
     activeAccountCurrency: (owner: string): Promise<Currency | null> =>
       Promise.resolve(owner === ownerId ? brl : null),
   };

@@ -62,6 +62,7 @@ describe('PrismaTransactionTagRepository', () => {
       '../../prisma/migrations/20261211090000_import_duplicate_decisions/migration.sql',
 
       '../../prisma/migrations/20261222180000_pdf_import_staging/migration.sql',
+      '../../prisma/migrations/20261224090000_import_bank_template/migration.sql',
       '../../prisma/migrations/20261112130000_trash_elimination/migration.sql',
     ];
     const migrationClient = new Client({

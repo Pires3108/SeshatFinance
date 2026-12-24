@@ -2,6 +2,7 @@ import { Worker } from 'node:worker_threads';
 
 import {
   StatementReaderBusyError,
+  type StatementParseInput,
   type StatementParseResult,
   type StatementParser,
 } from '@seshat/application';
@@ -55,11 +56,12 @@ export class PdfStatementParser implements StatementParser {
   }
 
   public async parse(
-    input: Readonly<{ bytes: Uint8Array; maxRows: number }>,
+    input: StatementParseInput,
   ): Promise<StatementParseResult> {
     await this.enter();
     try {
       return await this.readInThread({
+        bankTemplate: input.bankTemplate ?? 'auto',
         // A copy of its own: the upload buffer stays with the caller.
         bytes: new Uint8Array(input.bytes),
         maxRows: input.maxRows,
