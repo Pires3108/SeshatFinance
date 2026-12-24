@@ -37122,6 +37122,982 @@
         "summary": "Search the holder's own accounts, transactions, counterparties, goals and investments",
         "tags": ["search"]
       }
+    },
+    "/api/v1/exports": {
+      "post": {
+        "operationId": "ExportController_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "accountIds": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "categoryIds": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "counterpartyIds": {
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "from": {
+                    "description": "First civil date of the period, inclusive.",
+                    "format": "date",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "sets": {
+                    "description": "Data sets of the export contract v1 (ADR-060).",
+                    "items": {
+                      "enum": [
+                        "user_profile",
+                        "time_zone_changes",
+                        "holiday_settings",
+                        "declared_holidays",
+                        "manual_exchange_quotes",
+                        "counterparties",
+                        "categories",
+                        "tags",
+                        "cost_centers",
+                        "accounts",
+                        "account_reserves",
+                        "credit_cards",
+                        "import_mapping_templates",
+                        "import_batches",
+                        "transactions",
+                        "transfers",
+                        "balance_adjustments",
+                        "refund_links",
+                        "card_purchases",
+                        "card_installment_plans",
+                        "card_installments",
+                        "card_installment_plan_changes",
+                        "card_invoices",
+                        "invoice_settlements",
+                        "loans",
+                        "loan_installments",
+                        "loan_events",
+                        "goals",
+                        "goal_account_links",
+                        "goal_contributions",
+                        "budgets",
+                        "budget_limits",
+                        "investments",
+                        "investment_events",
+                        "investment_current_values",
+                        "recurrence_rules",
+                        "recurrence_rule_versions",
+                        "forecast_events",
+                        "forecast_occurrence_resolutions",
+                        "forecast_scenarios",
+                        "forecast_scenario_revisions"
+                      ],
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "states": {
+                    "description": "Default: active and archived. The trash only on request.",
+                    "items": {
+                      "enum": ["active", "archived", "trashed"],
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "timeZone": {
+                    "description": "IANA name.",
+                    "maxLength": 64,
+                    "type": "string"
+                  },
+                  "toExclusive": {
+                    "description": "Civil date after the last one of the period, exclusive.",
+                    "format": "date",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "format": {
+                    "description": "csv downloads as one ZIP with a CSV per set.",
+                    "enum": ["csv", "json"],
+                    "type": "string"
+                  }
+                },
+                "required": ["format", "sets", "timeZone"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "State and counts of an export; never exported values.",
+                  "properties": {
+                    "completedAt": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "description": "The file cannot be downloaded from this instant on.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "failureCode": {
+                      "description": "Set only when the status is failed.",
+                      "enum": [
+                        "access_revoked",
+                        "file_too_large",
+                        "file_unavailable",
+                        "format_limit",
+                        "generation_failed",
+                        "timed_out",
+                        "too_many_records"
+                      ],
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "format": {
+                      "enum": ["csv", "json"],
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "recordsTotal": {
+                      "description": "Null until the records are counted.",
+                      "minimum": 0,
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "recordsWritten": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "requestedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "selection": {
+                      "description": "Scope frozen when the export was requested.",
+                      "properties": {
+                        "accountIds": {
+                          "items": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "categoryIds": {
+                          "items": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "counterpartyIds": {
+                          "items": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "from": {
+                          "description": "First civil date of the period, inclusive.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "sets": {
+                          "description": "Data sets of the export contract v1 (ADR-060).",
+                          "items": {
+                            "enum": [
+                              "user_profile",
+                              "time_zone_changes",
+                              "holiday_settings",
+                              "declared_holidays",
+                              "manual_exchange_quotes",
+                              "counterparties",
+                              "categories",
+                              "tags",
+                              "cost_centers",
+                              "accounts",
+                              "account_reserves",
+                              "credit_cards",
+                              "import_mapping_templates",
+                              "import_batches",
+                              "transactions",
+                              "transfers",
+                              "balance_adjustments",
+                              "refund_links",
+                              "card_purchases",
+                              "card_installment_plans",
+                              "card_installments",
+                              "card_installment_plan_changes",
+                              "card_invoices",
+                              "invoice_settlements",
+                              "loans",
+                              "loan_installments",
+                              "loan_events",
+                              "goals",
+                              "goal_account_links",
+                              "goal_contributions",
+                              "budgets",
+                              "budget_limits",
+                              "investments",
+                              "investment_events",
+                              "investment_current_values",
+                              "recurrence_rules",
+                              "recurrence_rule_versions",
+                              "forecast_events",
+                              "forecast_occurrence_resolutions",
+                              "forecast_scenarios",
+                              "forecast_scenario_revisions"
+                            ],
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "states": {
+                          "description": "Default: active and archived. The trash only on request.",
+                          "items": {
+                            "enum": ["active", "archived", "trashed"],
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "timeZone": {
+                          "description": "IANA name.",
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        "toExclusive": {
+                          "description": "Civil date after the last one of the period, exclusive.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "sets",
+                        "states",
+                        "timeZone",
+                        "from",
+                        "toExclusive"
+                      ],
+                      "type": "object"
+                    },
+                    "sizeBytes": {
+                      "description": "Size of the download.",
+                      "minimum": 1,
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "status": {
+                      "enum": [
+                        "queued",
+                        "running",
+                        "done",
+                        "failed",
+                        "expired"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "completedAt",
+                    "expiresAt",
+                    "failureCode",
+                    "format",
+                    "id",
+                    "recordsTotal",
+                    "recordsWritten",
+                    "requestedAt",
+                    "selection",
+                    "sizeBytes",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid selection or idempotency key"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "Exports are off"
+          },
+          "409": {
+            "description": "EXPORT_ALREADY_ACTIVE, EXPORT_FILE_LIMIT, or idempotency key reused or in use"
+          },
+          "422": {
+            "description": "EXPORT_SCOPE_UNAVAILABLE: a selected id is not available"
+          },
+          "429": {
+            "description": "EXPORT_QUEUE_FULL"
+          },
+          "503": {
+            "description": "Exports are on without usable encryption keys"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Request an export, generated in the background (off by default)",
+        "tags": ["exports"]
+      },
+      "get": {
+        "operationId": "ExportController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "description": "State and counts of an export; never exported values.",
+                        "properties": {
+                          "completedAt": {
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "expiresAt": {
+                            "description": "The file cannot be downloaded from this instant on.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "failureCode": {
+                            "description": "Set only when the status is failed.",
+                            "enum": [
+                              "access_revoked",
+                              "file_too_large",
+                              "file_unavailable",
+                              "format_limit",
+                              "generation_failed",
+                              "timed_out",
+                              "too_many_records"
+                            ],
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "format": {
+                            "enum": ["csv", "json"],
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "recordsTotal": {
+                            "description": "Null until the records are counted.",
+                            "minimum": 0,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "recordsWritten": {
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "requestedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "selection": {
+                            "description": "Scope frozen when the export was requested.",
+                            "properties": {
+                              "accountIds": {
+                                "items": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "maxItems": 100,
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "categoryIds": {
+                                "items": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "maxItems": 100,
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "counterpartyIds": {
+                                "items": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                },
+                                "maxItems": 100,
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "from": {
+                                "description": "First civil date of the period, inclusive.",
+                                "format": "date",
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "sets": {
+                                "description": "Data sets of the export contract v1 (ADR-060).",
+                                "items": {
+                                  "enum": [
+                                    "user_profile",
+                                    "time_zone_changes",
+                                    "holiday_settings",
+                                    "declared_holidays",
+                                    "manual_exchange_quotes",
+                                    "counterparties",
+                                    "categories",
+                                    "tags",
+                                    "cost_centers",
+                                    "accounts",
+                                    "account_reserves",
+                                    "credit_cards",
+                                    "import_mapping_templates",
+                                    "import_batches",
+                                    "transactions",
+                                    "transfers",
+                                    "balance_adjustments",
+                                    "refund_links",
+                                    "card_purchases",
+                                    "card_installment_plans",
+                                    "card_installments",
+                                    "card_installment_plan_changes",
+                                    "card_invoices",
+                                    "invoice_settlements",
+                                    "loans",
+                                    "loan_installments",
+                                    "loan_events",
+                                    "goals",
+                                    "goal_account_links",
+                                    "goal_contributions",
+                                    "budgets",
+                                    "budget_limits",
+                                    "investments",
+                                    "investment_events",
+                                    "investment_current_values",
+                                    "recurrence_rules",
+                                    "recurrence_rule_versions",
+                                    "forecast_events",
+                                    "forecast_occurrence_resolutions",
+                                    "forecast_scenarios",
+                                    "forecast_scenario_revisions"
+                                  ],
+                                  "type": "string"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "states": {
+                                "description": "Default: active and archived. The trash only on request.",
+                                "items": {
+                                  "enum": ["active", "archived", "trashed"],
+                                  "type": "string"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "timeZone": {
+                                "description": "IANA name.",
+                                "maxLength": 64,
+                                "type": "string"
+                              },
+                              "toExclusive": {
+                                "description": "Civil date after the last one of the period, exclusive.",
+                                "format": "date",
+                                "nullable": true,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "sets",
+                              "states",
+                              "timeZone",
+                              "from",
+                              "toExclusive"
+                            ],
+                            "type": "object"
+                          },
+                          "sizeBytes": {
+                            "description": "Size of the download.",
+                            "minimum": 1,
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "status": {
+                            "enum": [
+                              "queued",
+                              "running",
+                              "done",
+                              "failed",
+                              "expired"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "completedAt",
+                          "expiresAt",
+                          "failureCode",
+                          "format",
+                          "id",
+                          "recordsTotal",
+                          "recordsWritten",
+                          "requestedAt",
+                          "selection",
+                          "sizeBytes",
+                          "status"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["items"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "Exports are off"
+          },
+          "503": {
+            "description": "Exports are on without usable encryption keys"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List the 20 most recent exports of the holder",
+        "tags": ["exports"]
+      }
+    },
+    "/api/v1/exports/{exportId}": {
+      "get": {
+        "operationId": "ExportController_get",
+        "parameters": [
+          {
+            "name": "exportId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "State and counts of an export; never exported values.",
+                  "properties": {
+                    "completedAt": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "expiresAt": {
+                      "description": "The file cannot be downloaded from this instant on.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "failureCode": {
+                      "description": "Set only when the status is failed.",
+                      "enum": [
+                        "access_revoked",
+                        "file_too_large",
+                        "file_unavailable",
+                        "format_limit",
+                        "generation_failed",
+                        "timed_out",
+                        "too_many_records"
+                      ],
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "format": {
+                      "enum": ["csv", "json"],
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "recordsTotal": {
+                      "description": "Null until the records are counted.",
+                      "minimum": 0,
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "recordsWritten": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "requestedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "selection": {
+                      "description": "Scope frozen when the export was requested.",
+                      "properties": {
+                        "accountIds": {
+                          "items": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "categoryIds": {
+                          "items": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "counterpartyIds": {
+                          "items": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "maxItems": 100,
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "from": {
+                          "description": "First civil date of the period, inclusive.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "sets": {
+                          "description": "Data sets of the export contract v1 (ADR-060).",
+                          "items": {
+                            "enum": [
+                              "user_profile",
+                              "time_zone_changes",
+                              "holiday_settings",
+                              "declared_holidays",
+                              "manual_exchange_quotes",
+                              "counterparties",
+                              "categories",
+                              "tags",
+                              "cost_centers",
+                              "accounts",
+                              "account_reserves",
+                              "credit_cards",
+                              "import_mapping_templates",
+                              "import_batches",
+                              "transactions",
+                              "transfers",
+                              "balance_adjustments",
+                              "refund_links",
+                              "card_purchases",
+                              "card_installment_plans",
+                              "card_installments",
+                              "card_installment_plan_changes",
+                              "card_invoices",
+                              "invoice_settlements",
+                              "loans",
+                              "loan_installments",
+                              "loan_events",
+                              "goals",
+                              "goal_account_links",
+                              "goal_contributions",
+                              "budgets",
+                              "budget_limits",
+                              "investments",
+                              "investment_events",
+                              "investment_current_values",
+                              "recurrence_rules",
+                              "recurrence_rule_versions",
+                              "forecast_events",
+                              "forecast_occurrence_resolutions",
+                              "forecast_scenarios",
+                              "forecast_scenario_revisions"
+                            ],
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "states": {
+                          "description": "Default: active and archived. The trash only on request.",
+                          "items": {
+                            "enum": ["active", "archived", "trashed"],
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "timeZone": {
+                          "description": "IANA name.",
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        "toExclusive": {
+                          "description": "Civil date after the last one of the period, exclusive.",
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "sets",
+                        "states",
+                        "timeZone",
+                        "from",
+                        "toExclusive"
+                      ],
+                      "type": "object"
+                    },
+                    "sizeBytes": {
+                      "description": "Size of the download.",
+                      "minimum": 1,
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "status": {
+                      "enum": [
+                        "queued",
+                        "running",
+                        "done",
+                        "failed",
+                        "expired"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "completedAt",
+                    "expiresAt",
+                    "failureCode",
+                    "format",
+                    "id",
+                    "recordsTotal",
+                    "recordsWritten",
+                    "requestedAt",
+                    "selection",
+                    "sizeBytes",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "Export not found, or exports are off"
+          },
+          "503": {
+            "description": "Exports are on without usable encryption keys"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get the state and progress of an export",
+        "tags": ["exports"]
+      }
+    },
+    "/api/v1/exports/{exportId}/download-link": {
+      "post": {
+        "operationId": "ExportController_link",
+        "parameters": [
+          {
+            "name": "exportId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "expiresAt": {
+                      "description": "The link stops working at this instant.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "url": {
+                      "description": "Path in this API. It also needs the session of the holder, and must not be logged.",
+                      "type": "string"
+                    }
+                  },
+                  "required": ["expiresAt", "url"],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "The same answer for an unknown, foreign, unfinished, expired or no longer authorized export"
+          },
+          "503": {
+            "description": "Exports are on without usable encryption keys"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Issue a signed download link that works for 60 seconds",
+        "tags": ["exports"]
+      }
+    },
+    "/api/v1/exports/{exportId}/file": {
+      "get": {
+        "operationId": "ExportController_download",
+        "parameters": [
+          {
+            "name": "signature",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expires",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exportId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "The same answer for an unknown, foreign, unfinished, expired or no longer authorized export, and for an invalid or expired link"
+          },
+          "503": {
+            "description": "Exports are on without usable encryption keys"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Download the file of a link, authorized again on every request",
+        "tags": ["exports"]
+      }
     }
   },
   "info": {
