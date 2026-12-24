@@ -23,6 +23,8 @@ export type PdfPageFixture = Readonly<{
     pixels?: number;
   }>[];
   rotate?: 0 | 90 | 180 | 270;
+  /** The font of the page: its resource name and the object it is. */
+  font?: Readonly<{ name: string; reference: string }>;
   /** Extra operators appended to the content stream. */
   operators?: string;
   /**
@@ -148,10 +150,11 @@ export function pdfFixture(
     const contentNumber = next + 1;
     next += 2;
     const images: string[] = [];
+    const font = page.font ?? { name: 'F1', reference: '3 0 R' };
     const operators = [
       ...(page.texts ?? []).map(
         (item) =>
-          `BT /F1 ${String(item.size ?? 10)} Tf 1 0 0 1 ${String(item.x)} ${String(PAGE_HEIGHT - item.y)} Tm (${escapeText(item.text)}) Tj ET`,
+          `BT /${font.name} ${String(item.size ?? 10)} Tf 1 0 0 1 ${String(item.x)} ${String(PAGE_HEIGHT - item.y)} Tm (${escapeText(item.text)}) Tj ET`,
       ),
       ...(page.images ?? []).map((image, index) => {
         const pixels = image.pixels ?? 8;
@@ -183,7 +186,7 @@ export function pdfFixture(
     } else add(contentNumber, Buffer.from(page.content));
     add(
       pageNumber,
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${String(PAGE_WIDTH)} ${String(PAGE_HEIGHT)}] /Rotate ${String(page.rotate ?? 0)} /Contents ${String(contentNumber)} 0 R /Resources << /Font << /F1 3 0 R >> /XObject << ${images.join(' ')} >> >> ${options.page ?? ''} >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${String(PAGE_WIDTH)} ${String(PAGE_HEIGHT)}] /Rotate ${String(page.rotate ?? 0)} /Contents ${String(contentNumber)} 0 R /Resources << /Font << /${font.name} ${font.reference} >> /XObject << ${images.join(' ')} >> >> ${options.page ?? ''} >>`,
     );
     kids.push(`${String(pageNumber)} 0 R`);
   }

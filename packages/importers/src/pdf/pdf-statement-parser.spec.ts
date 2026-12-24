@@ -260,6 +260,60 @@ describe('PdfStatementParser (US-077)', () => {
     ).toEqual(refused('unreadable_content'));
   });
 
+  it.each(['F1', 'A', 'B', 'AA', 'Dest'])(
+    'condemns only the page whose font, named /%s, maps its text by a damaged object',
+    async (name) => {
+      const map = deflateSync(
+        'begincmap 1 beginbfchar <38> <0039> endbfchar endcmap',
+      );
+      const last = map.length - 1;
+      const file = (final: number): Uint8Array => {
+        map[last] = final;
+        return pdfFixture(
+          [
+            statement,
+            {
+              ...statement,
+              font: { name, reference: `${String(EXTRA_OBJECT_BASE)} 0 R` },
+            },
+          ],
+          {
+            objects: [
+              `<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding /ToUnicode ${String(EXTRA_OBJECT_BASE + 1)} 0 R >>`,
+              flate(map.toString('latin1')),
+            ],
+          },
+        );
+      };
+      const whole = map[last] ?? 0;
+      expect(await parse(file(whole))).toMatchObject({
+        document: { notices: [] },
+        rows: { length: 4 },
+      });
+      expect(await parse(file(whole ^ 0xff))).toMatchObject({
+        document: { notices: [{ page: 2, reason: 'unreadable' }] },
+        ok: true,
+        rows: { length: 2 },
+      });
+    },
+  );
+
+  it('condemns a damaged form that describes a shading of its own', async () => {
+    expect(
+      await parse(
+        pdfFixture([statement], {
+          objects: [
+            flate(
+              noDeflate,
+              '/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources << /Shading << /S1 << /ShadingType 2 >> >> >>',
+            ),
+          ],
+          page: `/Private << /X1 ${extra} >>`,
+        }),
+      ),
+    ).toEqual(refused('unreadable_content'));
+  });
+
   it('refuses a file whose only page is damaged', async () => {
     expect(
       await parse(

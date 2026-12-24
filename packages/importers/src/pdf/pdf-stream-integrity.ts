@@ -63,18 +63,25 @@ function objectsIn(
   }));
 }
 
-/** Its content never becomes text or a position of text. */
 const harmlessStream =
   /\/Subtype\s*\/Image\b|\/Type\s*\/(?:Metadata|EmbeddedFile)\b|\/(?:FunctionType|ShadingType)\b/u;
+/**
+ * Its content never becomes text or a position of text. A form does, even
+ * when its own resources describe a shading or a function.
+ */
+const isHarmless = (dictionary: string): boolean =>
+  harmlessStream.test(dictionary) && !/\/Subtype\s*\/Form\b/u.test(dictionary);
 const flateFirst = /\/Filter\s*(?:\[\s*)?\/(?:FlateDecode|Fl)\b/u;
 const reference = String.raw`\d+\s+\d+\s+R\b`;
 /**
  * References that lead from a page to no text of its own: other pages,
- * annotations (never read) and colors.
+ * annotations (never read) and colors. A resource may have any name, so
+ * short ones such as `/A` or `/B 7 0 R` are followed: they may be fonts.
  */
 const unrelated = new RegExp(
   [
-    String.raw`/(?:Kids|Annots|B|AA|A|Dest|Thumb|Metadata|PieceInfo|ICCBased)\s*(?:\[[^\]]*\]|${reference})`,
+    String.raw`/(?:Kids|Annots|Thumb|Metadata|PieceInfo|ICCBased)\s*(?:\[[^\]]*\]|${reference})`,
+    String.raw`/B\s*\[[^\]]*\]`,
     String.raw`/Indexed\s*(?:/\w+|${reference}|\[[^\]]*\])\s*\d+\s+${reference}`,
   ].join('|'),
   'gu',
@@ -127,7 +134,7 @@ export function findDamage(bytes: Uint8Array): StreamDamage {
       const close = view.indexOf('endstream', from);
       const to = close === -1 ? view.length : close;
       next = to;
-      if (flateFirst.test(dictionary) && !harmlessStream.test(dictionary)) {
+      if (flateFirst.test(dictionary) && !isHarmless(dictionary)) {
         const data = inflate(view.subarray(from, to), left);
         // The objects or the index of the file: anything may be missing.
         const structural = /\/Type\s*\/(ObjStm|XRef)\b/u.exec(dictionary)?.[1];
