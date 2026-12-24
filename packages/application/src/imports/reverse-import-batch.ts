@@ -105,7 +105,7 @@ export interface ImportReversalRepository {
 export type ImportReversalDependency = Readonly<{
   kind: TransactionDependency['kind'];
   resourceId: string;
-  entry: Omit<ImportedEntry, 'state'> | null;
+  entry: Omit<ImportedEntry, 'edited' | 'state'> | null;
   dependentEntry: TransactionDependency['dependentEntry'];
 }>;
 
