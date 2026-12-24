@@ -24,7 +24,7 @@ CREATE TABLE "export_requests" (
     CONSTRAINT "export_requests_failure_code_check" CHECK (("status" = 'failed') = ("failure_code" IS NOT NULL) AND "failure_code" ~ '^[a-z][a-z_]*$'),
     CONSTRAINT "export_requests_records_check" CHECK ("records_written" >= 0 AND "records_total" >= 0),
     CONSTRAINT "export_requests_done_check" CHECK ("status" <> 'done' OR ("file_id" IS NOT NULL AND "size_bytes" > 0 AND "records_total" IS NOT NULL AND "completed_at" IS NOT NULL AND "expires_at" IS NOT NULL)),
-    -- RN-079 / US-085: no file stays available for more than 24 hours.
+    -- US-085, INV-035, ADR-062: no file stays available for more than 24 hours.
     CONSTRAINT "export_requests_expiry_check" CHECK ("expires_at" <= "completed_at" + interval '24 hours'),
     CONSTRAINT "export_requests_file_check" CHECK ("file_id" IS NULL OR "status" IN ('running', 'done'))
 );
