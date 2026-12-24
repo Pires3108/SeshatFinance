@@ -45,14 +45,17 @@ Um arquivo parcial nunca é alcançável. Repetir o job de uma exportação term
 
 `export-volume.integration.spec.ts` gera 100 mil movimentações sintéticas de um titular, em JSON e em CSV, e registra no log do CI o tempo, a memória, o tamanho e o maior bloqueio da thread principal. O teste falha se o bloqueio alcançar os 20 segundos da renovação do lease.
 
-Primeira execução no CI, em 24/12/2026 (UTC), com o JSON gerado antes do CSV no mesmo processo:
+Duas execuções no CI, em 24/12/2026 (UTC), com os dois formatos no mesmo processo e a ordem trocada na segunda:
 
-| Formato | Tempo  | Arquivo baixado | Gravado | Maior bloqueio | Aumento da memória do processo |
-| ------- | ------ | --------------- | ------- | -------------- | ------------------------------ |
-| JSON    | 11,5 s | 66 MiB          | 3 MiB   | 154 ms         | 492 MiB                        |
-| CSV     | 12,6 s | 3 MiB           | 3 MiB   | 144 ms         | 58 MiB                         |
+| Formato | Tempo           | Arquivo baixado | Gravado | Maior bloqueio | Aumento da memória do processo       |
+| ------- | --------------- | --------------- | ------- | -------------- | ------------------------------------ |
+| JSON    | 11,5 s e 11,8 s | 66 MiB          | 3 MiB   | 154 e 133 ms   | 492 MiB (primeiro), 64 MiB (segundo) |
+| CSV     | 12,6 s e 13,5 s | 3 MiB           | 3 MiB   | 144 e 170 ms   | 58 MiB (segundo), 504 MiB (primeiro) |
 
-O tempo fica longe do prazo de 10 minutos do snapshot, e por isso o prazo e o limite de 200 mil registros não mudam. Dados sintéticos são repetitivos e comprimem mais que dados reais.
+- O tempo fica longe do prazo de 10 minutos do snapshot. Por isso, o prazo e o limite de 200 mil registros não mudam.
+- A memória cresce cerca de 500 MiB na primeira exportação do processo, em qualquer formato, e pouco na seguinte. O worker precisa dessa folga. O mínimo com que ele funciona não foi medido.
+- Os dados sintéticos são repetitivos e comprimem mais que dados reais. O tamanho gravado com dados reais será maior.
+- O limite de 200 mil registros não foi medido.
 
 ## Decisões a confirmar
 
