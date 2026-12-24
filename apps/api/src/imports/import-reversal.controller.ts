@@ -3,6 +3,7 @@ import {
   IMPORT_REVERSAL_DEPENDENCY_LIMIT,
   ImportBatchNotReversibleError,
   ImportReversalBlockedError,
+  ImportReversalConfirmationError,
   ReverseImportBatchUseCase,
   transactionDependencyKinds,
 } from '@seshat/application';
@@ -50,13 +51,16 @@ import {
   batchSchema,
   mapBatch,
   mapImportError,
-  versionBodyOpenApi,
-  versionBodySchema,
+  versionSchema,
   type ImportBatchResponse,
-  type VersionBody,
 } from './import.controller.js';
 
 const idSchema = z.uuid();
+const reverseBodySchema = z.strictObject({
+  confirmedCount: z.number().int().min(0).max(2_147_483_647),
+  version: versionSchema,
+});
+type ReverseBody = z.infer<typeof reverseBodySchema>;
 const countSchema = (description: string): SchemaObject => ({
   description,
   minimum: 0,
@@ -65,10 +69,24 @@ const countSchema = (description: string): SchemaObject => ({
 const entryCountProperties: Record<string, SchemaObject> = {
   active: countSchema('Entries of the batch in use.'),
   archived: countSchema('Archived entries; they still count in the balance.'),
+  editedCount: countSchema(
+    'Entries to reverse whose amount, kind, date or description was edited after the import; they are withdrawn too.',
+  ),
   eliminated: countSchema('Entries already eliminated; left untouched.'),
   totalCount: countSchema('Every entry recorded by the batch.'),
   toReverse: countSchema('Entries the reversal withdraws.'),
   trashed: countSchema('Entries in the trash; they stop being restorable.'),
+};
+const reverseBodyOpenApi: SchemaObject = {
+  additionalProperties: false,
+  properties: {
+    confirmedCount: countSchema(
+      'Reinforced confirmation: the number of entries to reverse, as typed by the owner. Must equal entries.toReverse of reversal-impact.',
+    ),
+    version: { minimum: 1, type: 'integer' },
+  },
+  required: ['version', 'confirmedCount'],
+  type: 'object',
 };
 const impactProperties: Record<string, SchemaObject> = {
   batch: batchSchema,
@@ -144,6 +162,7 @@ export type ImportReversalImpactResponse = Readonly<{
   entries: Readonly<{
     totalCount: number;
     toReverse: number;
+    editedCount: number;
     active: number;
     archived: number;
     trashed: number;
@@ -231,7 +250,7 @@ export class ImportReversalController {
   })
   @ApiHeader(idempotencyKeyHeader)
   @ApiParam({ format: 'uuid', name: 'batchId', type: 'string' })
-  @ApiBody({ schema: versionBodyOpenApi })
+  @ApiBody({ schema: reverseBodyOpenApi })
   @ApiOkResponse({
     schema: {
       properties: reversalProperties,
@@ -247,13 +266,13 @@ export class ImportReversalController {
   })
   @ApiUnprocessableEntityResponse({
     description:
-      'IMPORT_BATCH_NOT_REVERSIBLE (not confirmed, or already reversed) or IMPORT_BATCH_HAS_DEPENDENCIES (nothing was written; reversal-impact lists them)',
+      'IMPORT_BATCH_NOT_REVERSIBLE (not confirmed, or already reversed), IMPORT_BATCH_HAS_DEPENDENCIES (reversal-impact lists them) or IMPORT_BATCH_COUNT_MISMATCH (confirmedCount is not the number of entries to reverse). Nothing was written and the key can be used again',
   })
   public async reverse(
     @Req() request: FastifyRequest,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Param('batchId', new ZodValidationPipe(idSchema)) batchId: string,
-    @Body(new ZodValidationPipe(versionBodySchema)) body: VersionBody,
+    @Body(new ZodValidationPipe(reverseBodySchema)) body: ReverseBody,
   ): Promise<ImportReversalResponse> {
     const actorId = this.actorId(request);
     const key = parseIdempotencyKeyHeader(idempotencyKey);
@@ -261,6 +280,7 @@ export class ImportReversalController {
       const result = await this.reverseBatch.execute({
         actorId,
         batchId,
+        confirmedCount: body.confirmedCount,
         idempotencyKey: key,
         version: body.version,
       });
@@ -294,6 +314,13 @@ function mapReversalError(error: unknown): Error {
       HttpStatus.UNPROCESSABLE_ENTITY,
       'IMPORT_BATCH_HAS_DEPENDENCIES',
       'Há vínculos financeiros posteriores que impedem a reversão. Nenhum lançamento foi alterado.',
+    );
+  }
+  if (error instanceof ImportReversalConfirmationError) {
+    return new PublicErrorException(
+      HttpStatus.UNPROCESSABLE_ENTITY,
+      'IMPORT_BATCH_COUNT_MISMATCH',
+      'A quantidade informada não confere com os lançamentos a reverter. Nenhum lançamento foi alterado.',
     );
   }
   return mapImportError(error);

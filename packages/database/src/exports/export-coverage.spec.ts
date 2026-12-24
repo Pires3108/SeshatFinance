@@ -55,6 +55,9 @@ const treatments: Readonly<Record<string, Treatment>> = {
   BackgroundJob: { excluded: 'technical queue of the worker (ADR-053)' },
   NotificationMark: { excluded: 'technical control of notices (ADR-067)' },
   Notification: { excluded: 'notice kept for 90 days, not a record (ADR-067)' },
+  NotificationLaunchOwner: {
+    excluded: 'technical control of the first check (ADR-068)',
+  },
   NotificationPreferences: { excluded: 'setting of the notices (ADR-067)' },
   NotificationPreferenceChange: { excluded: 'audit (ADR-067)' },
   UserSession: { excluded: 'session secret' },
@@ -176,6 +179,7 @@ const treatments: Readonly<Record<string, Treatment>> = {
       ...versionControl,
       ...currencyAlone,
       content_sha256: 'technical fingerprint of the original file',
+      document: 'PDF pages to check in the preview, before confirming',
       mapping_template_id: 'no foreign key; the mapping itself is exported',
     },
     renamed: { currency_code: 'currency' },

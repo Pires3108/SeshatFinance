@@ -8,7 +8,8 @@ type BatchEntries = Readonly<{ ownerId: string; batchId: string }>;
  * Entries recorded by an import batch, by id. With `lock` every row is taken
  * FOR UPDATE until commit: that conflicts with the edits and lifecycle
  * changes of any module and with the FOR KEY SHARE a foreign key takes when
- * a new link is inserted (US-080, ADR-055).
+ * a new link is inserted (US-080, ADR-055). `edited` comes from the stored
+ * revisions; those of tags, classification and lifecycle do not count.
  */
 export async function listImportedEntries(
   client: Prisma.TransactionClient,
@@ -29,19 +30,36 @@ export async function listImportedEntries(
       description: string | null;
       occurredOn: string;
       state: ImportedEntryState;
+      edited: boolean;
     }[]
   >`
     SELECT
-      "id"::text AS "id",
-      "description",
-      to_char(("occurred_at" AT TIME ZONE "time_zone")::date, 'YYYY-MM-DD')
-        AS "occurredOn",
-      CASE WHEN "eliminated_at" IS NOT NULL THEN 'eliminated'
-        ELSE "lifecycle"::text END AS "state"
-    FROM "transactions"
-    WHERE "import_batch_id" = ${batchId}::uuid
-      AND "owner_id" = ${ownerId}::uuid
-    ORDER BY "id"`;
+      entry."id"::text AS "id",
+      entry."description",
+      to_char(
+        (entry."occurred_at" AT TIME ZONE entry."time_zone")::date,
+        'YYYY-MM-DD'
+      ) AS "occurredOn",
+      CASE WHEN entry."eliminated_at" IS NOT NULL THEN 'eliminated'
+        ELSE entry."lifecycle"::text END AS "state",
+      EXISTS (
+        SELECT 1 FROM "transaction_revisions" AS revision
+        WHERE revision."transaction_id" = entry."id"
+          AND revision."owner_id" = entry."owner_id"
+          AND (
+            revision."before" -> 'amount', revision."before" -> 'kind',
+            revision."before" -> 'occurredAt',
+            revision."before" -> 'description'
+          ) IS DISTINCT FROM (
+            revision."after" -> 'amount', revision."after" -> 'kind',
+            revision."after" -> 'occurredAt',
+            revision."after" -> 'description'
+          )
+      ) AS "edited"
+    FROM "transactions" AS entry
+    WHERE entry."import_batch_id" = ${batchId}::uuid
+      AND entry."owner_id" = ${ownerId}::uuid
+    ORDER BY entry."id"`;
 }
 
 /**

@@ -37,6 +37,17 @@ export class ImportReversalBlockedError extends Error {
   }
 }
 
+/**
+ * The count typed by the owner is not the number of entries the reversal
+ * would withdraw; nothing was written and the key stays free (ADR-055).
+ */
+export class ImportReversalConfirmationError extends Error {
+  public constructor() {
+    super('The confirmed count does not match the entries to reverse.');
+    this.name = 'ImportReversalConfirmationError';
+  }
+}
+
 export type ImportedEntryState =
   'active' | 'archived' | 'trashed' | 'eliminated';
 
@@ -47,6 +58,8 @@ export type ImportedEntry = Readonly<{
   /** Civil date in the entry's own time zone. */
   occurredOn: string;
   state: ImportedEntryState;
+  /** A revision changed its amount, kind, instant or description. */
+  edited: boolean;
 }>;
 
 export type ImportReversalInspection = Readonly<{
@@ -63,6 +76,8 @@ export type ImportReversalWrite = Readonly<{
   /** Already reversed; saved only if the stored version still matches. */
   batch: ImportBatch;
   expectedVersion: number;
+  /** Entries the owner confirmed to withdraw; checked under the lock. */
+  confirmedCount: number;
   /** Events for the entries found under the lock, in order. */
   auditEvents(entryIds: readonly string[]): readonly FinancialAuditEvent[];
 }>;
@@ -75,8 +90,9 @@ export interface ImportReversalRepository {
    * the expected version, locks its entries, checks the dependencies again,
    * eliminates every remaining entry and stores the audit and the response.
    * Returns the stored response on a replay. Throws ImportBatchConflictError
-   * when the batch changed and ImportReversalBlockedError when a dependency
-   * exists; nothing is written then.
+   * when the batch changed, ImportReversalBlockedError when a dependency
+   * exists and ImportReversalConfirmationError when the confirmed count is
+   * not the number of remaining entries; nothing is written then.
    */
   reverseAtomically(
     request: IdempotencyRequest,
@@ -89,7 +105,7 @@ export interface ImportReversalRepository {
 export type ImportReversalDependency = Readonly<{
   kind: TransactionDependency['kind'];
   resourceId: string;
-  entry: Omit<ImportedEntry, 'state'> | null;
+  entry: Omit<ImportedEntry, 'edited' | 'state'> | null;
   dependentEntry: TransactionDependency['dependentEntry'];
 }>;
 
@@ -102,6 +118,8 @@ export type ImportReversalImpact = Readonly<{
       totalCount: number;
       /** Entries the reversal withdraws: all but the eliminated ones. */
       toReverse: number;
+      /** Entries to withdraw that were edited after the import. */
+      editedCount: number;
     }
   >;
   dependencies: Readonly<{
@@ -159,6 +177,9 @@ export class GetImportReversalImpactUseCase {
       entries: {
         active: count('active'),
         archived: count('archived'),
+        editedCount: entries.filter(
+          (entry) => entry.edited && entry.state !== 'eliminated',
+        ).length,
         eliminated,
         toReverse: entries.length - eliminated,
         totalCount: entries.length,
@@ -174,6 +195,8 @@ export type ReverseImportBatchCommand = Readonly<{
   batchId: string;
   /** Batch version the client saw in the impact query. */
   version: number;
+  /** Number of entries to withdraw, typed by the owner to confirm. */
+  confirmedCount: number;
   idempotencyKey: string;
 }>;
 
@@ -210,6 +233,7 @@ export class ReverseImportBatchUseCase {
       ownerId: command.actorId,
       payload: {
         batchId: command.batchId.toLowerCase(),
+        confirmedCount: command.confirmedCount,
         version: command.version,
       },
       requestedAt: at,
@@ -254,6 +278,7 @@ export class ReverseImportBatchUseCase {
           event('updated', 'import-batch', batch.id),
         ],
         batch,
+        confirmedCount: command.confirmedCount,
         expectedVersion,
       },
       (counts) => serializeImportReversalResponse({ batch, ...counts }),

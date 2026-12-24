@@ -1,6 +1,7 @@
 import {
   ImportBatchConflictError,
   ImportReversalBlockedError,
+  ImportReversalConfirmationError,
   type IdempotencyRequest,
   type ImportedEntry,
   type ImportReversalInspection,
@@ -108,6 +109,9 @@ export class PrismaImportReversalRepository implements ImportReversalRepository 
           // The locked entries keep every link of their own as it is now.
           refuseBlocked(await listDependencies(client, write.batch, entries));
           const remaining = remainingIds(entries);
+          if (remaining.length !== write.confirmedCount) {
+            throw new ImportReversalConfirmationError();
+          }
           const withdrawn = await withdrawImportedEntries(
             client,
             scope,

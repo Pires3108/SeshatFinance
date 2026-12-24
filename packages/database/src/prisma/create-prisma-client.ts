@@ -7,8 +7,12 @@ export type DatabaseWaitLimits = Readonly<{
   connectionTimeoutMs: number;
   /** PostgreSQL cancels a statement after this, lock waits included. */
   statementTimeoutMs: number;
-  /** Longest wait for an answer when the server never sends one. */
-  responseTimeoutMs: number;
+  /**
+   * Longest wait for an answer when the server never sends one. It leaves the
+   * connection busy, so a client that opens transactions must not set it: the
+   * pool could reuse that connection.
+   */
+  responseTimeoutMs?: number;
 }>;
 
 /** Without `limits`, a query may wait forever for the database. */
@@ -23,7 +27,9 @@ export function createPrismaClient(
         ? {}
         : {
             connectionTimeoutMillis: limits.connectionTimeoutMs,
-            query_timeout: limits.responseTimeoutMs,
+            ...(limits.responseTimeoutMs === undefined
+              ? {}
+              : { query_timeout: limits.responseTimeoutMs }),
             statement_timeout: limits.statementTimeoutMs,
           }),
     }),

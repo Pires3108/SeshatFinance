@@ -20,6 +20,20 @@ export {
   normalizeOfxDate,
   OfxStatementParser,
 } from './ofx/ofx-statement-parser.js';
+export type {
+  PdfDocumentText,
+  PdfPageText,
+  PdfTextItem,
+} from './pdf/pdf-document.js';
+export type {
+  PdfLayoutProfile,
+  PdfLayoutReading,
+  PdfStatementRow,
+} from './pdf/pdf-layout-profile.js';
+export {
+  PdfStatementParser,
+  type PdfStatementParserOptions,
+} from './pdf/pdf-statement-parser.js';
 export {
   mapTable,
   normalizeMappedDate,

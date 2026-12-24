@@ -1,6 +1,7 @@
 import {
   IdempotencyConflictError,
   ImportReversalBlockedError,
+  ImportReversalConfirmationError,
   ResolveAuthenticatedActorUseCase,
   type IdempotencyRequest,
   type ImportedEntry,
@@ -39,6 +40,7 @@ class InMemoryReversals implements ImportReversalRepository {
   private readonly entries: readonly ImportedEntry[] = [
     {
       description: 'Synthetic market',
+      edited: true,
       id: entryId,
       occurredOn: '2026-11-30',
       state: 'active',
@@ -98,6 +100,9 @@ class InMemoryReversals implements ImportReversalRepository {
   ): Promise<string> {
     if (this.dependencies.length > 0) {
       return Promise.reject(new ImportReversalBlockedError(this.dependencies));
+    }
+    if (write.confirmedCount !== this.entries.length) {
+      return Promise.reject(new ImportReversalConfirmationError());
     }
     this.writes += 1;
     this.batch = write.batch;
@@ -164,7 +169,7 @@ describe('US-080 import batch reversal (HTTP)', () => {
         ...(header === null ? {} : { 'idempotency-key': header }),
       },
       method: 'POST',
-      payload: options.payload ?? { version: 4 },
+      payload: options.payload ?? { confirmedCount: 1, version: 4 },
       url: `/api/v1/imports/${batchId}/reverse`,
     });
   };
@@ -183,6 +188,7 @@ describe('US-080 import batch reversal (HTTP)', () => {
       entries: {
         active: 1,
         archived: 0,
+        editedCount: 1,
         eliminated: 0,
         toReverse: 1,
         totalCount: 1,
@@ -207,9 +213,15 @@ describe('US-080 import batch reversal (HTTP)', () => {
     expect(retry.json()).toEqual(reversed.json());
     expect(store.writes).toBe(1);
 
-    expect((await reverse({ payload: { version: 5 } })).statusCode).toBe(409);
+    const reused = await reverse({
+      payload: { confirmedCount: 1, version: 5 },
+    });
+    expect(reused.statusCode).toBe(409);
     for (const response of [
-      await reverse({ key: otherKey, payload: { version: 5 } }),
+      await reverse({
+        key: otherKey,
+        payload: { confirmedCount: 1, version: 5 },
+      }),
       await impact(),
     ]) {
       expect(response.statusCode).toBe(422);
@@ -217,6 +229,19 @@ describe('US-080 import batch reversal (HTTP)', () => {
         error: { code: 'IMPORT_BATCH_NOT_REVERSIBLE' },
       });
     }
+  });
+
+  it('refuses a count that does not match and accepts the right one with the same key', async () => {
+    const refused = await reverse({
+      payload: { confirmedCount: 2, version: 4 },
+    });
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json()).toMatchObject({
+      error: { code: 'IMPORT_BATCH_COUNT_MISMATCH' },
+    });
+    expect(store.writes).toBe(0);
+    expect((await reverse()).statusCode).toBe(200);
+    expect(store.writes).toBe(1);
   });
 
   it('lists the blocking links and refuses the reversal without exposing them in the error', async () => {
@@ -259,11 +284,20 @@ describe('US-080 import batch reversal (HTTP)', () => {
     expect((await impact('token-b')).statusCode).toBe(404);
     expect((await reverse({ token: 'token-b' })).statusCode).toBe(404);
     expect((await reverse({ key: null })).statusCode).toBe(400);
-    expect((await reverse({ payload: {} })).statusCode).toBe(400);
-    expect(
-      (await reverse({ payload: { force: true, version: 4 } })).statusCode,
-    ).toBe(400);
-    const stale = await reverse({ payload: { version: 3 } });
+    for (const payload of [
+      {},
+      { version: 4 },
+      { confirmedCount: 1 },
+      { confirmedCount: -1, version: 4 },
+      { confirmedCount: 1.5, version: 4 },
+      { confirmedCount: '1', version: 4 },
+      { confirmedCount: 1, force: true, version: 4 },
+    ]) {
+      expect((await reverse({ payload })).statusCode).toBe(400);
+    }
+    const stale = await reverse({
+      payload: { confirmedCount: 1, version: 3 },
+    });
     expect(stale.statusCode).toBe(409);
     expect(stale.json()).toMatchObject({
       error: { code: 'IMPORT_BATCH_VERSION_CONFLICT' },

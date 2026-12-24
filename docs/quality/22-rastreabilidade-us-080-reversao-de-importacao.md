@@ -1,6 +1,6 @@
 # Rastreabilidade da US-080 — reversão de importação
 
-**Data:** 22/12/2026. **Jira:** SESHAT-96. **Decisão:** [ADR-055](../decisions/0055-reversao-de-lote-de-importacao.md).
+**Data:** 22/12/2026, atualizada em 24/12/2026 com as decisões do product owner. **Jira:** SESHAT-96. **Decisão:** [ADR-055](../decisions/0055-reversao-de-lote-de-importacao.md).
 
 **Escopo:** API, aplicação, domínio, banco e tela (`/importacoes/{batchId}/reverter`).
 
@@ -27,6 +27,8 @@ Integração: `packages/database/src/imports/import-reversal.integration.spec.ts
 | ADR-036, ADR-055        | Trigger por comando mantém sequência, hashes e trava da cadeia            | `financial-audit-chain`: do "links the same input exactly" ao "serializes concurrent statements"                                 |
 | ADR-060                 | Lote revertido é exportado; lançamentos eliminados ficam de fora          | `prisma-export-snapshot-reader`: "exports a reversed batch"                                                                      |
 | ADR-055                 | Ajuste de saldo é tentado de novo após conflito alheio ao saldo           | "ADR-055: an adjustment survives an unrelated write"                                                                             |
+| RF-080, RII-026         | Quantidade digitada é conferida no servidor; recusa não consome a chave   | `reverse-import-batch`: "refuses a count"; `us-080-import-reversal.e2e`: "refuses a count"; "INV-033 RF-080 CA-016"              |
+| RN-042                  | Editados (valor, data, descrição) são contados e também revertidos        | "RN-042: edited amounts, dates and descriptions are counted once"                                                                |
 
 ## Tela
 

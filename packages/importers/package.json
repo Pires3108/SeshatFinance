@@ -14,7 +14,8 @@
   "dependencies": {
     "@seshat/application": "workspace:*",
     "@seshat/domain": "workspace:*",
-    "csv-parse": "^6.1.0"
+    "csv-parse": "^6.1.0",
+    "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
     "@types/node": "latest"

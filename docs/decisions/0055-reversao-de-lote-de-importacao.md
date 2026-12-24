@@ -2,7 +2,7 @@
 
 ## Status
 
-Parte técnica aceita para a US-080 (SESHAT-96); complementa a [ADR-051](0051-importacao-estruturada.md). As regras de produto listadas em "Decisões em aberto" aguardam o product owner: o código implementa a proposta, e as mudanças nas RF e RN ligadas a elas estão marcadas como pendentes de confirmação.
+Aceita. A parte técnica foi definida na US-080 (SESHAT-96), e o product owner aprovou as regras de produto em 24/12/2026. Complementa a [ADR-051](0051-importacao-estruturada.md).
 
 ## Contexto
 
@@ -49,11 +49,11 @@ Empréstimos, compras e parcelas de cartão, orçamentos, reservas e cenários n
 1. reserva a chave de idempotência (ADR-035);
 2. muda o lote de `confirmed` para `reversed`, só se a versão for a esperada;
 3. trava os lançamentos do lote com `FOR UPDATE`. Isso conflita com qualquer edição e com o `FOR KEY SHARE` que o PostgreSQL usa ao inserir um vínculo com chave estrangeira. Daí em diante, nenhum vínculo desses lançamentos muda;
-4. confere as dependências de novo e elimina os lançamentos;
+4. confere as dependências de novo, compara a quantidade digitada com a de lançamentos a reverter e elimina os lançamentos;
 5. trava a cabeça da cadeia de auditoria do titular (ADR-036), por onde passa toda gravação financeira, e confere outra vez os ajustes de saldo. Eles se apoiam na conta e não tocam nos lançamentos importados, por isso o passo 3 não os segura;
 6. grava a auditoria (um evento `eliminated` por lançamento e um `updated` no lote) e guarda a resposta.
 
-Havendo dependência no passo 4 ou 5, tudo é desfeito e a chave continua livre. Quem chega depois espera e encontra o lançamento eliminado: reembolso, contribuição, tag e classificação são recusados. O ajuste de saldo é `SERIALIZABLE` e falha com conflito. Ele é tentado mais uma vez, porque qualquer gravação do titular causa esse conflito na auditoria; se o saldo lido mudou mesmo, é recusado.
+Havendo dependência no passo 4 ou 5, ou quantidade diferente no passo 4, tudo é desfeito e a chave continua livre. Quem chega depois espera e encontra o lançamento eliminado: reembolso, contribuição, tag e classificação são recusados. O ajuste de saldo é `SERIALIZABLE` e falha com conflito. Ele é tentado mais uma vez, porque qualquer gravação do titular causa esse conflito na auditoria; se o saldo lido mudou mesmo, é recusado.
 
 **Deadlock.** Quem trava vários lançamentos segue a ordem de id: a reversão, a confirmação de importação (candidatos a duplicidade) e a mudança de fuso que reinterpreta os lançamentos. Os lançamentos vêm sempre antes da auditoria. A ordem reduz o risco, mas não o elimina: outras combinações ainda são possíveis. Quando o PostgreSQL escolhe uma transação como vítima, a API responde 409, e a transação não grava nada.
 
@@ -65,30 +65,34 @@ Havendo dependência no passo 4 ou 5, tudo é desfeito e a chave continua livre.
 
 **API.**
 
-- `GET /api/v1/imports/{batchId}/reversal-impact`: lote, contagem por situação, `reversible` e dependências (total exato e até 100 itens com tipo, id do registro dependente e lançamento). `entry` é nulo quando a dependência é da conta toda. Em ajuste de saldo e reembolso, `dependentEntry` traz o id e a data civil do lançamento que o titular precisa tratar.
-- `POST /api/v1/imports/{batchId}/reverse` com `Idempotency-Key` e `{ "version" }`: devolve o lote, `reversedCount` e `alreadyEliminatedCount`. A repetição com a mesma chave devolve o resultado original por 24 horas.
-- Erros: 404 para lote inexistente ou de outro titular; 409 `IMPORT_BATCH_VERSION_CONFLICT` ou conflito de chave; 422 `IMPORT_BATCH_NOT_REVERSIBLE` (não confirmado ou já revertido) e `IMPORT_BATCH_HAS_DEPENDENCIES`. O erro não traz a lista: o cliente lê de novo o impacto.
+- `GET /api/v1/imports/{batchId}/reversal-impact`: lote, contagem por situação, `entries.editedCount`, `reversible` e dependências (total exato e até 100 itens com tipo, id do registro dependente e lançamento). `entry` é nulo quando a dependência é da conta toda. Em ajuste de saldo e reembolso, `dependentEntry` traz o id e a data civil do lançamento que o titular precisa tratar.
+- `POST /api/v1/imports/{batchId}/reverse` com `Idempotency-Key` e `{ "version", "confirmedCount" }`: devolve o lote, `reversedCount` e `alreadyEliminatedCount`. A repetição com a mesma chave devolve o resultado original por 24 horas.
+- Erros: 404 para lote inexistente ou de outro titular; 409 `IMPORT_BATCH_VERSION_CONFLICT` ou conflito de chave; 422 `IMPORT_BATCH_NOT_REVERSIBLE` (não confirmado ou já revertido), `IMPORT_BATCH_HAS_DEPENDENCIES` e `IMPORT_BATCH_COUNT_MISMATCH`. O erro não traz a lista: o cliente lê de novo o impacto.
+
+**Quantidade digitada.** `confirmedCount` precisa ser igual a `entries.toReverse`, que não inclui os já eliminados. Ele faz parte do pedido idempotente: depois de uma recusa, a mesma chave aceita a quantidade certa; depois de uma reversão concluída, a mesma chave com outra quantidade é conflito.
+
+**Lançamentos editados.** `editedCount` conta, entre os lançamentos a reverter, os que têm revisão com mudança de valor, tipo, data ou descrição. Cada lançamento conta uma vez, mesmo que o valor original tenha sido restaurado depois. Observações, entidade, tags, classificação e mudanças de estado não contam, nem a mudança de fuso, que não gera revisão. A consulta é uma só para o lote inteiro.
 
 **Importar o mesmo arquivo de novo.** É permitido. `content_sha256` só compõe a idempotência do upload e não é único. Um novo envio, com outra chave, cria outro lote e outros lançamentos. Lançamentos eliminados não entram na detecção de duplicidades, então não geram suspeita. Repetir o envio com a chave original, em até 24 horas, devolve o lote original.
 
-## Decisões em aberto
+## Decisões do product owner
 
-Aguardam o product owner. A coluna do meio é o comportamento atual, tratado como proposta.
+Aprovadas em 24/12/2026.
 
-| Tema                                  | Proposta implementada                                                                                      | Por que precisa de decisão                                                                 |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Conciliação                           | qualquer ajuste de saldo posterior na mesma conta bloqueia, seja qual for a data dele                      | a RN-042 fala em conciliação, e o produto só tem o ajuste de saldo por conta               |
-| Edição de valor ou data               | não bloqueia; a revisão anterior é preservada                                                              | a RN-042 só libera a edição descritiva e não cita a financeira                             |
-| Linha pulada em outro lote            | se outro lote usou `keep_existing` por causa de um lançamento deste, a linha não é recriada e não há aviso | o fato pode sumir dos dois lotes                                                           |
-| Reversão sem volta                    | é definitiva; o caminho de volta é importar o arquivo de novo                                              | a RN-046 promete exclusão reversível por 30 dias                                           |
-| Lançamentos que já estavam na lixeira | perdem o prazo de restauração que restava                                                                  | a mesma RN-046                                                                             |
-| Confirmação                           | basta a versão do lote e a chave de idempotência                                                           | a RII-026 exige digitar o identificador para eliminar um único item; aqui podem ser 10 000 |
-| `external_id`                         | é identificador de origem, não a "referência externa" da RN-042; não bloqueia                              | se bloqueasse, quase nenhum lote OFX seria reversível                                      |
-| Resolver uma dependência              | mover o reembolso ou o ajuste para a lixeira basta                                                         | os dois podem ficar na lixeira por tempo indeterminado, e a RII-014 fala em compensação    |
+| Tema                       | Decisão                                                       | Efeito                                                                         |
+| -------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Conciliação                | um ajuste de saldo posterior na mesma conta impede a reversão | vale para qualquer data do ajuste                                              |
+| Lançamentos editados       | também são revertidos, com aviso de quantos                   | `entries.editedCount`; as revisões ficam                                       |
+| Linha pulada em outro lote | não é recriada                                                | sem aviso por enquanto; o aviso está no backlog (SESHAT-145)                   |
+| Reversão sem volta         | é definitiva, inclusive para o que já estava na lixeira       | exceção aos 30 dias da RN-046; o caminho de volta é importar o arquivo de novo |
+| Confirmação                | o titular digita a quantidade de lançamentos a reverter       | `confirmedCount`, conferido no servidor, como na RII-026                       |
+| Resolver um vínculo        | mover o reembolso ou o ajuste para a lixeira basta            | não exige compensação (RII-014)                                                |
+| `external_id`              | não impede a reversão                                         | é identificador de origem, não a "referência externa" da RN-042                |
 
 ## Consequências e limites conhecidos
 
 - Um ajuste de saldo ainda pode receber 409 sem que o saldo tenha mudado, se duas gravações seguidas do titular coincidirem com as duas tentativas.
+- Se outro lote pulou uma linha (`keep_existing`) por causa de um lançamento revertido, o fato pode sumir dos dois lotes. O aviso ao titular está no backlog (SESHAT-145).
 - Todo novo módulo que referencie lançamentos precisa ser classificado no catálogo.
 - Um reembolso que está na lixeira quando a despesa é eliminada fica preso nela: não pode ser restaurado nem eliminado, porque a RII-026 exclui itens com reembolso. Ele não afeta saldos.
 - Um ajuste de saldo na lixeira pode ser restaurado depois da reversão. Ele volta a contar com o valor calculado sobre o saldo antigo.

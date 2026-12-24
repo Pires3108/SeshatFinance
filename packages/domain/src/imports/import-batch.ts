@@ -8,8 +8,12 @@ import {
   IMPORT_FILE_NAME_MAX_LENGTH,
   IMPORT_MAX_ROWS,
 } from './import-limits.js';
+import {
+  validImportDocument,
+  type ImportDocumentReading,
+} from './import-document.js';
 
-export const importFormats = ['ofx', 'csv', 'json', 'xlsx'] as const;
+export const importFormats = ['ofx', 'csv', 'json', 'xlsx', 'pdf'] as const;
 export type ImportFormat = (typeof importFormats)[number];
 
 export const importBatchStatuses = [
@@ -31,6 +35,10 @@ export const importFailureCodes = [
   'unsupported_version',
   'unsafe_content',
   'no_rows',
+  // US-077 (ADR-056): refusals of a PDF file.
+  'password_protected',
+  'no_extractable_text',
+  'resource_limit_exceeded',
 ] as const;
 export type ImportFailureCode = (typeof importFailureCodes)[number];
 
@@ -55,6 +63,8 @@ export type ImportBatchSnapshot = Readonly<{
   mapping: ImportMapping | null;
   /** Saved template the mapping came from, kept for traceability. */
   mappingTemplateId: string | null;
+  /** Pages read from a PDF (US-077); absent or null for other formats. */
+  document?: ImportDocumentReading | null;
   createdAt: Date;
   updatedAt: Date;
   discardedAt: Date | null;
@@ -189,9 +199,13 @@ export class ImportBatch {
     this.move('validating', at, {});
   }
 
-  /** Rows were staged; counters describe them. */
-  public presentPreview(totals: ImportBatchTotals, at: Date): void {
-    this.move('preview', at, { totals });
+  /** Rows were staged; counters describe them, `document` their pages. */
+  public presentPreview(
+    totals: ImportBatchTotals,
+    at: Date,
+    document: ImportDocumentReading | null = null,
+  ): void {
+    this.move('preview', at, { document, totals });
   }
 
   public fail(code: ImportFailureCode, at: Date): void {
@@ -271,6 +285,21 @@ export class ImportBatch {
       version: this.state.version + 1,
     });
   }
+}
+
+function validDocument(
+  snapshot: ImportBatchSnapshot,
+): ImportDocumentReading | null {
+  const document = snapshot.document ?? null;
+  if (document === null) return null;
+  if (snapshot.format !== 'pdf') {
+    throw new InvalidImportBatchError('Only a PDF batch describes its pages.');
+  }
+  const valid = validImportDocument(document);
+  if (valid === null) {
+    throw new InvalidImportBatchError('Invalid import document pages.');
+  }
+  return valid;
 }
 
 function validated(snapshot: ImportBatchSnapshot): ImportBatchSnapshot {
@@ -356,6 +385,7 @@ function validated(snapshot: ImportBatchSnapshot): ImportBatchSnapshot {
   return {
     ...snapshot,
     currency: { ...snapshot.currency },
+    document: validDocument(snapshot),
     mapping:
       snapshot.mapping === null
         ? null

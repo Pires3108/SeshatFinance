@@ -162,6 +162,9 @@ const serverFieldOf: Readonly<Record<string, EditField>> = {
 };
 
 const serverCodeMessages: Readonly<Record<string, string>> = {
+  ambiguous_amount: 'Informe o valor que está no extrato.',
+  ambiguous_date: 'Informe a data completa.',
+  ambiguous_sign: 'O extrato não diz se é entrada ou saída. Escolha.',
   conflicting_kind: 'O tipo contradiz o sinal do valor.',
   counterparty_name_too_long: `Use no máximo ${String(COUNTERPARTY_MAX_LENGTH)} caracteres.`,
   description_too_long: `Use no máximo ${String(DESCRIPTION_MAX_LENGTH)} caracteres.`,

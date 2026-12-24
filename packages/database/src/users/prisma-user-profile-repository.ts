@@ -1,4 +1,5 @@
 import type {
+  UserDirectoryReader,
   UserProfile,
   UserProfileRepository,
   UserTimeZoneChange,
@@ -7,7 +8,9 @@ import type {
 import type { PrismaReadClient } from '../prisma/prisma-read-client.js';
 import type { PrismaClient } from '../generated/prisma/client.js';
 
-export class PrismaUserProfileRepository implements UserProfileRepository {
+export class PrismaUserProfileRepository
+  implements UserProfileRepository, UserDirectoryReader
+{
   public constructor(private readonly client: PrismaClient) {}
 
   public async findById(
@@ -18,6 +21,19 @@ export class PrismaUserProfileRepository implements UserProfileRepository {
       where: { id },
     });
     return persisted === null ? null : mapProfile(persisted);
+  }
+
+  public async listUserIds(
+    after: string | null,
+    limit: number,
+  ): Promise<readonly string[]> {
+    const rows = await this.client.userProfile.findMany({
+      orderBy: { id: 'asc' },
+      select: { id: true },
+      take: limit,
+      ...(after === null ? {} : { where: { id: { gt: after } } }),
+    });
+    return rows.map((row) => row.id);
   }
 
   public async upsert(profile: UserProfile): Promise<UserProfile> {

@@ -24,13 +24,14 @@ export async function maintainNotifications(
   recovery: Pick<RecoverPendingNotificationsUseCase, 'execute'>,
   purge: Pick<PurgeExpiredNotificationsUseCase, 'execute'>,
   report: (event: NotificationMaintenanceEvent) => void,
+  shouldStop?: () => boolean,
 ): Promise<void> {
   try {
-    const { failed, recovered } = await recovery.execute();
+    const { failed, recovered } = await recovery.execute(shouldStop);
     if (failed + recovered > 0)
       report({ action: 'notification_recovery', failed, recovered });
   } finally {
-    const { deleted, hasMore } = await purge.execute();
+    const { deleted, hasMore } = await purge.execute(shouldStop);
     if (deleted > 0) report({ action: 'notification_purge', deleted, hasMore });
   }
 }

@@ -36,6 +36,18 @@ describe('SignatureImportFileInspector (RNF-030)', () => {
     ).toEqual({ format: 'xlsx', ok: true });
   });
 
+  it('accepts a PDF only by its signature (US-077)', () => {
+    expect(
+      inspector.inspect({ bytes: text('%PDF-1.7\n'), fileName: 'a.pdf' }),
+    ).toEqual({ format: 'pdf', ok: true });
+    for (const bytes of [png, text('data;valor\n'), text(' %PDF-1.7\n')]) {
+      expect(inspector.inspect({ bytes, fileName: 'a.pdf' })).toEqual({
+        ok: false,
+        reason: 'signature_mismatch',
+      });
+    }
+  });
+
   it('rejects a PNG renamed to .csv', () => {
     expect(inspector.inspect({ bytes: png, fileName: 'a.csv' })).toEqual({
       ok: false,

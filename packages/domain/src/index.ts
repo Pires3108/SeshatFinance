@@ -540,6 +540,17 @@ export {
   type ImportFormat,
 } from './imports/import-batch.js';
 export {
+  importDocumentNoticeReasons,
+  importExtractionConfidences,
+  isImportExtractionConfidence,
+  validImportDocument,
+  type ImportDocumentNotice,
+  type ImportDocumentNoticeReason,
+  type ImportDocumentReading,
+  type ImportExtractionConfidence,
+  type StagedRowExtraction,
+} from './imports/import-document.js';
+export {
   canonicalImportMappingJson,
   IMPORT_MAPPING_MAX_COLUMNS,
   IMPORT_MAPPING_MAX_HEADER_ROW,
@@ -622,6 +633,7 @@ export {
   notificationTriggers,
   notificationTypeOf,
   notificationTypes,
+  silentNotificationPreferences,
   type EnabledNotificationTypes,
   type Notification,
   type NotificationMark,
@@ -634,3 +646,13 @@ export {
   type NotificationTrigger,
   type NotificationType,
 } from './notifications/notification.js';
+export {
+  goalDeadlineCondition,
+  invoiceNotificationTriggers,
+  isWithinNotificationLead,
+  negativeBalanceCondition,
+  NOTIFICATION_LEAD_DAYS,
+  notificationConditionStates,
+  obligationNotificationTrigger,
+  type NotificationConditionState,
+} from './notifications/notification-conditions.js';

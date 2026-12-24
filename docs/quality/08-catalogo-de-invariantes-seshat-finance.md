@@ -246,13 +246,13 @@ Movimentação importada mantém identificação do lote mesmo após edição.
 
 ### INV-033 — Reversão é atômica
 
-Reversão remove logicamente todas as movimentações elegíveis do lote ou nenhuma. São elegíveis todas as que ainda não foram eliminadas. _Pendente de confirmação do product owner: as que já estavam na lixeira._
+Reversão remove logicamente todas as movimentações elegíveis do lote ou nenhuma. São elegíveis todas as que ainda não foram eliminadas. Isso inclui as editadas depois da importação e as que já estavam na lixeira. A reversão é definitiva e só ocorre se a quantidade confirmada pelo titular for a de movimentações elegíveis.
 
 **Referências:** RF-080; RN-041 a RN-043; CA-016; ADR-055.
 
 ### INV-034 — Dependência impede reversão
 
-Lote com vínculo financeiro posterior não pode ser revertido até resolução das dependências. A regra vale também para um vínculo gravado ao mesmo tempo que a reversão.
+Lote com vínculo financeiro posterior não pode ser revertido até resolução das dependências. A regra vale também para um vínculo gravado ao mesmo tempo que a reversão. Um ajuste de saldo posterior na mesma conta é vínculo; o identificador de origem do arquivo não é. Mover o reembolso ou o ajuste para a lixeira resolve a dependência.
 
 **Referências:** RF-080; RN-042; CA-016; ADR-055.
 
