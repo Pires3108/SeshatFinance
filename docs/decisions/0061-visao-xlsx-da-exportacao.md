@@ -2,10 +2,13 @@
 
 ## Status
 
-Complementa a [ADR-060](0060-contrato-de-exportacao-portatil.md) na US-083 (SESHAT-99).
+Aceita. Complementa a [ADR-060](0060-contrato-de-exportacao-portatil.md) na US-083 (SESHAT-99).
 
 - **Decidido:** abas por entidade como padrão e valores exibidos em pt-BR, preservando o contrato técnico quando aplicável. O product owner registrou isso em 29/09/2026, em comentário da SESHAT-99 (id 10156), citado na RII-021.
-- **Proposta, aguardando confirmação do product owner:** o restante da RN-080, ou seja, a forma escolhida aqui para cumprir essa decisão (colunas por moeda, valores só em texto onde o dinheiro se repete, textos inertes) e a política de recusa quando o arquivo passa dos limites do Excel.
+- **Decidido:** o product owner aprovou a RN-080 em 24/12/2026, com estas escolhas:
+  - o arquivo que passa de um limite do Excel é recusado inteiro, sem cortes;
+  - nas abas, há uma coluna numérica por moeda, com o valor exato ao lado, exceto nas abas de hipóteses e totais de cenários, que trazem os valores só como texto;
+  - na tabela única, os valores são só texto.
 
 ## Contexto
 
