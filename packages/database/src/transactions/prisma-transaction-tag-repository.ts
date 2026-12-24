@@ -35,7 +35,7 @@ export class PrismaTransactionTagRepository implements TransactionTagRepository 
         FOR UPDATE`;
       const transaction = await client.transaction.findFirst({
         select: { id: true, version: true },
-        where: { id: transactionId, ownerId },
+        where: { eliminatedAt: null, id: transactionId, ownerId },
       });
       if (transaction === null) return 'transaction-not-found';
       const current = await client.transactionTag.findMany({

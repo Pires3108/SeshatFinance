@@ -4,6 +4,8 @@
 
 **Referências:** RF-088; RNF-050; RII-013; INV-041; US-035, US-037; decisões registradas em SESHAT-51 em 27/09/2026 (lista permitida, append-only com detecção de adulteração) e no plano da S05 (cadeia SHA-256 por titular; cobertura somente de escritas financeiras).
 
+**Ajustada pela [ADR-055](0055-reversao-de-lote-de-importacao.md) (US-080):** a cabeça da cadeia avança uma vez por comando `INSERT`, e não a cada linha. Sequência, hash, trava e verificação não mudam.
+
 ## Contexto
 
 A trilha `financial_audit_events` já era append-only: triggers rejeitam `UPDATE`, `DELETE` e `TRUNCATE`. Faltava detectar adulteração feita por quem contorna esses triggers, por exemplo desativando-os. Também faltavam os campos `result`, `error_code` e `correlation_id` da lista permitida de 27/09. Os eventos são emitidos por vários repositórios, sempre pela função `insertFinancialAuditEvent`, dentro da transação da escrita financeira.

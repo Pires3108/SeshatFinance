@@ -1206,6 +1206,8 @@ model ImportBatch {
   discardedAt            DateTime?         @map("discarded_at") @db.Timestamptz(6)
   /// US-074: when the owner confirmed the batch.
   confirmedAt            DateTime?         @map("confirmed_at") @db.Timestamptz(6)
+  /// US-080: when the owner reversed the confirmed batch.
+  reversedAt             DateTime?         @map("reversed_at") @db.Timestamptz(6)
   version                Int
   rows                   ImportStagedRow[]
   transactions           Transaction[]

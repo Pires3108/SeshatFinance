@@ -105,6 +105,23 @@ export async function insertFinancialAuditEvent(
   await client.financialAuditEvent.create({ data: auditColumns(event) });
 }
 
+/**
+ * Takes the owner's chain head before any event is written. Every financial
+ * write appends an event in its own transaction, so holding the head lets no
+ * other financial write of the owner commit until the caller finishes, and
+ * whatever committed before is visible to the caller's next statement
+ * (READ COMMITTED). Lock the financial rows first, as the other writers do.
+ */
+export async function lockFinancialAuditChain(
+  client: Pick<PrismaClient, '$queryRaw'>,
+  ownerId: string,
+): Promise<void> {
+  await client.$queryRaw`
+    SELECT "last_sequence" FROM "financial_audit_chain_heads"
+    WHERE "owner_id" = ${ownerId}::uuid
+    FOR UPDATE`;
+}
+
 const AUDIT_INSERT_CHUNK = 1000;
 
 /**

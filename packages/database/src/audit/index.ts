@@ -2,4 +2,5 @@
 export {
   insertFinancialAuditEvent,
   insertFinancialAuditEvents,
+  lockFinancialAuditChain,
 } from './prisma-financial-audit-event-repository.js';

@@ -66,6 +66,22 @@ class TestErrorController {
     await Promise.resolve();
     throw new HttpException(secret, Number(status));
   }
+  @Post('database/:code')
+  public writeInDatabase(@Param('code') code: string): Promise<never> {
+    return this.failInDatabase(code);
+  }
+  @Get('database/:code')
+  public async failInDatabase(@Param('code') code: string): Promise<never> {
+    await Promise.resolve();
+    throw Object.assign(
+      new Error(
+        code === 'P2028'
+          ? `Unable to start a transaction in the given time. ${secret}`
+          : secret,
+      ),
+      { code },
+    );
+  }
 }
 
 describe('API error envelope and privacy', () => {
@@ -106,6 +122,41 @@ describe('API error envelope and privacy', () => {
     await application.getHttpAdapter().getInstance().ready();
     return application;
   }
+  it.each([
+    ['P2034', 409, 'CONFLICT', undefined],
+    ['P2028', 503, 'SERVICE_UNAVAILABLE', '5'],
+    ['P2002', 500, 'INTERNAL_ERROR', undefined],
+  ])(
+    'answers a database failure %s with %i without its details',
+    async (databaseCode, status, code, retryAfter) => {
+      const app = await start();
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/v1/test-errors/database/${databaseCode}`,
+      });
+      expect(response.statusCode).toBe(status);
+      expect(response.json()).toMatchObject({ error: { code } });
+      expect(response.headers['retry-after']).toBe(retryAfter);
+      expect(response.body).not.toContain('marker');
+    },
+  );
+  it('invites a retry of a write only with an idempotency key', async () => {
+    const app = await start();
+    const write = (
+      headers: Record<string, string>,
+    ): ReturnType<NestFastifyApplication['inject']> =>
+      app.inject({
+        headers,
+        method: 'POST',
+        url: '/api/v1/test-errors/database/P2028',
+      });
+    const plain = await write({});
+    expect(plain.statusCode).toBe(503);
+    expect(plain.headers['retry-after']).toBeUndefined();
+    const keyed = await write({ 'idempotency-key': correlationId });
+    expect(keyed.statusCode).toBe(503);
+    expect(keyed.headers['retry-after']).toBe('5');
+  });
   it('correlates a real asynchronous API/job failure with response and safe sinks', async () => {
     const app = await start();
     const response = await app.inject({

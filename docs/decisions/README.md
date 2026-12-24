@@ -35,6 +35,7 @@ O status de uma decisão não comprova a conclusão da implementação. As evid�
 - [ADR-052 — PDF e OCR na importação](0052-pdf-e-ocr-na-importacao.md)
 - [ADR-053 — Fila de jobs em PostgreSQL](0053-fila-de-jobs-em-postgresql.md)
 - [ADR-054 — Notificações internas](0054-notificacoes-internas.md)
+- [ADR-055 — Reversão de lote de importação](0055-reversao-de-lote-de-importacao.md)
 - [ADR-056 — Extração de PDF digital](0056-extracao-de-pdf-digital.md)
 - [ADR-060 — Contrato de exportação portátil](0060-contrato-de-exportacao-portatil.md)
 - [ADR-062 — Exportação assíncrona, expiração e download](0062-exportacao-assincrona-e-download.md)

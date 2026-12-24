@@ -15,10 +15,50 @@ import {
 } from './prisma-financial-audit-event-repository.js';
 
 const chainMigration = '20261112120000_financial_audit_hash_chain';
+const statementHeadMigration = '20261222120000_import_batch_reversal';
 const legacyOwner = '0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a';
 const otherOwner = '0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b';
 const concurrentOwner = '0c0c0c0c-0c0c-4c0c-8c0c-0c0c0c0c0c0c';
 const resourceId = '0d0d0d0d-0d0d-4d0d-8d0d-0d0d0d0d0d0d';
+
+/** One statement of three owners' events, the same for both triggers. */
+const comparedOwners = [
+  '1a1a1a1a-1a1a-4a1a-8a1a-1a1a1a1a1a1a',
+  '1b1b1b1b-1b1b-4b1b-8b1b-1b1b1b1b1b1b',
+  '1c1c1c1c-1c1c-4c1c-8c1c-1c1c1c1c1c1c',
+] as const;
+const comparedStatement = `
+  INSERT INTO financial_audit_events
+    (id, owner_id, actor_id, action, resource_type, resource_id, occurred_at)
+  SELECT
+    ('00000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid,
+    (ARRAY['${comparedOwners.join("','")}'])[1 + n % 3]::uuid,
+    '${comparedOwners[0]}', 'created', 'transaction', '${resourceId}',
+    timestamptz '2026-12-01T12:00:00Z' + n * interval '1 second'
+  FROM generate_series(1, 30) AS n
+  ORDER BY n`;
+const comparedLinks = `
+  SELECT id, owner_id, owner_sequence, previous_hash, hash
+  FROM financial_audit_events
+  WHERE owner_id = ANY('{${comparedOwners.join(',')}}'::uuid[])
+  ORDER BY id`;
+/** Has events of the row trigger from before the head moved per statement. */
+const upgradedOwner = '1d1d1d1d-1d1d-4d1d-8d1d-1d1d1d1d1d1d';
+
+/** The events of the given owners, in order, in one INSERT ... VALUES. */
+function insertion(
+  owners: readonly string[],
+  ids: readonly string[] = owners.map(() => randomUUID()),
+): string {
+  return `INSERT INTO financial_audit_events
+    (id, owner_id, actor_id, action, resource_type, resource_id, occurred_at)
+    VALUES ${owners
+      .map(
+        (owner, index) =>
+          `('${ids[index] ?? ''}', '${owner}', '${owner}', 'created', 'transaction', '${resourceId}', now())`,
+      )
+      .join(', ')}`;
+}
 
 function event(ownerId: string, at: string): FinancialAuditEvent {
   return FinancialAuditEvent.create({
@@ -37,6 +77,7 @@ describe('financial audit hash chain (US-035, ADR-036)', () => {
   let connectionUri = '';
   let prisma: PrismaClient;
   let trail: PrismaFinancialAuditEventRepository;
+  let rowTriggerLinks: unknown[] = [];
 
   beforeAll(async (): Promise<void> => {
     const container = await new PostgreSqlContainer('postgres:17-alpine')
@@ -76,6 +117,14 @@ describe('financial audit hash chain (US-035, ADR-036)', () => {
       );
     }
     for (const name of names.filter((name) => name >= chainMigration)) {
+      if (name === statementHeadMigration) {
+        await client.query('BEGIN');
+        await client.query(comparedStatement);
+        rowTriggerLinks = (await client.query<object>(comparedLinks)).rows;
+        await client.query('ROLLBACK');
+        await client.query(insertion([upgradedOwner, upgradedOwner]));
+        await client.query(insertion([upgradedOwner]));
+      }
       await apply(name);
     }
     await client.end();
@@ -166,6 +215,124 @@ describe('financial audit hash chain (US-035, ADR-036)', () => {
       checkedEvents: 10n,
       firstInvalidSequence: null,
     });
+  });
+
+  /** A head left behind would still verify, so it is compared too. */
+  async function expectChain(owner: string, events: number): Promise<void> {
+    await expect(trail.verifyChainForOwner(owner)).resolves.toEqual({
+      checkedEvents: BigInt(events),
+      firstInvalidSequence: null,
+    });
+    const [state] = await prisma.$queryRaw<unknown[]>`
+      SELECT head.last_sequence, head.last_hash,
+        last.owner_sequence, last.hash
+      FROM financial_audit_chain_heads AS head
+      JOIN LATERAL (
+        SELECT owner_sequence, hash::text FROM financial_audit_events
+        WHERE owner_id = head.owner_id
+        ORDER BY owner_sequence DESC LIMIT 1
+      ) AS last ON true
+      WHERE head.owner_id = ${owner}::uuid`;
+    const { hash } = state as { hash: string };
+    expect(state).toEqual({
+      hash,
+      last_hash: hash,
+      last_sequence: BigInt(events),
+      owner_sequence: BigInt(events),
+    });
+  }
+
+  async function connected<T>(run: (client: Client) => Promise<T>): Promise<T> {
+    const client = new Client({ connectionString: connectionUri });
+    await client.connect();
+    try {
+      return await run(client);
+    } finally {
+      await client.end();
+    }
+  }
+
+  it('links the same input exactly as the row trigger did (ADR-055)', async () => {
+    const links = await connected(async (client) => {
+      await client.query(comparedStatement);
+      return (await client.query<object>(comparedLinks)).rows;
+    });
+    expect(rowTriggerLinks).toHaveLength(30);
+    expect(links).toEqual(rowTriggerLinks);
+    for (const owner of comparedOwners) await expectChain(owner, 10);
+  });
+
+  it('continues a trail written by the row trigger', async () => {
+    await expectChain(upgradedOwner, 3);
+    await connected((client) =>
+      client.query(insertion([upgradedOwner, upgradedOwner])),
+    );
+    await expectChain(upgradedOwner, 5);
+  });
+
+  it('advances every owner of one statement, interleaved', async () => {
+    const [a, b] = [randomUUID(), randomUUID()];
+    await connected(async (client) => {
+      await client.query(insertion([a, b, a, a, b]));
+      await expectChain(a, 3);
+      await expectChain(b, 2);
+      await client.query(insertion([b, a]));
+    });
+    await expectChain(a, 4);
+    await expectChain(b, 3);
+  });
+
+  it('leaves no gap for skipped rows and does not move for empty statements', async () => {
+    const owner = randomUUID();
+    const existing = randomUUID();
+    await connected(async (client) => {
+      await client.query(insertion([owner], [existing]));
+      await client.query(
+        `${insertion([owner, owner, owner], [randomUUID(), existing, randomUUID()])} ON CONFLICT DO NOTHING`,
+      );
+      await expectChain(owner, 3);
+      await client.query(
+        `${insertion([owner], [existing])} ON CONFLICT DO NOTHING`,
+      );
+      await expectChain(owner, 3);
+      await client.query(`INSERT INTO financial_audit_events
+        (id, owner_id, actor_id, action, resource_type, resource_id, occurred_at)
+        SELECT gen_random_uuid(), owner_id, actor_id, action, resource_type,
+          resource_id, occurred_at
+        FROM financial_audit_events WHERE false`);
+      await expectChain(owner, 3);
+      await client.query(insertion([owner]));
+    });
+    await expectChain(owner, 4);
+  });
+
+  it('returns the head to the savepoint with the events rolled back', async () => {
+    const owner = randomUUID();
+    await connected(async (client) => {
+      await client.query('BEGIN');
+      await client.query(insertion([owner, owner]));
+      await client.query('SAVEPOINT attempt');
+      await client.query(insertion([owner, owner, owner]));
+      await client.query('ROLLBACK TO SAVEPOINT attempt');
+      await client.query(insertion([owner]));
+      await client.query('COMMIT');
+    });
+    await expectChain(owner, 3);
+  });
+
+  it('serializes concurrent statements that cover several owners', async () => {
+    const [a, b] = [randomUUID(), randomUUID()];
+    await Promise.all(
+      Array.from({ length: 4 }, () =>
+        connected(async (client) => {
+          for (let round = 0; round < 5; round += 1) {
+            await client.query(insertion([a, b, a, b, b]));
+          }
+        }),
+      ),
+    );
+    await expectChain(a, 40);
+    await expectChain(b, 60);
   });
 
   it('exposes only the owner trail and the allowlisted fields', async () => {

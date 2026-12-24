@@ -58,8 +58,8 @@
 - **RN-039:** duplicidade é suspeita, não exclusão automática; a decisão cabe ao usuário.
 - **RN-040:** cada item importado mantém vínculo com o lote após edição.
 - **RN-041:** reversão de lote é integral e atômica.
-- **RN-042:** edição descritiva não bloqueia reversão; vínculo financeiro, conciliação, transferência, reembolso, parcela, meta ou referência externa bloqueia.
-- **RN-043:** reversão retira movimentações dos saldos e preserva auditoria.
+- **RN-042:** edição de valor, tipo, data ou descrição não bloqueia reversão, e o titular é avisado de quantos lançamentos foram editados; vínculo financeiro, conciliação, transferência, reembolso, parcela, meta ou referência externa bloqueia. O bloqueio termina quando o vínculo é resolvido; o catálogo das relações está na ADR-055. Conciliação é um ajuste de saldo posterior na mesma conta. Mover o reembolso ou o ajuste para a lixeira resolve o vínculo. O identificador de origem do arquivo (`external_id`) não é referência externa.
+- **RN-043:** reversão retira movimentações dos saldos e preserva auditoria. Inclui as arquivadas; o lote e o vínculo de cada movimentação permanecem (ADR-055). Inclui também as que já estavam na lixeira, que perdem o prazo de restauração.
 - **RN-044:** o arquivo original não é retido; metadados e resultados do lote são. Exceção temporária: o PDF escaneado que precisa de OCR fica cifrado por no máximo 1 hora e é apagado assim que o processamento termina. Esse prazo só pode ser ultrapassado enquanto os serviços ou o banco estiverem fora do ar, com os bytes ainda cifrados (aprovado pelo product owner em 24/12/2026, ADR-052). Um PDF com qualquer texto extraível é digital e nunca é armazenado; o OCR só se aplica quando nenhuma página tem texto extraível. No PDF digital, são informadas ao usuário como não lidas ou possivelmente incompletas toda página sem linhas de movimentação reconhecidas, mesmo que tenha algum texto, e toda página com linhas reconhecidas em que imagens cobrem uma parte relevante (definição técnica da ADR-052; limiar de 10% da área da página, aprovado pelo product owner em 24/12/2026, ADR-056).
 - **RN-045:** exportações incluem somente dados autorizados ao solicitante.
 - **RN-076** (aprovada pelo product owner em 24/12/2026)**:** a exportação em JSON é versionada e preserva identificadores, relações, estados, valores decimais exatos com moeda, datas civis, instantes UTC e nulos. O CSV é derivado dela e traz as datas também no padrão brasileiro.
@@ -70,7 +70,7 @@
 
 ## 7. Exclusão, retenção e grupos
 
-- **RN-046:** exclusão comum é lógica e reversível por 30 dias.
+- **RN-046:** exclusão comum é lógica e reversível por 30 dias. A reversão de lote é exceção: é definitiva (RF-080, RN-043).
 - **RN-047:** registros com dependências não podem ser purgados até remoção das dependências ou anonimização.
 - **RN-048:** na eliminação da conta, o acesso é bloqueado imediatamente, dados ativos são apagados ou anonimizados em até 24 horas e backups expiram em até 14 dias.
 - **RN-049:** conta individual é invisível aos demais membros, inclusive administradores e proprietário.

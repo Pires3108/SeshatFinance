@@ -215,3 +215,103 @@ it('deploys every migration, preserves representative upgrade data and repeats s
     await removeOwnedFixture(fixture);
   }
 }, 360_000);
+
+it('gives up on a busy audit trail, rolls back whole and deploys after the documented recovery (ADR-055)', async () => {
+  const name = '20261222120000_import_batch_reversal';
+  const container = await new PostgreSqlContainer('postgres:17-alpine')
+    .withStartupTimeout(180_000)
+    // The server log is the only place that keeps the reason of the failure.
+    .withCommand(['postgres', '-c', 'logging_collector=on'])
+    .withDatabase('migration_busy')
+    .withUsername('synthetic')
+    .withPassword('synthetic-test-password')
+    .start();
+  const url = container.getConnectionUri();
+  const current = join(databaseRoot, 'prisma7.config.ts');
+  const fixture = await mkdtemp(join(databaseRoot, '.migration-fixture-'));
+  const writer = new Client({ connectionString: url });
+  try {
+    await cp(current, join(fixture, 'prisma7.config.ts'));
+    await cp(join(databaseRoot, 'prisma'), join(fixture, 'prisma'), {
+      recursive: true,
+    });
+    const migrations = join(fixture, 'prisma/migrations');
+    for (const migration of await readdir(migrations)) {
+      if (/^\d/u.test(migration) && migration >= name) {
+        await rm(join(migrations, migration), { recursive: true });
+      }
+    }
+    await migrate(url, join(fixture, 'prisma7.config.ts'));
+
+    await writer.connect();
+    await writer.query('BEGIN');
+    await writer.query(
+      'LOCK TABLE financial_audit_events IN ROW EXCLUSIVE MODE',
+    );
+    // Prisma records the failure over the same connection, still inside the
+    // aborted transaction, so it reports that second error and not the first.
+    await expect(migrate(url, current)).rejects.toThrow(
+      new RegExp(`current transaction is aborted[^]*${name}`, 'u'),
+    );
+    await writer.query('COMMIT');
+    const serverErrors = async (): Promise<readonly string[]> => {
+      const { rows } = await writer.query<{ log: string }>(
+        'SELECT pg_read_file(pg_current_logfile()) AS log',
+      );
+      return [...(rows[0]?.log ?? '').matchAll(/ ERROR: {2}(.*)/gu)].map(
+        ([, message = '']) => message,
+      );
+    };
+    await expect
+      .poll(serverErrors)
+      .toContain('canceling statement due to lock timeout');
+
+    // The script had already changed import_batches when it gave up.
+    const applied = await writer.query(
+      `SELECT column_name AS name FROM information_schema.columns
+         WHERE table_name = 'import_batches' AND column_name = 'reversed_at'
+       UNION ALL
+       SELECT proname FROM pg_proc
+         WHERE proname = 'advance_financial_audit_chain_head'`,
+    );
+    expect(applied.rows).toEqual([]);
+    const recorded = await writer.query(
+      `SELECT finished_at, rolled_back_at, applied_steps_count, logs
+       FROM _prisma_migrations WHERE migration_name = $1`,
+      [name],
+    );
+    expect(recorded.rows).toEqual([
+      {
+        applied_steps_count: 0,
+        finished_at: null,
+        logs: null,
+        rolled_back_at: null,
+      },
+    ]);
+
+    // Prisma refuses to go on until the failed migration is resolved.
+    await expect(migrate(url, current)).rejects.toThrow(/P3009/u);
+    await command(
+      [
+        join(databaseRoot, 'node_modules/prisma/build/index.js'),
+        'migrate',
+        'resolve',
+        '--rolled-back',
+        name,
+        '--config',
+        current,
+      ],
+      url,
+    );
+    await migrate(url, current);
+    const triggers = await writer.query(
+      `SELECT 1 FROM pg_trigger
+       WHERE tgname = 'financial_audit_events_advance_chain_head'`,
+    );
+    expect(triggers.rows).toHaveLength(1);
+  } finally {
+    await writer.end();
+    await container.stop();
+    await removeOwnedFixture(fixture);
+  }
+}, 360_000);
