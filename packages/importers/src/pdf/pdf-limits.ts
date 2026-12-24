@@ -16,6 +16,8 @@ export const PDF_READ_TIMEOUT_MILLISECONDS = 15_000;
 export const PDF_MAX_HEAP_MEGABYTES = 256;
 /** Buffers outside the V8 heap (decompressed streams), polled. */
 export const PDF_MAX_BUFFER_BYTES = 192 * 1024 * 1024;
+/** What the integrity check may decompress in one file. */
+export const PDF_MAX_INFLATED_BYTES = 128 * 1024 * 1024;
 export const PDF_MEMORY_POLL_MILLISECONDS = 25;
 /** Files read at the same time in one API process, and waiting. */
 export const PDF_MAX_CONCURRENT_READS = 2;

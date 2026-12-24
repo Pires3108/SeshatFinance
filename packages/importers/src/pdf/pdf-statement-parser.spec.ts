@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { deflateSync } from 'node:zlib';
@@ -166,6 +167,59 @@ describe('PdfStatementParser (US-077)', () => {
       },
       ok: true,
     });
+  });
+
+  it.each<[string, number, 'middle' | 'value', PdfFixtureOptions]>([
+    ['short', 2, 'middle', {}],
+    ['long', 120, 'middle', {}],
+    ['short, with another value,', 2, 'value', {}],
+    ['short and encrypted', 2, 'value', { userPassword: '' }],
+    ['long and encrypted', 120, 'middle', { userPassword: '' }],
+  ])(
+    'reports a %s page damaged in the middle as unreadable',
+    async (_name, count, damaged, options) => {
+      const rowsOf = (seed: string): PdfPageFixture => ({
+        texts: [
+          ...header,
+          ...Array.from({ length: count }, (_, index) =>
+            row(
+              115 + index * 6,
+              '05/12/2026',
+              // Hard to compress, so that the long page is really long.
+              createHash('sha256')
+                .update(seed + String(index))
+                .digest('hex'),
+              '-82,35',
+            ),
+          ).flat(),
+        ],
+      });
+      const file = (last: PdfPageFixture): Uint8Array =>
+        pdfFixture([rowsOf('a'), last], {
+          ...options,
+          compress: true,
+        });
+      expect(await parse(file(rowsOf('b')))).toMatchObject({
+        document: { notices: [], pageCount: 2 },
+        rows: { length: count * 2 },
+      });
+      const result = await parse(file({ ...rowsOf('b'), damaged }));
+      expect(result).toMatchObject({
+        document: { notices: [{ page: 2, reason: 'unreadable' }] },
+        ok: true,
+        rows: { length: count },
+      });
+      // The library's own words never come along.
+      expect(JSON.stringify(result)).not.toMatch(/flate|encoding/iu);
+    },
+  );
+
+  it('refuses a file whose only page is damaged', async () => {
+    expect(
+      await parse(
+        pdfFixture([{ ...statement, damaged: 'middle' }], { compress: true }),
+      ),
+    ).toEqual(refused('unreadable_content'));
   });
 
   it('stops at the row limit of the import', async () => {

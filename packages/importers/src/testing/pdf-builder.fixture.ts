@@ -25,6 +25,12 @@ export type PdfPageFixture = Readonly<{
   rotate?: 0 | 90 | 180 | 270;
   /** Extra operators appended to the content stream. */
   operators?: string;
+  /**
+   * With `compress`: `middle` flips a byte in the middle of the compressed
+   * content; `value` changes `82,35` into `92,35` and nothing else, which
+   * only the checksum shows.
+   */
+  damaged?: 'middle' | 'value';
   /** Replaces the whole content stream object body. */
   content?: Uint8Array;
 }>;
@@ -163,7 +169,16 @@ export function pdfFixture(
     if (page.content === undefined) {
       const raw = Buffer.from(operators, 'latin1');
       if (options.compress === true) {
-        stream(contentNumber, '/Filter /FlateDecode', deflateSync(raw));
+        const data = deflateSync(
+          raw,
+          page.damaged === 'value' ? { level: 0 } : {},
+        );
+        if (page.damaged === 'value') data.write('9', data.indexOf('82,35'));
+        if (page.damaged === 'middle') {
+          const middle = Math.floor(data.length / 2);
+          data[middle] = (data[middle] ?? 0) ^ 0xff;
+        }
+        stream(contentNumber, '/Filter /FlateDecode', data);
       } else stream(contentNumber, '', raw);
     } else add(contentNumber, Buffer.from(page.content));
     add(

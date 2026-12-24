@@ -38,6 +38,7 @@ export function documentOf(
       imageShare: 0,
       items: texts.map(itemOf),
       number: index + 1,
+      slantedText: false,
       unreadable: false,
       width: PAGE_WIDTH,
     })),

@@ -12,6 +12,11 @@ import type {
 } from './pdf-document.js';
 import { imageShareOf } from './pdf-image-share.js';
 import {
+  damagedPages,
+  InflatedSizeError,
+  watchDecompression,
+} from './pdf-stream-integrity.js';
+import {
   PDF_MAX_CHARACTERS,
   PDF_MAX_IMAGE_PIXELS,
   PDF_MAX_ITEMS,
@@ -30,6 +35,7 @@ export type PdfExtraction =
   | Readonly<{ ok: false; reason: PdfExtractionFailure }>;
 
 class PdfLimitError extends Error {}
+class DamagedPageError extends Error {}
 
 interface Budget {
   items: number;
@@ -48,9 +54,10 @@ type LibraryTextItem = Readonly<{
 async function readItems(
   page: PDFPageProxy,
   budget: Budget,
-): Promise<PdfTextItem[]> {
+): Promise<Readonly<{ items: PdfTextItem[]; slanted: boolean }>> {
   const viewport = page.getViewport({ scale: 1 });
   const items: PdfTextItem[] = [];
+  let slanted = false;
   let pageItems = 0;
   const reader = (
     page.streamTextContent() as ReadableStream<
@@ -81,10 +88,13 @@ async function readItems(
         e + a,
         f + b,
       ) as number[];
-      // Text not written left to right (a vertical side note) is no row.
-      if (endX - x <= 0 || Math.abs(endY - y) > (endX - x) * 0.1) continue;
       // Text outside the page is not on the statement the holder sees.
       if (x < 0 || y < 0 || x > viewport.width || y > viewport.height) continue;
+      // Text not written left to right (a vertical side note) is no row.
+      if (endX - x <= 0 || Math.abs(endY - y) > (endX - x) * 0.1) {
+        slanted = true;
+        continue;
+      }
       items.push({
         height: item.height > 0 ? item.height : Math.hypot(a, b),
         text: item.str,
@@ -94,7 +104,7 @@ async function readItems(
       });
     }
   }
-  return items;
+  return { items, slanted };
 }
 
 /** The one internal of the pinned library this reader depends on. */
@@ -142,6 +152,14 @@ async function readImageShare(page: PDFPageProxy): Promise<number> {
 export async function extractPdfText(
   bytes: Uint8Array,
 ): Promise<PdfExtraction> {
+  let damage: ReturnType<typeof damagedPages>;
+  try {
+    damage = damagedPages(bytes);
+  } catch (error) {
+    if (!(error instanceof InflatedSizeError)) throw error;
+    return { ok: false, reason: 'resource_limit_exceeded' };
+  }
+  const decompression = watchDecompression();
   const task = getDocument({
     data: bytes,
     disableFontFace: true,
@@ -167,13 +185,31 @@ export async function extractPdfText(
     }
     async function readPage(number: number): Promise<PdfPageText> {
       try {
+        decompression.reset();
         const page = await document.getPage(number);
-        const items = await readItems(page, budget);
+        const { items, slanted } = await readItems(page, budget);
+        // The library hands over what came before the damage as if it were
+        // the whole page.
+        if (
+          decompression.sawDamage() ||
+          damage.everyPage ||
+          damage.pages.has(page.ref?.num ?? -1)
+        ) {
+          throw new DamagedPageError();
+        }
         // Without text the page is reported anyway; its scan is not decoded.
         const imageShare = items.length === 0 ? 0 : await readImageShare(page);
         const { height, width } = page.getViewport({ scale: 1 });
         page.cleanup();
-        return { height, imageShare, items, number, unreadable: false, width };
+        return {
+          height,
+          imageShare: decompression.sawDamage() ? 1 : imageShare,
+          items,
+          number,
+          slantedText: slanted,
+          unreadable: false,
+          width,
+        };
       } catch (error) {
         if (error instanceof PdfLimitError) throw error;
         return {
@@ -181,10 +217,14 @@ export async function extractPdfText(
           imageShare: 0,
           items: [],
           number,
+          slantedText: false,
           unreadable: true,
           width: 0,
         };
       }
+    }
+    if (pages.every((page) => page.unreadable)) {
+      return { ok: false, reason: 'unreadable_content' };
     }
     if (!budget.sawText) {
       // A page that failed may hold text, so the file is not a scan yet.

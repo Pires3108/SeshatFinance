@@ -19,6 +19,8 @@ export type PdfPageText = Readonly<{
   items: readonly PdfTextItem[];
   /** Share of the page area covered by images, from 0 to 1. */
   imageShare: number;
+  /** Text drawn at an angle, which the reader leaves out. */
+  slantedText: boolean;
   /** The page could not be read; its items are then empty. */
   unreadable: boolean;
 }>;
