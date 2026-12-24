@@ -133,19 +133,23 @@ Cada campo aparece como `nome:tipo`, na ordem do arquivo. O `?` indica que aceit
 
 ### Fora da exportação
 
-| Dado                                                                             | Motivo                                                                  |
-| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `background_jobs`                                                                | Fila técnica do worker (ADR-053)                                        |
-| `security_events`                                                                | Auditoria de acesso (ADR-065)                                           |
-| `registration_intents`, `user_sessions` e estado de confirmação do cadastro      | Autenticação e segredos                                                 |
-| `family_groups`, `family_group_memberships`                                      | Dados de outras pessoas; a RII-022 está aberta                          |
-| `financial_audit_events`, `financial_audit_chain_heads`, `transaction_revisions` | Auditoria e trilha de edições                                           |
-| `transaction_idempotency`, `idempotency_records`, chaves e impressões digitais   | Controle técnico                                                        |
-| `category_catalog_installations`                                                 | Marcador técnico                                                        |
-| `import_staged_rows`                                                             | Prévia fora do razão (INV-030); o que foi confirmado é uma movimentação |
-| `owner_id`, autor, versão de concorrência, retenção legal, impressão da projeção | Identidade do titular ou controle interno                               |
-| Documento completo da entidade                                                   | Sai mascarado, com no máximo os dois últimos caracteres (RN-056)        |
-| Tabelas de limite de tentativas e de pesquisa, sem modelo no Prisma              | Segurança operacional                                                   |
+| Dado                                                                             | Motivo                                                                      |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `background_jobs`                                                                | Fila técnica do worker (ADR-053)                                            |
+| `notifications`, `notification_marks`                                            | Avisos de 90 dias derivados dos registros, e seu controle técnico (ADR-067) |
+| `notification_preferences`, `notification_preference_changes`                    | Configuração dos avisos e sua auditoria (ADR-067)                           |
+| `security_events`                                                                | Auditoria de acesso (ADR-065)                                               |
+| `registration_intents`, `user_sessions` e estado de confirmação do cadastro      | Autenticação e segredos                                                     |
+| `family_groups`, `family_group_memberships`                                      | Dados de outras pessoas; a RII-022 está aberta                              |
+| `financial_audit_events`, `financial_audit_chain_heads`, `transaction_revisions` | Auditoria e trilha de edições                                               |
+| `transaction_idempotency`, `idempotency_records`, chaves e impressões digitais   | Controle técnico                                                            |
+| `category_catalog_installations`                                                 | Marcador técnico                                                            |
+| `import_staged_rows`                                                             | Prévia fora do razão (INV-030); o que foi confirmado é uma movimentação     |
+| `owner_id`, autor, versão de concorrência, retenção legal, impressão da projeção | Identidade do titular ou controle interno                                   |
+| Documento completo da entidade                                                   | Sai mascarado, com no máximo os dois últimos caracteres (RN-056)            |
+| Tabelas de limite de tentativas e de pesquisa, sem modelo no Prisma              | Segurança operacional                                                       |
+
+As preferências de notificação ficam fora porque só ligam e desligam avisos do app. As configurações exportadas (fuso, feriados e apresentação de reembolsos) mudam datas ou totais dos registros.
 
 `transaction_tags` sai em `transactions.tag_ids`, e `goal_contribution_sources` sai em `goal_contributions`. O sistema não guarda número de conta nem anexos; a agência é exportada como foi informada. Em `import_batches.file_name`, uma sequência de cinco dígitos ou mais vira `***`, porque bancos costumam pôr ali o número da conta ou do cartão; só uma data com separadores é mantida.
 

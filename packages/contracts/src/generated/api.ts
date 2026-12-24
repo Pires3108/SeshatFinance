@@ -2439,6 +2439,92 @@ export type paths = {
         readonly patch?: never;
         readonly trace?: never;
     };
+    readonly "/api/v1/notifications": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** List own notifications, newest first; listing marks nothing read */
+        readonly get: operations["NotificationController_list"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/notifications/unread-count": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Count own unread notifications */
+        readonly get: operations["NotificationController_unreadCount"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/notifications/{id}/read": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly get?: never;
+        readonly put?: never;
+        /** Mark an own notification as read; it never changes the linked record */
+        readonly post: operations["NotificationController_read"];
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/notifications/{id}/target": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Authorize the linked record again and return the ids that build its link */
+        readonly get: operations["NotificationController_target"];
+        readonly put?: never;
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
+    readonly "/api/v1/notification-preferences": {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        /** Read own notification preferences */
+        readonly get: operations["NotificationPreferencesController_get"];
+        /** Switch organizational types on or off for future notifications */
+        readonly put: operations["NotificationPreferencesController_update"];
+        readonly post?: never;
+        readonly delete?: never;
+        readonly options?: never;
+        readonly head?: never;
+        readonly patch?: never;
+        readonly trace?: never;
+    };
 };
 export type webhooks = Record<string, never>;
 export type components = {
@@ -18868,6 +18954,358 @@ export interface operations {
             };
             /** @description RATE_LIMITED: too many searches; try again in a minute. */
             readonly 429: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly NotificationController_list: {
+        readonly parameters: {
+            readonly query?: {
+                readonly limit?: number;
+                /** @description nextCursor of the previous page, with the same filter. */
+                readonly cursor?: string;
+                /** @description Only unread notifications when true. */
+                readonly unread?: "true";
+            };
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        readonly items: readonly {
+                            /** Format: date-time */
+                            readonly createdAt: string;
+                            /** Format: uuid */
+                            readonly id: string;
+                            /**
+                             * Format: date-time
+                             * @description Null while unread.
+                             */
+                            readonly readAt: string | null;
+                            /**
+                             * Format: date
+                             * @description Civil date of the event: the closing or due date, the deadline, or the day the balance became negative.
+                             */
+                            readonly referenceDate: string;
+                            /** @enum {string} */
+                            readonly trigger: "balance_negative" | "invoice_closing_soon" | "invoice_due_soon" | "obligation_due_soon" | "obligation_overdue" | "goal_deadline_soon";
+                            /** @enum {string} */
+                            readonly type: "negative_balance" | "card_invoice" | "obligation" | "goal";
+                        }[];
+                        /** @description Opaque; null on the last page. Send it back as cursor. */
+                        readonly nextCursor: string | null;
+                    };
+                };
+            };
+            /** @description Invalid filter, cursor or limit */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly NotificationController_unreadCount: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        readonly unread: number;
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly NotificationController_read: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            /** @description Repeating it keeps the first readAt. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** Format: date-time */
+                        readonly createdAt: string;
+                        /** Format: uuid */
+                        readonly id: string;
+                        /**
+                         * Format: date-time
+                         * @description Null while unread.
+                         */
+                        readonly readAt: string | null;
+                        /**
+                         * Format: date
+                         * @description Civil date of the event: the closing or due date, the deadline, or the day the balance became negative.
+                         */
+                        readonly referenceDate: string;
+                        /** @enum {string} */
+                        readonly trigger: "balance_negative" | "invoice_closing_soon" | "invoice_due_soon" | "obligation_due_soon" | "obligation_overdue" | "goal_deadline_soon";
+                        /** @enum {string} */
+                        readonly type: "negative_balance" | "card_invoice" | "obligation" | "goal";
+                    };
+                };
+            };
+            /** @description The id is not a UUID */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned notification not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly NotificationController_target: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path: {
+                readonly id: string;
+            };
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /** @enum {string} */
+                        readonly status: "available";
+                        readonly target: {
+                            /** @enum {string} */
+                            readonly kind: "account";
+                            /** Format: uuid */
+                            readonly accountId: string;
+                        } | {
+                            /** @enum {string} */
+                            readonly kind: "card_invoice";
+                            /** Format: uuid */
+                            readonly cardId: string;
+                            /** Format: date */
+                            readonly closesOn: string;
+                        } | {
+                            /** @enum {string} */
+                            readonly kind: "recurrence_occurrence";
+                            /** @description Null when the rule no longer projects the date. */
+                            readonly occurrenceId: string | null;
+                            /** Format: uuid */
+                            readonly ruleId: string;
+                            /**
+                             * Format: date
+                             * @description Original date, also of a rescheduled occurrence.
+                             */
+                            readonly scheduledOn: string;
+                        } | {
+                            /** @enum {string} */
+                            readonly kind: "forecast_event";
+                            /** Format: uuid */
+                            readonly eventId: string;
+                            readonly occurrenceId: string;
+                        } | {
+                            /** @enum {string} */
+                            readonly kind: "goal";
+                            /** Format: uuid */
+                            readonly goalId: string;
+                        };
+                    } | {
+                        /** @enum {string} */
+                        readonly status: "unavailable";
+                    };
+                };
+            };
+            /** @description The id is not a UUID */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Owned notification not found */
+            readonly 404: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly NotificationPreferencesController_get: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header?: never;
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody?: never;
+        readonly responses: {
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /**
+                         * @description Always on; it cannot be changed.
+                         * @enum {boolean}
+                         */
+                        readonly security: true;
+                        readonly types: {
+                            readonly negative_balance: boolean;
+                            readonly card_invoice: boolean;
+                            readonly obligation: boolean;
+                            readonly goal: boolean;
+                        };
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                    };
+                };
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    readonly NotificationPreferencesController_update: {
+        readonly parameters: {
+            readonly query?: never;
+            readonly header: {
+                /** @description Current preferences version. Missing: 428. Stale: 409. */
+                readonly "If-Match": string;
+            };
+            readonly path?: never;
+            readonly cookie?: never;
+        };
+        readonly requestBody: {
+            readonly content: {
+                readonly "application/json": {
+                    readonly types: {
+                        readonly negative_balance: boolean;
+                        readonly card_invoice: boolean;
+                        readonly obligation: boolean;
+                        readonly goal: boolean;
+                    };
+                };
+            };
+        };
+        readonly responses: {
+            /** @description Values equal to the current ones keep the version. */
+            readonly 200: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/json": {
+                        /**
+                         * @description Always on; it cannot be changed.
+                         * @enum {boolean}
+                         */
+                        readonly security: true;
+                        readonly types: {
+                            readonly negative_balance: boolean;
+                            readonly card_invoice: boolean;
+                            readonly obligation: boolean;
+                            readonly goal: boolean;
+                        };
+                        /** @description Concurrency version to send in If-Match. */
+                        readonly version: number;
+                    };
+                };
+            };
+            /** @description Malformed If-Match, or a type missing or unknown */
+            readonly 400: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bearer token missing or invalid */
+            readonly 401: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Stale If-Match version */
+            readonly 409: {
+                headers: {
+                    readonly [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match missing */
+            readonly 428: {
                 headers: {
                     readonly [name: string]: unknown;
                 };

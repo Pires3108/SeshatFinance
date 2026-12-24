@@ -967,6 +967,50 @@ export type {
   StatementSheetPreview,
 } from './imports/import-ports.js';
 export {
+  ClearNotificationMarkUseCase,
+  DeliverPendingNotificationUseCase,
+  NOTIFICATION_RETENTION_DAYS,
+  PurgeExpiredNotificationsUseCase,
+  RecordNotificationTriggerUseCase,
+  RecoverPendingNotificationsUseCase,
+  type ClearedNotificationMarks,
+  type ClearNotificationMarkCommand,
+  type NotificationDeliveryRepository,
+  type NotificationDeliveryResult,
+  type NotificationMarkWrite,
+  type NotificationPurgeResult,
+  type NotificationRecoveryResult,
+  type RecordedNotificationMark,
+  type RecordNotificationTriggerCommand,
+} from './notifications/deliver-notification.js';
+export {
+  NOTIFICATION_DELIVERY_TRANSACTION_LIMITS,
+  notificationDeliveryJob,
+} from './notifications/notification-delivery-job.js';
+export {
+  CountUnreadNotificationsUseCase,
+  DEFAULT_NOTIFICATION_PAGE_SIZE,
+  InvalidNotificationCursorError,
+  ListNotificationsUseCase,
+  MarkNotificationReadUseCase,
+  MAX_NOTIFICATION_PAGE_SIZE,
+  NotificationNotFoundError,
+  OpenNotificationTargetUseCase,
+  type NotificationCenterRepository,
+  type NotificationCursor,
+  type NotificationPage,
+  type NotificationTarget,
+  type NotificationTargetResult,
+  type NotificationTargetSources,
+} from './notifications/notification-center.js';
+export {
+  GetNotificationPreferencesUseCase,
+  NotificationPreferencesVersionConflictError,
+  UpdateNotificationPreferencesUseCase,
+  type NotificationPreferenceChange,
+  type NotificationPreferencesRepository,
+} from './notifications/notification-preferences.js';
+export {
   defineJob,
   InvalidJobDefinitionError,
   InvalidJobPayloadError,
