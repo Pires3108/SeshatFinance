@@ -87,6 +87,8 @@ type Phase = 'choose' | 'mapping' | 'preview' | 'done';
 type Confirmed = ConfirmedImport & Readonly<{ elsewhere: boolean }>;
 type Access = 'ok' | 'unauthorized' | 'forbidden';
 type LoadState = 'loading' | 'ready' | 'unavailable';
+const PREVIOUS_UPLOAD_NOTE =
+  'O envio anterior continua. Se for concluído, aparecerá no histórico.';
 const noFilter: RowFilter = { problems: false, undecided: false };
 
 type DecisionValues = Readonly<{
@@ -326,9 +328,11 @@ export function ImportWizard(): ReactNode {
   }
 
   function chooseFile(next: File | null): void {
+    // Another statement does not replace the batch whose mapping was reopened.
+    replacedBatchRef.current = null;
     beginVisit();
     newAttempt();
-    setNotice(null);
+    setNotice(uploading ? PREVIOUS_UPLOAD_NOTE : null);
     setFile(next);
     setChooseError(next === null ? null : fileProblem(next));
     setInspection(null);
@@ -597,7 +601,7 @@ export function ImportWizard(): ReactNode {
   }
 
   async function send(): Promise<void> {
-    if (uploading || file === null || inspection === null) return;
+    if (uploading || inspecting || file === null || inspection === null) return;
     setSendError(null);
     const form = new FormData();
     form.append('accountId', accountId);
@@ -1241,7 +1245,7 @@ export function ImportWizard(): ReactNode {
             <button
               aria-busy={uploading}
               className="primary-action"
-              disabled={uploading}
+              disabled={uploading || inspecting}
               onClick={() => void send()}
               type="button"
             >
@@ -1353,7 +1357,7 @@ export function ImportWizard(): ReactNode {
                   setDecidingRowId(rowId);
                 }}
                 onToggleExclusion={toggleExclusion}
-                reviewBusy={reviewBusy || confirming}
+                reviewBusy={reviewBusy || confirming || rowsState === 'loading'}
                 templateName={
                   templates.find(
                     (template) =>

@@ -68,8 +68,8 @@ type Props = Readonly<{
   ids: ReviewControlIds;
   accountName: (accountId: string) => string;
   /**
-   * A review call (edit, exclude, include) or the confirmation is in flight:
-   * row actions and paging wait for it.
+   * A review call (edit, exclude, include), the confirmation or another page
+   * is in flight: row actions and paging wait for it.
    */
   reviewBusy: boolean;
   feedback: ReviewFeedback | null;

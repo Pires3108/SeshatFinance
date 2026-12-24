@@ -1247,15 +1247,8 @@ async function analyzeStatement(page: Page, fileName: string): Promise<void> {
   await page.getByRole('button', { name: 'Analisar arquivo' }).click();
 }
 
-/** Analyzes the synthetic statement and maps it, ready to be sent. */
-async function mapThroughScreen(
-  page: Page,
-  accountId: string,
-  fileName: string,
-): Promise<void> {
-  await page.goto('/importacoes');
-  await page.getByLabel('Conta', { exact: true }).selectOption(accountId);
-  await analyzeStatement(page, fileName);
+/** Maps the columns of the synthetic statement by hand. */
+async function mapColumns(page: Page): Promise<void> {
   await page
     .getByLabel('Data (obrigatório)')
     .selectOption({ label: 'Coluna A – Quando' });
@@ -1273,6 +1266,18 @@ async function mapThroughScreen(
     .selectOption({ label: 'dd/mm/aaaa' });
 }
 
+/** Analyzes the synthetic statement and maps it, ready to be sent. */
+async function mapThroughScreen(
+  page: Page,
+  accountId: string,
+  fileName: string,
+): Promise<void> {
+  await page.goto('/importacoes');
+  await page.getByLabel('Conta', { exact: true }).selectOption(accountId);
+  await analyzeStatement(page, fileName);
+  await mapColumns(page);
+}
+
 /** Uploads the synthetic statement through the screen, up to the preview. */
 async function uploadThroughScreen(
   page: Page,
@@ -1280,6 +1285,13 @@ async function uploadThroughScreen(
   fileName: string,
 ): Promise<{ id: string; version: number }> {
   await mapThroughScreen(page, accountId, fileName);
+  return sendStatement(page);
+}
+
+/** Sends the mapped statement; the batch the API staged. */
+async function sendStatement(
+  page: Page,
+): Promise<{ id: string; version: number }> {
   const uploaded = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === '/api/imports' &&
@@ -2400,6 +2412,12 @@ test('a file replaced while the previous one is being sent stays on screen, and 
     buffer: Buffer.from(reversalCsv, 'utf8'),
   });
   await expect(page.getByText('Nenhuma importação ainda.')).toBeVisible();
+  await expect(
+    page.getByRole('status').filter({
+      hasText:
+        'O envio anterior continua. Se for concluído, aparecerá no histórico.',
+    }),
+  ).toBeVisible();
   await expect(account).toBeEnabled();
   const history = page.getByRole('heading', {
     name: 'Histórico de importações',
@@ -2475,17 +2493,35 @@ test('paging a preview repeats the page that failed and waits for a review or th
   await expect(page.getByText('Página 2 de 2')).toBeVisible();
   await expect(previous).toBeEnabled();
 
-  const exclusion = gate();
-  await page.route('**/exclude', async (route) => {
-    await exclusion.opened;
-    await route.continue();
-  });
-  await page
+  // Rows of the page being left cannot be changed while the next one loads.
+  const exclude = page
     .getByRole('table', { name: /Linhas da prévia/u })
     .getByRole('row')
     .filter({ hasText: 'Compra sintética 60' })
-    .getByRole('button', { name: /^Excluir a linha/u })
-    .click();
+    .getByRole('button', { name: /^Excluir a linha/u });
+  let exclusions = 0;
+  const exclusion = gate();
+  await page.route('**/exclude', async (route) => {
+    exclusions += 1;
+    await exclusion.opened;
+    await route.continue();
+  });
+  const firstPage = new RegExp(`/api/imports/${batch.id}\\?offset=0&`, 'u');
+  const paging = gate();
+  await page.route(firstPage, async (route) => {
+    await paging.opened;
+    await route.continue();
+  });
+  await previous.click();
+  await expect(exclude).toHaveAttribute('aria-disabled', 'true');
+  await exclude.press('Enter');
+  paging.open();
+  await expect(page.getByText('Página 1 de 2')).toBeVisible();
+  expect(exclusions).toBe(0);
+  await next.click();
+  await expect(page.getByText('Página 2 de 2')).toBeVisible();
+
+  await exclude.click();
   await expect(previous).toBeDisabled();
   exclusion.open();
   await expect(
@@ -2510,4 +2546,92 @@ test('paging a preview repeats the page that failed and waits for a review or th
   ).toBeFocused();
   // 1000.00 less 1 + 2 + … + 59.
   expect(await balanceOf(request, accountId)).toBe('-770.00');
+});
+
+test('a statement cannot be sent while it is analyzed again', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta da nova análise');
+  await signIn(context);
+  await mapThroughScreen(page, accountId, 'analisado-duas-vezes.csv');
+  const send = page.getByRole('button', { name: 'Enviar e ver a prévia' });
+  await expect(send).toBeEnabled();
+  const analysis = gate();
+  await page.route('**/api/imports/inspect', async (route) => {
+    await analysis.opened;
+    await route.continue();
+  });
+  await page.getByRole('button', { name: 'Analisar arquivo' }).click();
+  await expect(send).toBeDisabled();
+  analysis.open();
+  await expect(send).toBeEnabled();
+  // The new analysis starts the mapping over.
+  await expect(page.getByLabel('Data (obrigatório)')).toHaveValue('');
+});
+
+test('another statement chosen after reopening the mapping keeps the first preview', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta de dois extratos');
+  await signIn(context);
+  const first = await uploadThroughScreen(page, accountId, 'extrato-um.csv');
+  await page.getByRole('button', { name: 'Alterar mapeamento' }).click();
+  await analyzeStatement(page, 'extrato-dois.csv');
+  await mapColumns(page);
+  const second = await sendStatement(page);
+  expect(second.id).not.toBe(first.id);
+  await expect(
+    page.getByRole('button', { name: 'Revisar e confirmar' }),
+  ).toBeVisible();
+  const kept = await request.get(`${apiUrl}/api/v1/imports/${first.id}`, {
+    headers,
+  });
+  expect(await kept.json()).toMatchObject({ batch: { status: 'preview' } });
+});
+
+test('a row review answered after its batch was left says nothing about the new one', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta da revisão atrasada');
+  await signIn(context);
+  await uploadThroughScreen(page, accountId, 'revisao-atrasada.csv');
+  const answer = gate();
+  const stored = gate();
+  await page.route('**/exclude', async (route) => {
+    const response = await route.fetch();
+    stored.open();
+    await answer.opened;
+    await route.fulfill({ response });
+  });
+  const exclude = page
+    .getByRole('table', { name: /Linhas da prévia/u })
+    .getByRole('row')
+    .filter({ hasText: 'Mercado sintético' })
+    .getByRole('button', { name: /^Excluir a linha/u });
+  await exclude.click();
+  await stored.opened;
+  await page.getByRole('button', { name: 'Alterar mapeamento' }).click();
+  await sendStatement(page);
+  await expect(page.getByText(/^Pronto para confirmar: 3/u)).toBeVisible();
+  const heading = page.getByRole('heading', {
+    name: '3. Prévia da importação',
+  });
+  await expect(heading).toBeFocused();
+  await expect(exclude).toHaveAttribute('aria-disabled', 'true');
+
+  // The actions are free again once the late answer has been handled.
+  answer.open();
+  await expect(exclude).toHaveAttribute('aria-disabled', 'false');
+  await expect(page.getByText(/^Linha \d+ excluída/u)).toHaveCount(0);
+  await expect(page.getByText(/^Pronto para confirmar: 3/u)).toBeVisible();
+  await expect(heading).toBeFocused();
 });
