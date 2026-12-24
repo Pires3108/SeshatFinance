@@ -1,0 +1,30 @@
+import type {
+  PurgeExpiredNotificationsUseCase,
+  RecoverPendingNotificationsUseCase,
+} from '@seshat/application';
+
+/** Counters only: no ids, owners or types leave the process. */
+export type NotificationMaintenanceEvent =
+  | Readonly<{
+      action: 'notification_recovery';
+      recovered: number;
+      failed: number;
+    }>
+  | Readonly<{
+      action: 'notification_purge';
+      deleted: number;
+      hasMore: boolean;
+    }>;
+
+/** Hourly recovery of undelivered marks, then the 90-day purge (ADR-067). */
+export async function maintainNotifications(
+  recovery: Pick<RecoverPendingNotificationsUseCase, 'execute'>,
+  purge: Pick<PurgeExpiredNotificationsUseCase, 'execute'>,
+  report: (event: NotificationMaintenanceEvent) => void,
+): Promise<void> {
+  const { failed, recovered } = await recovery.execute();
+  if (failed + recovered > 0)
+    report({ action: 'notification_recovery', failed, recovered });
+  const { deleted, hasMore } = await purge.execute();
+  if (deleted > 0) report({ action: 'notification_purge', deleted, hasMore });
+}

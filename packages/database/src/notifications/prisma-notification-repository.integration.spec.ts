@@ -6,10 +6,11 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import {
   ClearNotificationMarkUseCase,
   DeliverPendingNotificationUseCase,
-  ListStalePendingNotificationMarksUseCase,
+  JobFactory,
   NOTIFICATION_RETENTION_DAYS,
   PurgeExpiredNotificationsUseCase,
   RecordNotificationTriggerUseCase,
+  RecoverPendingNotificationsUseCase,
   UpdateNotificationPreferencesUseCase,
   type RecordNotificationTriggerCommand,
 } from '@seshat/application';
@@ -58,15 +59,20 @@ describe('PrismaNotificationRepository (US-086, ADR-067)', () => {
     stop = async (): Promise<void> => container.stop().then(() => undefined);
     sql = new Client({ connectionString: container.getConnectionUri() });
     await sql.connect();
-    await sql.query(
-      await readFile(
-        new URL(
-          '../../prisma/migrations/20261222170000_notifications/migration.sql',
-          import.meta.url,
+    for (const name of [
+      '20261222155000_create_background_jobs',
+      '20261222170000_notifications',
+    ]) {
+      await sql.query(
+        await readFile(
+          new URL(
+            `../../prisma/migrations/${name}/migration.sql`,
+            import.meta.url,
+          ),
+          'utf8',
         ),
-        'utf8',
-      ),
-    );
+      );
+    }
     prisma = createPrismaClient(container.getConnectionUri());
     repository = new PrismaNotificationRepository(prisma);
     preferences = new PrismaNotificationPreferencesRepository(prisma);
@@ -81,6 +87,7 @@ describe('PrismaNotificationRepository (US-086, ADR-067)', () => {
   beforeEach(async (): Promise<void> => {
     await sql.query('DELETE FROM notifications');
     await sql.query('DELETE FROM notification_marks');
+    await sql.query('DELETE FROM background_jobs');
     now = start;
     ownerId = randomUUID();
     accountId = randomUUID();
@@ -113,6 +120,7 @@ describe('PrismaNotificationRepository (US-086, ADR-067)', () => {
   ): ReturnType<RecordNotificationTriggerUseCase['execute']> =>
     new RecordNotificationTriggerUseCase(
       repository,
+      new JobFactory(clock, identifiers),
       clock,
       identifiers,
     ).execute(command);
@@ -173,6 +181,14 @@ describe('PrismaNotificationRepository (US-086, ADR-067)', () => {
     return rows;
   }
 
+  async function jobs(): Promise<readonly object[]> {
+    const { rows } = await sql.query<object>(
+      `SELECT kind, owner_id, payload, dedupe_key, status
+       FROM background_jobs ORDER BY created_at, id`,
+    );
+    return rows;
+  }
+
   const list = (
     owner = ownerId,
   ): ReturnType<PrismaNotificationRepository['listForOwner']> =>
@@ -206,6 +222,16 @@ describe('PrismaNotificationRepository (US-086, ADR-067)', () => {
     expect(new Set(recorded.map((item) => item.markId))).toEqual(
       new Set([markId]),
     );
+    // One job, whose payload is the mark id only.
+    expect(await jobs()).toEqual([
+      {
+        dedupe_key: `mark:${markId}`,
+        kind: 'notification.deliver.v1',
+        owner_id: ownerId,
+        payload: { markId },
+        status: 'pending',
+      },
+    ]);
 
     const outcomes = await Promise.all(
       Array.from({ length: 6 }, () => deliver(markId)),
@@ -235,6 +261,24 @@ describe('PrismaNotificationRepository (US-086, ADR-067)', () => {
     expect(await deliver(randomUUID())).toBe('not_found');
   });
 
+  it('leaves neither mark nor job when the transaction rolls back', async () => {
+    // Fails at commit, after both rows were written.
+    await sql.query(`
+      CREATE FUNCTION fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'synthetic failure'; END; $$;
+      CREATE CONSTRAINT TRIGGER fail_commit AFTER INSERT ON background_jobs
+        DEFERRABLE INITIALLY DEFERRED
+        FOR EACH ROW EXECUTE FUNCTION fail_commit();`);
+    try {
+      await expect(record(negative())).rejects.toThrow();
+    } finally {
+      await sql.query('DROP FUNCTION fail_commit CASCADE');
+    }
+    expect(await marks()).toEqual([]);
+    expect(await jobs()).toEqual([]);
+    expect(await record(negative())).toMatchObject({ created: true });
+  });
+
   it('undoes the mark change when the notification cannot be created', async () => {
     const taken = await notify(negative());
     const [existing] = await list();
@@ -256,6 +300,7 @@ describe('PrismaNotificationRepository (US-086, ADR-067)', () => {
     const { markId, state } = await record(negative());
     expect(state).toBe('suppressed');
     expect(await deliver(markId)).toBe('suppressed');
+    expect(await jobs()).toEqual([]);
 
     await setNegativeBalance(true, 2);
     // The balance is still negative, also on the following days.
@@ -380,21 +425,25 @@ describe('PrismaNotificationRepository (US-086, ADR-067)', () => {
     ]);
   });
 
-  it('finds old pending marks, still delivering one whose condition ended', async () => {
+  it('recovers old pending marks, also when their condition ended', async () => {
     const command = overdue(randomUUID());
     const { markId } = await record(command);
     expect(await clear(command)).toEqual({ ended: 1, removed: 0 });
-    const stale = new ListStalePendingNotificationMarksUseCase(
+    // Its job was purged.
+    await sql.query('DELETE FROM background_jobs');
+    const recovery = new RecoverPendingNotificationsUseCase(
       repository,
+      new DeliverPendingNotificationUseCase(repository, clock, identifiers),
       clock,
       60_000,
     );
     now = new Date(start.getTime() + 59_999);
-    expect(await stale.execute()).toEqual([]);
+    expect(await recovery.execute()).toEqual({ failed: 0, recovered: 0 });
     now = new Date(start.getTime() + 60_000);
-    expect(await stale.execute()).toEqual([markId]);
-    expect(await deliver(markId)).toBe('delivered');
-    expect(await stale.execute()).toEqual([]);
+    expect(await recovery.execute()).toEqual({ failed: 0, recovered: 1 });
+    expect(await recovery.execute()).toEqual({ failed: 0, recovered: 0 });
+    expect(await deliver(markId)).toBe('already_delivered');
+    expect(await list()).toHaveLength(1);
   });
 
   it('isolates owners in reads, readings and marks', async () => {

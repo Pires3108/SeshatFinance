@@ -42,7 +42,7 @@ Restrições do projeto: migrações do Prisma como único dono do schema, reló
 
 **Retenção.** O worker apaga, de hora em hora, jobs concluídos há mais de 7 dias e mortos há mais de 30.
 
-**Worker.** `JobWorker` executa um job por vez e consulta a fila a cada 2 s. Concorrência por tipo se obtém com outra instância e outro registro de handlers. Sem handlers registrados, como nesta entrega, ele não consulta o banco. No encerramento, para de reservar, espera até 10 s, aborta o handler e devolve o job sem contar a tentativa. O encerramento inteiro leva no máximo 20 s; depois disso o processo sai com código 1 e o lease vence sozinho. A plataforma precisa conceder pelo menos 30 s entre `SIGTERM` e `SIGKILL`.
+**Worker.** `JobWorker` executa um job por vez e consulta a fila a cada 2 s. Concorrência por tipo se obtém com outra instância e outro registro de handlers. Sem handlers registrados, ele não consulta o banco. No encerramento, para de reservar, espera até 10 s, aborta o handler e devolve o job sem contar a tentativa. O encerramento inteiro leva no máximo 20 s; depois disso o processo sai com código 1 e o lease vence sozinho. A plataforma precisa conceder pelo menos 30 s entre `SIGTERM` e `SIGKILL`.
 
 **Requisitos para as histórias consumidoras.**
 

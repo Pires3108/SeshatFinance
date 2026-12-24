@@ -6,24 +6,21 @@ import {
   type NotificationPreferences,
 } from '@seshat/domain';
 
+import type { JobFactory } from '../jobs/job-factory.js';
+import type { NewJob } from '../jobs/job-queue.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdentifierGenerator } from '../ports/identifier-generator.js';
+import { notificationDeliveryJob } from './notification-delivery-job.js';
 
 /** Days a notification is kept, counted from its creation (ADR-054). */
 export const NOTIFICATION_RETENTION_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/**
- * Database time limit of one delivery. The job that calls it (US-086 part 2)
- * needs a longer timeout, so an abandoned handler never commits after a retry
- * was already scheduled.
- */
-export const NOTIFICATION_DELIVERY_TRANSACTION_LIMITS = {
-  /** Longest wait for a connection. */
-  maxWaitMs: 2_000,
-  /** Longest open transaction. */
-  timeoutMs: 5_000,
-} as const;
+/** A new mark and, only when it is pending, the job that delivers it. */
+export type NotificationMarkWrite = Readonly<{
+  mark: NotificationMark;
+  deliveryJob: NewJob | null;
+}>;
 
 export type RecordedNotificationMark = Readonly<{
   markId: string;
@@ -53,13 +50,13 @@ export type ClearedNotificationMarks = Readonly<{
 export interface NotificationDeliveryRepository {
   /**
    * Serialized with the owner's preference changes. Reads the preferences,
-   * and writes the mark `build` returns unless the key, or an open episode of
-   * the source, is already recorded. A recorded mark keeps its state and is
-   * open again if its condition had ended.
+   * and writes the mark and the job `build` returns, together, unless the
+   * key or an open episode of the source is already recorded. A recorded mark
+   * keeps its state and is open again if its condition had ended.
    */
   recordAtomically(
     key: NotificationMarkKey,
-    build: (preferences: NotificationPreferences) => NotificationMark,
+    build: (preferences: NotificationPreferences) => NotificationMarkWrite,
   ): Promise<RecordedNotificationMark>;
   /** Turns a pending mark into its single notification, in one transaction. */
   deliverAtomically(
@@ -88,8 +85,7 @@ export type RecordNotificationTriggerCommand = NotificationMarkKey;
 
 /**
  * Records that a condition of ADR-054 started. The caller decides when; this
- * only guarantees one mark per event. A returned `pending` state means the
- * mark still has to be delivered, also when `created` is false.
+ * only guarantees one mark per event, and its delivery through the queue.
  */
 export class RecordNotificationTriggerUseCase {
   public constructor(
@@ -97,6 +93,7 @@ export class RecordNotificationTriggerUseCase {
       NotificationDeliveryRepository,
       'recordAtomically'
     >,
+    private readonly jobs: JobFactory,
     private readonly clock: Clock,
     private readonly identifiers: IdentifierGenerator,
   ) {}
@@ -106,9 +103,23 @@ export class RecordNotificationTriggerUseCase {
   ): Promise<RecordedNotificationMark> {
     const id = this.identifiers.generate();
     const createdAt = this.clock.now();
-    return this.marks.recordAtomically(command, (preferences) =>
-      createNotificationMark({ ...command, createdAt, id }, preferences),
-    );
+    return this.marks.recordAtomically(command, (preferences) => {
+      const mark = createNotificationMark(
+        { ...command, createdAt, id },
+        preferences,
+      );
+      return {
+        deliveryJob:
+          mark.state === 'pending'
+            ? this.jobs.create(notificationDeliveryJob, {
+                dedupe: ['mark', mark.id],
+                ownerId: mark.ownerId,
+                payload: { markId: mark.id },
+              })
+            : null,
+        mark,
+      };
+    });
   }
 }
 
@@ -153,23 +164,48 @@ export class ClearNotificationMarkUseCase {
   }
 }
 
-/** Marks whose delivery was lost: pending for at least `minimumAgeMs`. */
-export class ListStalePendingNotificationMarksUseCase {
+export type NotificationRecoveryResult = Readonly<{
+  recovered: number;
+  /** Deliveries that failed again; the next run retries them. */
+  failed: number;
+}>;
+
+/**
+ * Delivers marks still pending after `minimumAgeMs`: their job died, was
+ * purged or never ran. It delivers directly, because enqueueing the same key
+ * again would only return the dead job (ADR-053).
+ */
+export class RecoverPendingNotificationsUseCase {
   public constructor(
     private readonly marks: Pick<
       NotificationDeliveryRepository,
       'listPendingMarkIds'
+    >,
+    private readonly delivery: Pick<
+      DeliverPendingNotificationUseCase,
+      'execute'
     >,
     private readonly clock: Clock,
     private readonly minimumAgeMs = 60 * 60 * 1000,
     private readonly batchSize = 100,
   ) {}
 
-  public execute(): Promise<readonly string[]> {
-    return this.marks.listPendingMarkIds(
+  public async execute(): Promise<NotificationRecoveryResult> {
+    const markIds = await this.marks.listPendingMarkIds(
       new Date(this.clock.now().getTime() - this.minimumAgeMs),
       this.batchSize,
     );
+    let recovered = 0;
+    let failed = 0;
+    for (const markId of markIds) {
+      try {
+        if ((await this.delivery.execute(markId)) === 'delivered')
+          recovered += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    return { failed, recovered };
   }
 }
 

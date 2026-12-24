@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceita em 22/12/2026, para a US-086 (SESHAT-102). Implementa a ADR-054. Domínio, persistência e API implementados. Faltam a entrega e a limpeza pelo worker (parte 2, depois da ADR-053) e a decisão de quando cada gatilho ocorre (US-087). Até lá, nenhum aviso real é criado.
+Aceita em 22/12/2026, para a US-086 (SESHAT-102). Implementa a ADR-054. Domínio, persistência, API, entrega e limpeza pelo worker implementados. Falta a decisão de quando cada gatilho ocorre (US-087). Até lá, nenhum aviso real é criado.
 
 ## Contexto
 
@@ -21,8 +21,9 @@ Quatro tipos, antecedência de 3 dias, estados não lida e lida, retenção de 9
 - **Preferência no instante do gatilho.** O que já estava pendente é entregue mesmo que o tipo seja desligado em seguida. Gatilhos e mudanças de preferência do mesmo titular são serializados por uma trava consultiva, porque a preferência padrão não tem linha para travar.
 - **Origem.** Só identificadores: conta, meta e evento futuro pelo UUID; fatura por cartão e data de fechamento; ocorrência de recorrência por regra e data original. O id público da ocorrência não serve, porque muda quando a regra é revisada e geraria um segundo aviso. O banco recusa qualquer outro formato.
 - **Entrega.** Um único comando muda a marca de `pending` para `delivered` e cria o aviso na mesma transação. Repetições e execuções simultâneas geram um só aviso. A garantia está nessas tabelas, não na fila, que apaga a própria chave de deduplicação (ADR-053).
+- **Job.** Uma marca pendente cria, na mesma transação, o job `notification.deliver.v1`, cujo único dado é o id da marca. Marca suprimida não cria job. Se a transação falha, não ficam nem marca nem job.
 - **Isolamento.** As escritas usam Read Committed, chaves únicas e atualizações condicionais. Nenhuma precisa ser repetida por falha de serialização.
-- **Limites de tempo.** A transação de entrega espera até 2 s por conexão e dura até 5 s. O job da parte 2 precisa de um limite maior que a soma, 7 s.
+- **Limites de tempo.** A transação de entrega espera até 2 s por conexão e dura até 5 s. O job tem 30 s por tentativa, acima da soma de 7 s. O handler abre a transação logo no início e não começa se já foi abortado.
 - **Texto.** Não é gravado. A API devolve tipo, gatilho e data; o web monta o texto em pt-BR.
 
 ### Quando a condição termina
@@ -48,8 +49,9 @@ Quatro tipos, antecedência de 3 dias, estados não lida e lida, retenção de 9
 ### Retenção e recuperação
 
 - A limpeza apaga avisos criados há 90 dias ou mais, em lotes de 200 e até 25 lotes por execução.
-- A fila não tem agendamento recorrente. O worker precisa de um temporizador próprio para a limpeza, para os gatilhos por data (US-087) e para recuperar marcas pendentes.
-- Marcas pendentes há mais de uma hora podem ser listadas, até 100 por vez. A recuperação deve chamar a entrega diretamente: reenfileirar com a mesma chave devolveria o job morto.
+- A fila não tem agendamento recorrente. A limpeza e a recuperação rodam na verificação de hora em hora do worker. Os gatilhos por data (US-087) também precisarão dela.
+- Marcas pendentes há uma hora ou mais são entregues direto pela recuperação, até 100 por vez. Reenfileirar com a mesma chave só devolveria o job morto. As tentativas do job terminam em cerca de 10 minutos.
+- Os logs levam só categoria e quantidades.
 
 ## Consequências
 
@@ -71,4 +73,4 @@ Quatro tipos, antecedência de 3 dias, estados não lida e lida, retenção de 9
 
 RF-085 a RF-087; RN-001, RN-054 a RN-056; CA-026; INV-036, INV-042, INV-044; ADR-036, ADR-045, ADR-053, ADR-054, ADR-065; US-063, US-086, US-087, US-101.
 
-Testes: `notification.spec.ts`, `deliver-notification.spec.ts`, `notification-center.spec.ts`, `notification-preferences.spec.ts`, `prisma-notification-repository.integration.spec.ts` (concorrência, tipo desligado, 90 dias exatos, marca após a limpeza, isolamento e corrida de preferência em PostgreSQL) e `notification-http.e2e.spec.ts`.
+Testes: `notification.spec.ts`, `deliver-notification.spec.ts`, `notification-center.spec.ts`, `notification-preferences.spec.ts`, `prisma-notification-repository.integration.spec.ts` (concorrência, reversão de marca e job, tipo desligado, 90 dias exatos, marca após a limpeza, isolamento e corrida de preferência em PostgreSQL), `notification-http.e2e.spec.ts` e `notifications.integration.spec.ts` do worker (job repetido, recuperação e limpeza).

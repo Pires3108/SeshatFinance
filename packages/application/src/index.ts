@@ -969,19 +969,24 @@ export type {
 export {
   ClearNotificationMarkUseCase,
   DeliverPendingNotificationUseCase,
-  ListStalePendingNotificationMarksUseCase,
-  NOTIFICATION_DELIVERY_TRANSACTION_LIMITS,
   NOTIFICATION_RETENTION_DAYS,
   PurgeExpiredNotificationsUseCase,
   RecordNotificationTriggerUseCase,
+  RecoverPendingNotificationsUseCase,
   type ClearedNotificationMarks,
   type ClearNotificationMarkCommand,
   type NotificationDeliveryRepository,
   type NotificationDeliveryResult,
+  type NotificationMarkWrite,
   type NotificationPurgeResult,
+  type NotificationRecoveryResult,
   type RecordedNotificationMark,
   type RecordNotificationTriggerCommand,
 } from './notifications/deliver-notification.js';
+export {
+  NOTIFICATION_DELIVERY_TRANSACTION_LIMITS,
+  notificationDeliveryJob,
+} from './notifications/notification-delivery-job.js';
 export {
   CountUnreadNotificationsUseCase,
   DEFAULT_NOTIFICATION_PAGE_SIZE,

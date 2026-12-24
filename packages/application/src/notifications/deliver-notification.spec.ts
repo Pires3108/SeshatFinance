@@ -1,14 +1,12 @@
-import {
-  CivilDate,
-  defaultNotificationPreferences,
-  type NotificationMark,
-} from '@seshat/domain';
+import { CivilDate, defaultNotificationPreferences } from '@seshat/domain';
 import { describe, expect, it } from 'vitest';
 
+import { JobFactory } from '../jobs/job-factory.js';
 import {
-  ListStalePendingNotificationMarksUseCase,
   PurgeExpiredNotificationsUseCase,
   RecordNotificationTriggerUseCase,
+  RecoverPendingNotificationsUseCase,
+  type NotificationMarkWrite,
 } from './deliver-notification.js';
 
 const now = new Date('2026-12-22T12:00:00.000Z');
@@ -17,20 +15,27 @@ const id = '018f2f6e-7c1a-4b3e-9f00-000000000001';
 const markId = '018f2f6e-7c1a-4b3e-9f00-000000000002';
 
 describe('RecordNotificationTriggerUseCase', () => {
-  it('builds the mark from the preferences read by the repository', async () => {
-    const built: NotificationMark[] = [];
+  it.each([
+    [true, 'pending'],
+    [false, 'suppressed'],
+  ] as const)('with the type on=%s builds a %s mark', async (goal, state) => {
+    const built: NotificationMarkWrite[] = [];
     const useCase = new RecordNotificationTriggerUseCase(
       {
         recordAtomically: (_key, build) => {
-          const mark = build(defaultNotificationPreferences);
-          built.push(mark);
+          const write = build({
+            enabled: { ...defaultNotificationPreferences.enabled, goal },
+            version: 1,
+          });
+          built.push(write);
           return Promise.resolve({
             created: true,
-            markId: mark.id,
-            state: mark.state,
+            markId: write.mark.id,
+            state: write.mark.state,
           });
         },
       },
+      new JobFactory(clock, { generate: () => id }),
       clock,
       { generate: () => markId },
     );
@@ -42,9 +47,20 @@ describe('RecordNotificationTriggerUseCase', () => {
         source: { goalId: id, kind: 'goal' },
         trigger: 'goal_deadline_soon',
       }),
-    ).resolves.toEqual({ created: true, markId, state: 'pending' });
+    ).resolves.toEqual({ created: true, markId, state });
     expect(built).toMatchObject([
-      { createdAt: now, state: 'pending', type: 'goal' },
+      {
+        deliveryJob:
+          state === 'pending'
+            ? {
+                dedupeKey: `mark:${markId}`,
+                kind: 'notification.deliver.v1',
+                ownerId: id,
+                payload: { markId },
+              }
+            : null,
+        mark: { createdAt: now, state, type: 'goal' },
+      },
     ]);
   });
 });
@@ -93,18 +109,30 @@ describe('PurgeExpiredNotificationsUseCase', () => {
   });
 });
 
-describe('ListStalePendingNotificationMarksUseCase', () => {
-  it('looks only at marks old enough and is bounded', async () => {
-    const calls: [Date, number][] = [];
-    await new ListStalePendingNotificationMarksUseCase(
+describe('RecoverPendingNotificationsUseCase', () => {
+  it('delivers old marks in one bounded batch, past a failure', async () => {
+    const queries: [Date, number][] = [];
+    const useCase = new RecoverPendingNotificationsUseCase(
       {
         listPendingMarkIds: (until, limit) => {
-          calls.push([until, limit]);
-          return Promise.resolve([markId]);
+          queries.push([until, limit]);
+          return Promise.resolve(['failing', 'lost', 'just-delivered']);
+        },
+      },
+      {
+        execute: (mark) => {
+          if (mark === 'failing') return Promise.reject(new Error('synthetic'));
+          return Promise.resolve(
+            mark === 'lost' ? 'delivered' : 'already_delivered',
+          );
         },
       },
       clock,
-    ).execute();
-    expect(calls).toEqual([[new Date('2026-12-22T11:00:00.000Z'), 100]]);
+    );
+    await expect(useCase.execute()).resolves.toEqual({
+      failed: 1,
+      recovered: 1,
+    });
+    expect(queries).toEqual([[new Date('2026-12-22T11:00:00.000Z'), 100]]);
   });
 });

@@ -6,6 +6,7 @@ import {
   type NotificationCursor,
   type NotificationDeliveryRepository,
   type NotificationDeliveryResult,
+  type NotificationMarkWrite,
   type RecordedNotificationMark,
 } from '@seshat/application';
 import {
@@ -24,6 +25,7 @@ import {
 } from '@seshat/domain';
 
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
+import { enqueueBackgroundJob } from '../jobs/enqueue-background-job.js';
 import {
   lockNotificationOwner,
   readNotificationPreferences,
@@ -44,11 +46,11 @@ export class PrismaNotificationRepository
 
   public recordAtomically(
     key: NotificationMarkKey,
-    build: (preferences: NotificationPreferences) => NotificationMark,
+    build: (preferences: NotificationPreferences) => NotificationMarkWrite,
   ): Promise<RecordedNotificationMark> {
     return this.client.$transaction(async (client) => {
       await lockNotificationOwner(client, key.ownerId);
-      const mark = build(
+      const { deliveryJob, mark } = build(
         await readNotificationPreferences(client, key.ownerId),
       );
       const recorded = await findRecorded(client, mark);
@@ -63,8 +65,7 @@ export class PrismaNotificationRepository
           type: mark.type,
         },
       });
-      // US-086 part 2 enqueues the delivery of a pending mark here, in the
-      // same transaction (ADR-053).
+      if (deliveryJob !== null) await enqueueBackgroundJob(client, deliveryJob);
       return { created: true, markId: mark.id, state: mark.state };
     });
   }
