@@ -359,6 +359,7 @@ export const EXPORT_CONTRACT: Readonly<
       updatedAt,
       optional('confirmed_at', 'instant'),
       optional('discarded_at', 'instant'),
+      optional('reversed_at', 'instant'),
     ],
     ['created_at'],
     ['accounts'],

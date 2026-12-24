@@ -1,7 +1,8 @@
 /**
  * Why PostgreSQL or Prisma gave up on a transaction that was only competing
- * with others. Either way it was rolled back whole, so repeating the request
- * is safe:
+ * with others. That transaction was rolled back whole. Repeating the request
+ * is another matter: it may have committed other transactions before, so only
+ * a read or a request with an idempotency key is safe to send again.
  * - `conflict`: deadlock victim or serialization failure (40P01, 40001).
  * - `timeout`: it waited for a connection or for locks past its deadline.
  * Any other failure, including a misused transaction (also P2028), is null.

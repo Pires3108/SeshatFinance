@@ -66,6 +66,10 @@ class TestErrorController {
     await Promise.resolve();
     throw new HttpException(secret, Number(status));
   }
+  @Post('database/:code')
+  public writeInDatabase(@Param('code') code: string): Promise<never> {
+    return this.failInDatabase(code);
+  }
   @Get('database/:code')
   public async failInDatabase(@Param('code') code: string): Promise<never> {
     await Promise.resolve();
@@ -136,6 +140,23 @@ describe('API error envelope and privacy', () => {
       expect(response.body).not.toContain('marker');
     },
   );
+  it('invites a retry of a write only with an idempotency key', async () => {
+    const app = await start();
+    const write = (
+      headers: Record<string, string>,
+    ): ReturnType<NestFastifyApplication['inject']> =>
+      app.inject({
+        headers,
+        method: 'POST',
+        url: '/api/v1/test-errors/database/P2028',
+      });
+    const plain = await write({});
+    expect(plain.statusCode).toBe(503);
+    expect(plain.headers['retry-after']).toBeUndefined();
+    const keyed = await write({ 'idempotency-key': correlationId });
+    expect(keyed.statusCode).toBe(503);
+    expect(keyed.headers['retry-after']).toBe('5');
+  });
   it('correlates a real asynchronous API/job failure with response and safe sinks', async () => {
     const app = await start();
     const response = await app.inject({

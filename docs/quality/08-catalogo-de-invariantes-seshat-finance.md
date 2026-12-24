@@ -246,7 +246,7 @@ Movimentação importada mantém identificação do lote mesmo após edição.
 
 ### INV-033 — Reversão é atômica
 
-Reversão remove logicamente todas as movimentações elegíveis do lote ou nenhuma. São elegíveis todas as que ainda não foram eliminadas.
+Reversão remove logicamente todas as movimentações elegíveis do lote ou nenhuma. São elegíveis todas as que ainda não foram eliminadas. _Pendente de confirmação do product owner: as que já estavam na lixeira._
 
 **Referências:** RF-080; RN-041 a RN-043; CA-016; ADR-055.
 

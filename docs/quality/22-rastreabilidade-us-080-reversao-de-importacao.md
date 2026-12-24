@@ -23,6 +23,10 @@ Integração: `packages/database/src/imports/import-reversal.integration.spec.ts
 | ADR-055                 | Travas por id na confirmação e na mudança de fuso                         | "ADR-055: a confirmation locks its duplicate candidates by id"; `user-time-zone-change`: "locks the reinterpreted entries by id" |
 | ADR-055                 | Deadlock vira 409 e tempo esgotado vira 503                               | `database-contention.integration.spec.ts`; `error-envelope.e2e.spec.ts`: "answers a database failure"                            |
 | INV-033                 | Lote de 10 000 lançamentos e tempo de espera imposto aos demais           | "INV-033: reverses the 10 000 row limit"                                                                                         |
+| ADR-055                 | Migração desiste por espera de trava, nada aplica e é recuperada          | `migration-lifecycle`: "gives up on a busy audit trail"                                                                          |
+| ADR-036, ADR-055        | Trigger por comando mantém sequência, hashes e trava da cadeia            | `financial-audit-chain`: do "links the same input exactly" ao "serializes concurrent statements"                                 |
+| ADR-060                 | Lote revertido é exportado; lançamentos eliminados ficam de fora          | `prisma-export-snapshot-reader`: "exports a reversed batch"                                                                      |
+| ADR-055                 | Ajuste de saldo é tentado de novo após conflito alheio ao saldo           | "ADR-055: an adjustment survives an unrelated write"                                                                             |
 
 ## Tela
 

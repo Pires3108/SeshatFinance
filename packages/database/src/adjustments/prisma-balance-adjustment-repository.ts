@@ -20,6 +20,7 @@ import {
   findActiveIdempotentResponse,
   storeIdempotentResponse,
 } from '../idempotency/idempotency-records.js';
+import { databaseContention } from '../prisma/database-contention.js';
 
 type CurrentBalanceRow = Readonly<{
   current_balance_minor_units: string;
@@ -36,21 +37,37 @@ export class PrismaBalanceAdjustmentRepository
     return findActiveIdempotentResponse(this.client, request);
   }
 
+  /**
+   * The audit chain makes any concurrent write of the owner a serialization
+   * failure, even one that leaves this balance alone. One more attempt reads
+   * the balance again and still refuses it when it really changed.
+   */
   public async insertAtomically(
     adjustment: BalanceAdjustment,
     auditEvent: FinancialAuditEvent,
     idempotency: IdempotentBalanceAdjustmentRecord,
   ): Promise<string | null> {
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        return await this.insertOnce(adjustment, auditEvent, idempotency);
+      } catch (error) {
+        if (databaseContention(error) !== 'conflict') throw error;
+      }
+    }
+    return null;
+  }
+
+  private insertOnce(
+    adjustment: BalanceAdjustment,
+    auditEvent: FinancialAuditEvent,
+    idempotency: IdempotentBalanceAdjustmentRecord,
+  ): Promise<string | null> {
     const snapshot = adjustment.toSnapshot();
-    try {
-      return await this.client.$transaction(
-        async (client) => {
-          const replayed = await claimIdempotencyKey(
-            client,
-            idempotency.request,
-          );
-          if (replayed !== null) return replayed;
-          const rows = await client.$queryRaw<CurrentBalanceRow[]>`
+    return this.client.$transaction(
+      async (client) => {
+        const replayed = await claimIdempotencyKey(client, idempotency.request);
+        if (replayed !== null) return replayed;
+        const rows = await client.$queryRaw<CurrentBalanceRow[]>`
             SELECT (
               a.initial_balance_minor_units + COALESCE(SUM(
                 CASE
@@ -67,61 +84,51 @@ export class PrismaBalanceAdjustmentRepository
               AND a.owner_id = ${snapshot.ownerId}::uuid
             GROUP BY a.initial_balance_minor_units
           `;
-          const currentBalance = rows[0]?.current_balance_minor_units;
-          const expectedBalance = minorUnits(
-            snapshot.previousBalance.amount,
-            snapshot.previousBalance.currency.minorUnitScale,
-          );
-          if (
-            currentBalance === undefined ||
-            currentBalance !== expectedBalance
-          ) {
-            return null;
-          }
-          await client.transaction.create({
-            data: transactionCreateData(snapshot.transaction),
-          });
-          await client.balanceAdjustment.create({
-            data: {
-              accountId: snapshot.transaction.accountId,
-              createdAt: snapshot.transaction.createdAt,
-              currencyCode: snapshot.difference.currency.code,
-              currencyMinorUnitScale:
-                snapshot.difference.currency.minorUnitScale,
-              differenceMinorUnits: minorUnits(
-                snapshot.difference.amount,
-                snapshot.difference.currency.minorUnitScale,
-              ),
-              id: snapshot.id,
-              justification: snapshot.justification,
-              ownerId: snapshot.ownerId,
-              previousBalanceMinorUnits: expectedBalance,
-              reportedBalanceMinorUnits: minorUnits(
-                snapshot.reportedBalance.amount,
-                snapshot.reportedBalance.currency.minorUnitScale,
-              ),
-              transactionId: snapshot.transaction.id,
-            },
-          });
-          await insertFinancialAuditEvent(client, auditEvent);
-          await storeIdempotentResponse(
-            client,
-            idempotency.request,
-            idempotency.response,
-          );
-          return idempotency.response;
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      );
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2034'
-      ) {
-        return null;
-      }
-      throw error;
-    }
+        const currentBalance = rows[0]?.current_balance_minor_units;
+        const expectedBalance = minorUnits(
+          snapshot.previousBalance.amount,
+          snapshot.previousBalance.currency.minorUnitScale,
+        );
+        if (
+          currentBalance === undefined ||
+          currentBalance !== expectedBalance
+        ) {
+          return null;
+        }
+        await client.transaction.create({
+          data: transactionCreateData(snapshot.transaction),
+        });
+        await client.balanceAdjustment.create({
+          data: {
+            accountId: snapshot.transaction.accountId,
+            createdAt: snapshot.transaction.createdAt,
+            currencyCode: snapshot.difference.currency.code,
+            currencyMinorUnitScale: snapshot.difference.currency.minorUnitScale,
+            differenceMinorUnits: minorUnits(
+              snapshot.difference.amount,
+              snapshot.difference.currency.minorUnitScale,
+            ),
+            id: snapshot.id,
+            justification: snapshot.justification,
+            ownerId: snapshot.ownerId,
+            previousBalanceMinorUnits: expectedBalance,
+            reportedBalanceMinorUnits: minorUnits(
+              snapshot.reportedBalance.amount,
+              snapshot.reportedBalance.currency.minorUnitScale,
+            ),
+            transactionId: snapshot.transaction.id,
+          },
+        });
+        await insertFinancialAuditEvent(client, auditEvent);
+        await storeIdempotentResponse(
+          client,
+          idempotency.request,
+          idempotency.response,
+        );
+        return idempotency.response;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
   }
 
   public async listForAccountOwner(

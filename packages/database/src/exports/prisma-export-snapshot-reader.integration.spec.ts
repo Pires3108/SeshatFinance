@@ -31,6 +31,7 @@ import { PrismaExportSnapshotReader } from './prisma-export-snapshot-reader.js';
 const prefixA = 'aaaaaaaa';
 const prefixB = 'bbbbbbbb';
 const prefixPaged = 'cccccccc';
+const prefixReversed = 'dddddddd';
 const generatedAt = new Date('2026-12-22T15:00:00.000Z');
 const created = new Date('2026-01-02T03:04:05.678Z');
 /** 22:30 of 5 October in São Paulo. */
@@ -530,6 +531,90 @@ describe('authorized export in PostgreSQL (US-082, INV-035)', () => {
     expect(data.import_batches?.map((row) => row.file_name)).toEqual([
       'extrato_***.csv',
     ]);
+  });
+
+  it('exports a reversed batch and counts what referred to its eliminated entries (US-080)', async () => {
+    const id = (value: number): string => uid(prefixReversed, value);
+    const reversedAt = new Date('2026-12-20T15:00:00.000Z');
+    await prisma().account.create({
+      data: accountData(prefixReversed, n.account, 'active'),
+    });
+    await prisma().importBatch.create({
+      data: {
+        ...brl,
+        accountId: id(n.account),
+        confirmedAt: created,
+        contentSha256: fingerprint,
+        createdAt: created,
+        fileName: 'extrato.csv',
+        format: 'csv',
+        id: id(n.batch),
+        invalidRows: 0,
+        ownerId: id(n.owner),
+        reversedAt,
+        status: 'reversed',
+        totalRows: 1,
+        updatedAt: reversedAt,
+        validRows: 1,
+        version: 3,
+      },
+    });
+    await prisma().transaction.create({
+      data: {
+        ...entryData(prefixReversed, n.expense, 'expense', '1025'),
+        eliminatedAt: reversedAt,
+        importBatchId: id(n.batch),
+        lifecycle: 'trashed',
+        trashedAt: reversedAt,
+      },
+    });
+    // A refund the owner moved to the trash so that the batch could go.
+    await prisma().transaction.create({
+      data: {
+        ...entryData(prefixReversed, n.refundEntry, 'income', '25'),
+        lifecycle: 'trashed',
+        trashedAt: created,
+      },
+    });
+    await prisma().refundLink.create({
+      data: {
+        createdAt: created,
+        entryTransactionId: id(n.refundEntry),
+        expenseTransactionId: id(n.expense),
+        id: id(1),
+        idempotencyKey: randomUUID(),
+        kind: 'refund',
+        ownerId: id(n.owner),
+        requestFingerprint: fingerprint,
+      },
+    });
+
+    const exported = await exportJson(prefixReversed, {
+      sets: ['import_batches', 'transactions', 'refund_links'],
+      states: ['active', 'archived', 'trashed'],
+    });
+    expect(exported.data.import_batches).toMatchObject([
+      {
+        confirmed_at: created.toISOString(),
+        id: id(n.batch),
+        reversed_at: reversedAt.toISOString(),
+        status: 'reversed',
+      },
+    ]);
+    expect(numbers(exported, 'transactions')).toEqual([n.refundEntry]);
+    expect(exported.data.refund_links).toEqual([]);
+    expect(
+      exported.manifest.sets.find(({ name }) => name === 'refund_links')
+        ?.omitted,
+    ).toEqual([
+      {
+        field: 'expense_transaction_id',
+        reason: 'relation_unavailable',
+        records: 1,
+      },
+    ]);
+    expect(exported.text).not.toContain(id(n.expense));
+    expectClosed(exported);
   });
 
   it('keeps an empty period valid in JSON and CSV', async () => {

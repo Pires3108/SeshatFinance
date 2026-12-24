@@ -3,6 +3,12 @@
 -- (INV-032). The entries reach the terminal elimination of RII-026 in the
 -- same transaction (INV-033), so no reader needs a new rule.
 
+-- Prisma sends the statements one by one, so the transaction is explicit.
+-- Rather than queue every financial write behind a long one, the script gives
+-- up after 5 s and leaves nothing applied; ADR-055 has the recovery step.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
 ALTER TABLE "import_batches"
   ADD COLUMN "reversed_at" TIMESTAMPTZ(6);
 
@@ -82,3 +88,5 @@ AFTER INSERT ON "financial_audit_events"
 REFERENCING NEW TABLE AS "inserted_events"
 FOR EACH STATEMENT
 EXECUTE FUNCTION "advance_financial_audit_chain_head"();
+
+COMMIT;
