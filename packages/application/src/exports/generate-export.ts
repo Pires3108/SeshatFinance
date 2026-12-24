@@ -171,6 +171,7 @@ export class GenerateExportUseCase {
     return {
       manifest: document.manifest,
       sets: document.sets.map((set) => ({
+        currencies: set.currencies,
         name: set.name,
         pages: async function* () {
           for await (const page of set.pages()) {

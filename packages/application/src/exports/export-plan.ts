@@ -15,7 +15,11 @@ import {
   type ExportRecordState,
   type ExportSelection,
 } from './export-selection.js';
-import { isExportValue } from './export-values.js';
+import {
+  isExportMoney,
+  isExportValue,
+  type ExportValue,
+} from './export-values.js';
 
 /** Keys looked up at a time to close the relations. */
 const REFERENCE_CHUNK = 1000;
@@ -55,6 +59,11 @@ export type PlannedExportSet = Readonly<{
   omitted: readonly ExportRelationCount[];
   /** Included records whose optional relation was written as null. */
   cleared: readonly ExportRelationCount[];
+  /**
+   * Sorted currency codes read in each money or document field that has any.
+   * A currency of an omitted record may be here too.
+   */
+  currencies: Readonly<Record<string, readonly string[]>>;
 }>;
 
 export type ExportPlan = Readonly<{
@@ -175,6 +184,10 @@ class ExportGraph {
   private readonly nodes = new Map<ExportSetName, Map<string, Node>>();
   private pending = new Map<ExportSetName, string[]>();
   private available = 0;
+  private readonly currencies = new Map<
+    ExportSetName,
+    Map<string, Set<string>>
+  >();
 
   public constructor(private readonly limit: number) {}
 
@@ -202,6 +215,7 @@ class ExportGraph {
         links.push({ field, target: this.reference(field.references, key) });
     }
     node.links = links;
+    this.addCurrencies(set, record);
   }
 
   /** Keys referred to and not read yet, one set at a time. */
@@ -240,6 +254,12 @@ class ExportGraph {
       included.sort(byOrder);
       sets.push({
         cleared: clearedOf(included),
+        currencies: Object.fromEntries(
+          [...(this.currencies.get(set) ?? [])].map(([field, codes]) => [
+            field,
+            [...codes].sort(),
+          ]),
+        ),
         entries: included.map(({ key, selected }) => ({ key, selected })),
         omitted: counts(omitted.get(set)),
         set,
@@ -295,6 +315,22 @@ class ExportGraph {
       for (const { target } of node.links) reach(target);
   }
 
+  private addCurrencies(set: ExportSetName, record: ExportRecord): void {
+    for (const { kind, name } of EXPORT_CONTRACT[set].fields) {
+      if (kind !== 'money' && kind !== 'document') continue;
+      for (const currency of currenciesIn(record.values[name] ?? null)) {
+        let fields = this.currencies.get(set);
+        if (fields === undefined) {
+          fields = new Map();
+          this.currencies.set(set, fields);
+        }
+        const known = fields.get(name);
+        if (known === undefined) fields.set(name, new Set([currency]));
+        else known.add(currency);
+      }
+    }
+  }
+
   private reference(set: ExportSetName, key: string): Node {
     const node = this.node(set, key);
     if (node.state === 'pending') {
@@ -326,6 +362,13 @@ class ExportGraph {
     }
     return node;
   }
+}
+
+/** Currency codes of an amount, or of every amount inside a document. */
+function* currenciesIn(value: ExportValue): Generator<string> {
+  if (typeof value !== 'object' || value === null) return;
+  if (isExportMoney(value)) yield value.currency;
+  else for (const inner of Object.values(value)) yield* currenciesIn(inner);
 }
 
 function isRequiredLink(field: ExportField): boolean {

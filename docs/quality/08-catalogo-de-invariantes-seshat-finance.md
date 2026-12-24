@@ -260,7 +260,7 @@ Lote com vínculo financeiro posterior não pode ser revertido até resolução 
 
 Arquivo exportado contém somente dados visíveis ao solicitante no momento da geração. A autorização é conferida de novo em cada download, e o arquivo deixa de estar disponível em até 24 horas, ou assim que o titular o exclui.
 
-**Referências:** RF-081 a RF-084; RN-045, RN-076 a RN-079; CA-017; ADR-060, ADR-062.
+**Referências:** RF-081 a RF-084; RN-045, RN-076 a RN-080; CA-017; ADR-060, ADR-061, ADR-062.
 
 ## 9. Autorização e privacidade
 

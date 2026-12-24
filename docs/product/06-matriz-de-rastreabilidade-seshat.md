@@ -18,7 +18,7 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 | Projeções      | RF-057 a RF-063       | RN-025 a RN-030                                  | CA-010 a CA-012                        | RNF-006 a RNF-012, RNF-057           |
 | Painéis        | RF-064 a RF-073       | RN-003 a RN-005                                  | CA-018, CA-021, CA-022                 | RNF-006 a RNF-012, RNF-041 a RNF-046 |
 | Importação     | RF-074 a RF-080       | RN-038 a RN-044                                  | CA-015, CA-016                         | RNF-010, RNF-030, RNF-049            |
-| Exportação     | RF-081 a RF-084       | RN-045, RN-076 a RN-079                          | CA-017                                 | RNF-011, RNF-035, RNF-039            |
+| Exportação     | RF-081 a RF-084       | RN-045, RN-076 a RN-080                          | CA-017                                 | RNF-011, RNF-035, RNF-039            |
 | Notificações   | RF-085 a RF-090       | RN-046 a RN-057                                  | CA-007, CA-011, CA-020, CA-026         | RNF-019, RNF-032, RNF-055 a RNF-058  |
 | Acessibilidade | RF-001 a RF-090       | RN-024, RN-054                                   | CA-021                                 | RNF-041 a RNF-046                    |
 | Continuidade   | Todos                 | RN-001 a RN-059                                  | CA-023                                 | RNF-013 a RNF-020                    |
