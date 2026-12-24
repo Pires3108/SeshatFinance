@@ -17,8 +17,11 @@ export type XlsxColumn = Readonly<{
   field: ExportField;
   /** Kind in the contract; `field.kind` is how the cell is written. */
   kind: ExportFieldKind;
-  /** Currencies of a money field in this export, one number column each. */
-  currencies: readonly string[];
+  /**
+   * Currencies of a money field in this export, one number column each; null
+   * when its amounts are only text.
+   */
+  currencies: readonly string[] | null;
   /** Sheet with the records or items this column points to. */
   target: string | null;
 }>;
@@ -46,6 +49,8 @@ type ItemTable = Readonly<{
   parents: readonly ItemParent[];
   keys: readonly ExportField[];
   fields: readonly ExportField[];
+  /** The rows repeat the same money, so no amount is a number to sum. */
+  repeatsMoney?: true;
   /** Fields of one item; without it the item is an object with them. */
   read?: (item: ExportJson) => ExportJson;
 }>;
@@ -128,6 +133,8 @@ export const XLSX_ITEM_TABLES: readonly ItemTable[] = [
         set: 'forecast_scenario_revisions',
       },
     ],
+    // The current version of a scenario is also stored as a revision.
+    repeatsMoney: true,
   },
   {
     code: 'forecast_scenario_totals',
@@ -141,6 +148,8 @@ export const XLSX_ITEM_TABLES: readonly ItemTable[] = [
         set: 'forecast_scenarios',
       },
     ],
+    // Already sums, and scenarios of the same months copy the same forecast.
+    repeatsMoney: true,
   },
 ];
 
@@ -213,11 +222,14 @@ function itemTable(
     const set = present.get(parent.set);
     return set === undefined ? [] : [{ ...parent, set }];
   });
-  const currencies = [
-    ...new Set(
-      parents.flatMap(({ field, set }) => set.currencies[field] ?? []),
-    ),
-  ].sort();
+  const currencies =
+    items.repeatsMoney === true
+      ? null
+      : [
+          ...new Set(
+            parents.flatMap(({ field, set }) => set.currencies[field] ?? []),
+          ),
+        ].sort();
   return {
     code: items.code,
     columns: [

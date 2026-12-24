@@ -850,6 +850,65 @@ describe('serializeExportXlsx', () => {
     },
   );
 
+  it('never lets a sum count the money of a scenario twice', async () => {
+    const items = [hypothesis(1), hypothesis(2, 'USD')];
+    // As stored: the current version is in the scenario and in a revision.
+    const store: Store = {
+      forecast_scenario_revisions: [
+        record('forecast_scenario_revisions', `${id(1)}:1`, {
+          hypotheses: items,
+          scenario_id: id(1),
+          scenario_version: 1,
+        }),
+      ],
+      forecast_scenarios: [
+        record('forecast_scenarios', id(1), {
+          hypotheses: items,
+          scenario_version: 1,
+        }),
+      ],
+      loans: [record('loans', id(2), { declared_amounts: [money('1.00')] })],
+    };
+    const sets = ['forecast_scenario_revisions', 'loans'] as const;
+    for (const layout of ['entities', 'single'] as const) {
+      const book = await open(store, sets, layout);
+      const table = (name: string): Table =>
+        layout === 'entities'
+          ? book.table(name)
+          : book.table('Dados').filter((row) => row.Conjunto?.value === name);
+      const rows = table('Hipóteses de cenários');
+      expect(rows.map((row) => row.Valor)).toEqual(
+        ['R$ 1,10', 'USD 2,10', 'R$ 1,10', 'USD 2,10'].map((value) => ({
+          format: '@',
+          type: 'inlineStr',
+          value,
+        })),
+      );
+      const totals = table('Totais de cenários');
+      expect(totals).toHaveLength(1);
+      expect(totals[0]?.Receitas).toMatchObject({
+        type: 'inlineStr',
+        value: 'R$ 7,00',
+      });
+      for (const row of [...rows, ...totals])
+        for (const [title, cell] of Object.entries(row)) {
+          expect(title).not.toMatch(/\((?:BRL|USD)\)$/u);
+          if (/^(?:Valor|Receitas|Despesas)/u.test(title))
+            expect(cell.type).toBe('inlineStr');
+        }
+      const note = book
+        .rows('Resumo')
+        .find((row) => row.get('A')?.value === 'Valores de cenários');
+      expect(note?.get('B')?.value).toContain('também é uma revisão');
+    }
+    // Other lists keep their number columns.
+    const declared = (await open(store, sets)).table('Valores declarados');
+    expect(declared[0]?.['Valor (BRL)']).toMatchObject({
+      type: 'n',
+      value: '1.00',
+    });
+  });
+
   it('refuses a list item outside its known fields', async () => {
     for (const item of [
       { ...hypothesis(1), token: 'secret' },

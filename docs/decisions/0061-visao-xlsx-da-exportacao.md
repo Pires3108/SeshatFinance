@@ -25,11 +25,12 @@ O texto original do RF-084 indicava a tabela única como padrão. A decisão de 
 
 **Valores.** Nenhum valor monetário ou taxa passa por `number` do JavaScript.
 
-- Nas abas, dinheiro ocupa uma coluna numérica por moeda presente, como `Valor (BRL)` e `Valor (USD)`, e depois `Valor (moeda)` e `Valor (valor exato)`. A última é texto, igual ao JSON, e é a referência. Assim, somar uma coluna nunca mistura moedas.
+- Nas abas, com a exceção dos cenários descrita abaixo, dinheiro ocupa uma coluna numérica por moeda presente, como `Valor (BRL)` e `Valor (USD)`, e depois `Valor (moeda)` e `Valor (valor exato)`. A última é texto, igual ao JSON, e é a referência. Assim, somar uma coluna nunca mistura moedas.
 - As moedas de cada campo são conhecidas antes da primeira linha: a primeira passada da ADR-060 já lê todos os registros e agora também anota os códigos. Não há consulta extra.
 - As células numéricas têm formato de moeda. Os dígitos decimais são copiados do texto para o arquivo. O Excel exibe `R$ 1.234,56` quando está configurado em português; em outro idioma, usa os separadores desse idioma.
 - Acima de 15 dígitos significativos, o Excel arredondaria o número. Nesse caso a célula é um texto em pt-BR, com todos os dígitos, e não entra em somas. O `Resumo` avisa.
 - Na tabela única, os valores são só texto. O mesmo dinheiro aparece ali como movimentação, quitação, parcela e total, e uma soma da coluna contaria mais de uma vez. O `Resumo` explica como filtrar e converter antes de somar.
+- Em "Hipóteses de cenários" e "Totais de cenários", os valores são só texto também nas abas. A versão atual de um cenário é gravada no cenário e em uma revisão, então a mesma hipótese aparece duas vezes, e cada revisão repete as hipóteses que não mudaram. Os totais já são somas, e cenários diferentes podem copiar as mesmas previsões. O `Resumo` explica como filtrar antes de somar, nas duas disposições.
 - Mesmo nas abas, uma soma útil depende de filtrar `Inclusão` por `selected` e de separar receitas de despesas. O `Resumo` também diz isso.
 - Taxas, cotações e quantidades seguem a mesma regra, com duas colunas.
 
@@ -74,6 +75,7 @@ O registro principal traz a quantidade e o nome da aba. Na tabela única, os ite
 
 - **Só texto em pt-BR para valores.** Seria exato e independente do idioma, mas impediria somar e ordenar no Excel.
 - **Uma só coluna numérica com a moeda ao lado.** Uma soma juntaria reais, dólares e euros sem aviso.
+- **Colunas numéricas nas hipóteses de cenários.** Uma soma contaria a versão atual duas vezes. Omitir a revisão igual ao cenário evitaria isso, mas o arquivo deixaria de ter os mesmos itens do JSON.
 - **Só número.** Perderia dígitos acima de 15 sem aviso.
 - **Truncar textos longos.** Contraria a RN-079.
 - **Recusar cenários com muitas hipóteses.** Um cenário comum, com cinco contas mensais em 12 meses, já seria recusado.

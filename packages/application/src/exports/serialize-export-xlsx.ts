@@ -128,6 +128,7 @@ async function* singleRows(
 /**
  * In one table the same money appears as an entry, a settlement and an
  * instalment, so there its amounts are text and no sum happens by accident.
+ * A table that repeats its own money has no currencies in any layout.
  */
 function currenciesOf(
   column: XlsxColumn,
@@ -258,6 +259,12 @@ function summaryRows(
       textCell(filters.states.join(', ')),
     ],
     [textCell('Valores'), textCell(moneyNotes[layout])],
+    [
+      textCell('Valores de cenários'),
+      textCell(
+        'Em "Hipóteses de cenários" e "Totais de cenários" os valores são só texto, porque o mesmo dinheiro se repete: a versão atual de um cenário também é uma revisão, e cenários diferentes podem copiar as mesmas previsões. Os totais já são somas da previsão copiada na criação do cenário. Para somar hipóteses, filtre um só "ID do cenário", uma só "Versão do cenário", um só "Conjunto de origem (código)", um só "Tipo de registro", "Presente" verdadeiro e uma só moeda, e converta o "valor exato" em número.',
+      ),
+    ],
     [
       textCell('Listas'),
       textCell(
