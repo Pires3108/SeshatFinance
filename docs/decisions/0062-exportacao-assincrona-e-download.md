@@ -2,7 +2,9 @@
 
 ## Status
 
-Proposta para a US-085 (SESHAT-101). **A funcionalidade nasce desligada.** Ligá-la depende de o product owner confirmar as regras RN-076 a RN-079, ainda propostas (ADR-060, RII-021), e as escolhas listadas em "Decisões a confirmar".
+Aceita para a US-085 (SESHAT-101). O product owner aprovou em 24/12/2026 as regras RN-076 a RN-079 (ADR-060, RII-021), os limites, o armazenamento cifrado no PostgreSQL e a exclusão antes do prazo.
+
+**A funcionalidade continua desligada.** Ela só pode ser ligada em produção quando a emissão do link pedir a senha do titular, o que ainda não existe. Veja "Condição para ligar".
 
 ## Contexto
 
@@ -14,7 +16,7 @@ O RNF-011 pede até 100 mil registros em segundo plano, com progresso e resultad
 
 **Pedido.** `POST /exports` valida a seleção e a autorização, e grava na mesma transação o pedido, o job `export.generate` (ADR-053) e a resposta idempotente (ADR-035). O escopo fica congelado no pedido. O job leva só o id da exportação.
 
-**Limites.** Uma exportação em andamento por titular, 5 arquivos disponíveis por titular (um arquivo perdido em uma queda do banco não conta) e 10 exportações em andamento no total. Um lock transacional faz pedidos simultâneos respeitarem os limites. Uma exportação não terminada 2 horas depois do pedido é dada como falha e deixa de contar.
+**Limites.** Uma exportação em andamento por titular, 5 arquivos disponíveis por titular (um arquivo perdido em uma queda do banco não conta) e 10 exportações em andamento no total. Um lock transacional faz pedidos simultâneos respeitarem os limites. Excluir uma exportação libera a vaga na hora. Uma exportação não terminada 2 horas depois do pedido é dada como falha e deixa de contar.
 
 **Geração.** O worker usa um `JobWorker` só para exportações, uma por vez em cada processo. A reserva de jobs e a renovação do lease usam as conexões com limite curto de espera da fila (ADR-053); a leitura do snapshot e a gravação do arquivo usam as conexões sem esse limite, porque levam mais tempo. São até 3 tentativas de 12 minutos. Cada tentativa:
 
@@ -49,7 +51,14 @@ Os arquivos cifrados com ela deixam de abrir já na etapa 1, e os links já emit
 
 **Download.** `POST /exports/:id/download-link` confere titular, estado, prazo, escopo e existência do arquivo, e devolve um link assinado que vale 60 segundos, sem passar da expiração do arquivo. `GET /exports/:id/file` exige as três coisas: a assinatura, a sessão do titular e a mesma conferência de autorização. Um link vazado não serve a outra pessoa, e revogar o acesso para os links já emitidos. A assinatura é HMAC-SHA256, com chave derivada da chave de cifra. Um download lento é interrompido quando o arquivo expira.
 
-**Auditoria (INV-041, RF-088).** O pedido, a emissão do link e a abertura do download gravam um evento cada em `security_events` (ADR-065), com titular, id da exportação, ação, resultado, instante e correlação. Não há filtros, contagens, link nem valores.
+**Exclusão pelo titular.** `DELETE /exports/:id` apaga, em uma única transação, o registro e as partes do arquivo, e grava o evento `export_deleted`. Vale em qualquer estado e responde 204.
+
+- Exportação inexistente, de outro titular ou já excluída recebe o mesmo 404. Repetir o pedido não muda nada nem gera outro evento.
+- Os links já emitidos deixam de valer. Um download em curso é interrompido na próxima parte que precisar ler, e o navegador recebe um arquivo incompleto, nunca um que pareça inteiro.
+- Uma geração em curso percebe a exclusão ao informar o progresso ou ao publicar, apaga o que gravou e encerra o job sem nova tentativa. Se o processo cair antes disso, a limpeza apaga as partes sem dono. Um job ainda na fila não encontra a exportação e termina sem fazer nada.
+- A resposta idempotente do pedido original continua guardada por 24 horas (ADR-035). Repetir o `POST` com a mesma chave devolve a exportação já excluída, e não cria outra.
+
+**Auditoria (INV-041, RF-088).** O pedido, a emissão do link, a abertura do download e a exclusão pelo titular gravam um evento cada em `security_events` (ADR-065), com titular, id da exportação, ação, resultado, instante e correlação. Não há filtros, contagens, link nem valores.
 
 - O evento do pedido fica na mesma transação do pedido e do job: os três são gravados ou desfeitos juntos. Repetir a chave de idempotência não gera outro evento.
 - O link e o arquivo só são entregues depois de o evento ser gravado. O evento de download registra a abertura, e não que o arquivo chegou inteiro.
@@ -76,11 +85,9 @@ Duas execuções no CI, em 24/12/2026 (UTC), com os dois formatos no mesmo proce
 - Os dados sintéticos são repetitivos e comprimem mais que dados reais. O tamanho gravado com dados reais será maior.
 - O limite de 200 mil registros não foi medido.
 
-## Decisões a confirmar
+## Condição para ligar
 
-1. RN-076 a RN-079, antes de ligar a funcionalidade.
-2. **Reautenticação.** O download exige sessão, mas não pede a senha nem um segundo fator. O AGENTS.md pede reautenticação em operações sensíveis, e um arquivo com todo o histórico é uma delas. Recomendação: exigi-la ao emitir o link quando a US-089 e a US-090 existirem.
-3. **Limites** de 1 exportação em andamento e 5 arquivos por titular.
+**Confirmação por senha ao emitir o link.** Decisão do product owner de 24/12/2026: `EXPORTS_ENABLED` só pode ser `true` em produção depois que `POST /exports/:id/download-link` exigir a senha do titular. Hoje o download exige sessão, mas não pede a senha. O AGENTS.md pede reautenticação em operações sensíveis, e um arquivo com todo o histórico é uma delas. O código não impede ligar a funcionalidade sem isso: a condição precisa ser conferida antes de mudar a configuração.
 
 ## Consequências
 

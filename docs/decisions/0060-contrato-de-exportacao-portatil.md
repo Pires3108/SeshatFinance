@@ -4,7 +4,7 @@
 
 Aceita para a US-082 (SESHAT-98). O product owner autorizou em 06/10/2026 que a matriz de conjuntos, campos e ordem fosse definida a partir dos requisitos. Isso decide a parte da RII-021 sobre conjuntos, campos, ordem e formatos.
 
-**Pendente.** As regras abaixo são **proposta, aguardando confirmação do product owner**. O código já as aplica, e nenhum usuário as alcança antes da US-085. Mudar uma delas depois da publicação exige nova `schema_version`.
+**Regras aprovadas.** O product owner aprovou em 24/12/2026 as regras abaixo (RN-076 a RN-079) e a entrada das preferências de aviso no contrato v1. Mudar uma delas depois da publicação exige nova `schema_version`.
 
 1. Arquivados entram por padrão e sempre que outro registro depende deles.
 2. A lixeira só entra a pedido, e o que fica de fora por causa dela é contado.
