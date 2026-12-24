@@ -1,0 +1,26 @@
+# Rastreabilidade da US-079 — Modelos de importação por instituição
+
+**História:** US-079 (SESHAT-95). **Decisão:** ADR-057.
+
+**Escopo:** RF-074 a RF-079; RN-038, RN-039, RN-044, RN-081 a RN-083; RNF-019, RNF-030; CA-015; INV-014, INV-030, INV-031.
+
+Todos os arquivos de teste são sintéticos e gerados em código. Nenhum extrato real foi usado.
+
+## Matriz
+
+| Requisito ou regra | Cenário                                                       | Teste                                                                                                                       |
+| ------------------ | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| RF-074, RN-082     | Inter, conta: normal, virada de ano, páginas, layout alterado | `packages/importers`: `csv-bank-templates.spec.ts`, `inter-account-pdf.spec.ts`                                             |
+| RF-074, RN-082     | Nubank, conta: blocos, virada de ano, páginas, rendimento     | `packages/importers`: `ofx-bank-templates.spec.ts`, `nubank-account-pdf.spec.ts`                                            |
+| RF-074, RN-082     | Mercado Pago, conta: normal, páginas, extrato vazio           | `packages/importers`: `mercado-pago-account-pdf.spec.ts`                                                                    |
+| RN-083, INV-014    | Fatura do Nubank: compra, IOF, pagamento, crédito, parcela    | `packages/importers`: `csv-bank-templates.spec.ts`, `ofx-bank-templates.spec.ts`                                            |
+| RN-083, INV-014    | Fatura recusada fora de conta de cartão                       | `packages/application`: `manage-import-batch.spec.ts`                                                                       |
+| RN-081             | Valor fora da linha só com prova aritmética                   | Os três `*-account-pdf.spec.ts`                                                                                             |
+| RN-044, RNF-019    | O lote guarda só códigos do modelo                            | `packages/database`: `prisma-import-batch-repository.integration.spec.ts`                                                   |
+| RF-077, RF-078     | Modelo, aviso e recusa pela API e na tela                     | `apps/api/test/us-079-bank-templates.e2e.spec.ts`; `apps/web`: `import-messages.spec.ts` e Playwright `imports.e2e.ts` (CI) |
+
+## Lacunas
+
+- As RN-081, RN-082 e RN-083 e o limiar de 10% de imagem aguardam confirmação do product owner.
+- Nenhum teste usa um extrato emitido por banco. As posições dos PDFs reais não foram conferidas.
+- Sem layout documentado: fatura do Inter e do Mercado Pago, fatura do Nubank em PDF, CSV do Mercado Pago, investimentos, compra parcelada, estorno e total de fatura.
