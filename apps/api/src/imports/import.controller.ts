@@ -23,6 +23,7 @@ import {
   InspectImportFileUseCase,
   ListOwnedImportBatchesUseCase,
   SetImportStagedRowExclusionUseCase,
+  StatementReaderBusyError,
   type ImportBatchSummary,
   type ImportConfirmationRefusal,
   type ImportRowReview,
@@ -33,11 +34,13 @@ import {
   IMPORT_DESCRIPTION_MAX_LENGTH,
   IMPORT_DUPLICATE_REASON_MAX_LENGTH,
   ImportBatchStateError,
+  importDocumentNoticeReasons,
   importDuplicateDecisions,
   importDuplicateMatchFields,
   importDuplicateStatuses,
   InvalidImportDuplicateError,
   importBatchStatuses,
+  importExtractionConfidences,
   importFailureCodes,
   importFormats,
   stagedRowErrorActions,
@@ -80,6 +83,7 @@ import {
   ApiParam,
   ApiPayloadTooLargeResponse,
   ApiQuery,
+  ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
   ApiUnprocessableEntityResponse,
@@ -175,6 +179,38 @@ const batchProperties: Record<string, SchemaObject> = {
   currencyCode: { pattern: '^[A-Z]{3}$', type: 'string' },
   currencyMinorUnitScale: { maximum: 18, minimum: 0, type: 'integer' },
   discardedAt: { format: 'date-time', nullable: true, type: 'string' },
+  document: {
+    description:
+      'Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files.',
+    nullable: true,
+    properties: {
+      notices: {
+        items: {
+          properties: {
+            lines: {
+              description:
+                'Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.',
+              items: { minimum: 1, type: 'integer' },
+              type: 'array',
+            },
+            page: { minimum: 1, type: 'integer' },
+            reason: {
+              description:
+                'unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.',
+              enum: [...importDocumentNoticeReasons],
+              type: 'string',
+            },
+          },
+          required: ['page', 'reason'],
+          type: 'object',
+        },
+        type: 'array',
+      },
+      pageCount: { minimum: 1, type: 'integer' },
+    },
+    required: ['pageCount', 'notices'],
+    type: 'object',
+  },
   failureCode: {
     description: 'Why a readable file produced no staged rows.',
     enum: [...importFailureCodes],
@@ -269,6 +305,19 @@ const rowProperties: Record<string, SchemaObject> = {
     type: 'boolean',
   },
   externalId: { nullable: true, type: 'string' },
+  extraction: {
+    description:
+      'Where a PDF row was read, in points from the top-left corner of the page, and how surely; null for other formats.',
+    nullable: true,
+    properties: {
+      confidence: { enum: [...importExtractionConfidences], type: 'string' },
+      page: { minimum: 1, type: 'integer' },
+      x: { minimum: 0, type: 'integer' },
+      y: { minimum: 0, type: 'integer' },
+    },
+    required: ['page', 'x', 'y', 'confidence'],
+    type: 'object',
+  },
   id: { format: 'uuid', type: 'string' },
   kind: { enum: ['income', 'expense'], nullable: true, type: 'string' },
   occurredOn: { format: 'date', nullable: true, type: 'string' },
@@ -519,6 +568,14 @@ export type ImportBatchResponse = Readonly<{
   totals: Readonly<{ rows: number; valid: number; invalid: number }>;
   mapping: ImportMapping | null;
   mappingTemplateId: string | null;
+  document: Readonly<{
+    pageCount: number;
+    notices: readonly Readonly<{
+      lines?: readonly number[];
+      page: number;
+      reason: string;
+    }>[];
+  }> | null;
   createdAt: string;
   updatedAt: string;
   discardedAt: string | null;
@@ -539,6 +596,12 @@ export type ImportStagedRowResponse = Readonly<{
   errors: readonly Readonly<{ field: string; code: string; action: string }>[];
   excluded: boolean;
   edited: boolean;
+  extraction: Readonly<{
+    page: number;
+    x: number;
+    y: number;
+    confidence: string;
+  }> | null;
   duplicate: ImportRowDuplicateResponse | null;
 }>;
 
@@ -666,7 +729,8 @@ export class ImportController {
       properties: {
         accountId: { format: 'uuid', type: 'string' },
         file: {
-          description: 'One .ofx, .csv, .json or .xlsx file up to 5 MiB.',
+          description:
+            'One .ofx, .csv, .json, .xlsx or digital .pdf file up to 5 MiB.',
           format: 'binary',
           type: 'string',
         },
@@ -703,6 +767,10 @@ export class ImportController {
   @ApiPayloadTooLargeResponse({ description: 'File over 5 MiB' })
   @ApiUnsupportedMediaTypeResponse({
     description: 'Not multipart, or file type, extension or content rejected',
+  })
+  @ApiServiceUnavailableResponse({
+    description:
+      'IMPORT_READER_BUSY: too many PDF files being read, or another one of the holder; send it again',
   })
   @ApiUnprocessableEntityResponse({
     description:
@@ -748,7 +816,8 @@ export class ImportController {
     schema: {
       properties: {
         file: {
-          description: 'One .ofx, .csv, .json or .xlsx file up to 5 MiB.',
+          description:
+            'One .ofx, .csv, .json, .xlsx or digital .pdf file up to 5 MiB.',
           format: 'binary',
           type: 'string',
         },
@@ -1190,6 +1259,17 @@ export function mapBatch(batch: ImportBatch): ImportBatchResponse {
     currencyMinorUnitScale: value.currency.minorUnitScale,
     confirmedAt: value.confirmedAt?.toISOString() ?? null,
     discardedAt: value.discardedAt?.toISOString() ?? null,
+    document:
+      value.document == null
+        ? null
+        : {
+            notices: value.document.notices.map(({ lines, page, reason }) => ({
+              ...(lines === undefined ? {} : { lines }),
+              page,
+              reason,
+            })),
+            pageCount: value.document.pageCount,
+          },
     failureCode: value.failureCode,
     fileName: value.fileName,
     format: value.format,
@@ -1218,6 +1298,7 @@ function mapRow(row: StagedRowRecord): ImportStagedRowResponse {
     })),
     excluded: row.excluded,
     externalId: row.externalId,
+    extraction: row.extraction == null ? null : { ...row.extraction },
     id: row.id,
     kind: row.kind,
     occurredOn: row.occurredOn,
@@ -1321,6 +1402,13 @@ export function mapImportError(error: unknown): Error {
       HttpStatus.UNPROCESSABLE_ENTITY,
       'IMPORT_FORMAT_UNAVAILABLE',
       'Este formato de importação ainda não está disponível.',
+    );
+  }
+  if (error instanceof StatementReaderBusyError) {
+    return new PublicErrorException(
+      HttpStatus.SERVICE_UNAVAILABLE,
+      'IMPORT_READER_BUSY',
+      'Há arquivos sendo lidos agora. Espere a leitura em andamento e tente de novo.',
     );
   }
   if (error instanceof ImportRowLimitExceededError) {

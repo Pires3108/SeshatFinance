@@ -41,6 +41,8 @@ export type ImportDuplicateDecisionBody = NonNullable<
 >['content']['application/json'];
 export type ImportMapping = NonNullable<ImportBatch['mapping']>;
 export type ImportFormat = ImportBatch['format'];
+/** Pages of a PDF statement and the ones to check (US-077). */
+export type ImportDocument = NonNullable<ImportBatch['document']>;
 export type ImportFailureCode = NonNullable<ImportBatch['failureCode']>;
 export type ImportStatus = ImportBatch['status'];
 export type ImportMappingTemplate = Json<
@@ -57,7 +59,7 @@ function isStringArray(value: unknown): value is readonly string[] {
   );
 }
 
-const formats = new Set(['ofx', 'csv', 'json', 'xlsx']);
+const formats = new Set(['ofx', 'csv', 'json', 'xlsx', 'pdf']);
 const statuses = new Set([
   'received',
   'validating',
@@ -158,6 +160,44 @@ export function isInspection(value: unknown): value is ImportInspection {
   );
 }
 
+const noticeReasons = new Set([
+  'unreadable',
+  'no_rows',
+  'images',
+  'slanted_text',
+]);
+const lineNoticeReasons = new Set(['summary_lines', 'unmatched_lines']);
+const confidences = new Set(['high', 'medium', 'low']);
+
+function isDocument(value: unknown): value is ImportDocument {
+  return (
+    isRecord(value) &&
+    isCount(value.pageCount) &&
+    Array.isArray(value.notices) &&
+    value.notices.every(
+      (notice) =>
+        isRecord(notice) &&
+        isCount(notice.page) &&
+        typeof notice.reason === 'string' &&
+        (noticeReasons.has(notice.reason) ||
+          (lineNoticeReasons.has(notice.reason) &&
+            Array.isArray(notice.lines) &&
+            notice.lines.every(isCount))),
+    )
+  );
+}
+
+function isExtraction(
+  value: unknown,
+): value is NonNullable<ImportRow['extraction']> {
+  return (
+    isRecord(value) &&
+    isCount(value.page) &&
+    typeof value.confidence === 'string' &&
+    confidences.has(value.confidence)
+  );
+}
+
 export function isBatch(value: unknown): value is ImportBatch {
   return (
     isRecord(value) &&
@@ -175,7 +215,8 @@ export function isBatch(value: unknown): value is ImportBatch {
     typeof value.totals.valid === 'number' &&
     typeof value.totals.invalid === 'number' &&
     typeof value.version === 'number' &&
-    (value.confirmedAt === null || typeof value.confirmedAt === 'string')
+    (value.confirmedAt === null || typeof value.confirmedAt === 'string') &&
+    (value.document === null || isDocument(value.document))
   );
 }
 
@@ -199,6 +240,7 @@ function isRow(value: unknown): value is ImportRow {
     typeof value.excluded === 'boolean' &&
     typeof value.edited === 'boolean' &&
     (value.duplicate === null || isDuplicate(value.duplicate)) &&
+    (value.extraction === null || isExtraction(value.extraction)) &&
     Array.isArray(value.errors) &&
     value.errors.every(
       (error) =>

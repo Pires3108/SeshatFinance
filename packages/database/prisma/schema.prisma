@@ -1198,6 +1198,8 @@ model ImportBatch {
   /// Column mapping of a tabular batch (US-073); positions only.
   mapping                Json?
   mappingTemplateId      String?           @map("mapping_template_id") @db.Uuid
+  /// US-077: page count and pages to check of a PDF; never content.
+  document               Json?
   createdAt              DateTime          @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime          @map("updated_at") @db.Timestamptz(6)
   discardedAt            DateTime?         @map("discarded_at") @db.Timestamptz(6)
@@ -1237,6 +1239,11 @@ model ImportStagedRow {
   editedDescription               String?     @map("edited_description") @db.VarChar(500)
   editedCounterpartyName          String?     @map("edited_counterparty_name") @db.VarChar(200)
   editedAt                        DateTime?   @map("edited_at") @db.Timestamptz(6)
+  /// US-077: where a PDF row was read (points from the top-left corner).
+  sourcePage                      Int?        @map("source_page")
+  sourceX                         Int?        @map("source_x")
+  sourceY                         Int?        @map("source_y")
+  extractionConfidence            String?     @map("extraction_confidence") @db.VarChar(8)
   /// US-074: kept in the batch but never confirmed.
   excluded                        Boolean     @default(false)
   duplicateStatus                 String?     @map("duplicate_status") @db.VarChar(16)

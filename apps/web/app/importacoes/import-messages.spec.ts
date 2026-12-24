@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  documentNotices,
   failureMessage,
   importErrorMessage,
   rowErrorMessage,
@@ -13,7 +14,7 @@ describe('import error messages', () => {
     [
       'IMPORT_UNSUPPORTED_FILE',
       415,
-      'O arquivo não é de um tipo aceito (OFX, CSV, JSON ou XLSX) ou o conteúdo não corresponde à extensão.',
+      'O arquivo não é de um tipo aceito (OFX, CSV, JSON, XLSX ou PDF) ou o conteúdo não corresponde à extensão.',
     ],
     [
       'IMPORT_TOO_MANY_ROWS',
@@ -78,6 +79,50 @@ describe('batch and row messages', () => {
     );
     expect(failureMessage('not-a-code')).toBe('A importação falhou.');
     expect(failureMessage(null)).toBe('A importação falhou.');
+  });
+
+  it('groups the PDF pages to check by reason (ADR-052)', () => {
+    expect(
+      documentNotices({
+        notices: [
+          { page: 2, reason: 'no_rows' },
+          { page: 3, reason: 'images' },
+          { page: 4, reason: 'no_rows' },
+          { page: 5, reason: 'unreadable' },
+          { page: 6, reason: 'no_rows' },
+          { page: 6, reason: 'slanted_text' },
+          { lines: [3, 5, 9], page: 6, reason: 'summary_lines' },
+          { lines: [12], page: 6, reason: 'unmatched_lines' },
+        ],
+        pageCount: 6,
+      }),
+    ).toEqual([
+      'Página 5: não foi possível ler.',
+      'Páginas 2, 4 e 6: nenhum lançamento foi reconhecido.',
+      'Página 3: tem imagens que podem esconder lançamentos.',
+      'Página 6: tem texto inclinado ou na vertical, que não foi lido.',
+      'Página 6: 1 linha que pode ser um lançamento não foi importada (linha 12, contando do topo).',
+      'Página 6: 3 linhas com nome de saldo ou total não foram importadas (linhas 3, 5 e 9, contando do topo).',
+    ]);
+    expect(documentNotices({ notices: [], pageCount: 1 })).toEqual([]);
+    const lines = Array.from({ length: 12 }, (_, index) => index + 1);
+    expect(
+      documentNotices({
+        notices: [{ lines, page: 1, reason: 'unmatched_lines' }],
+        pageCount: 1,
+      })[0],
+    ).toContain('(linhas 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 e mais 2, contando');
+  });
+
+  it('tells how to settle a currency the statement does not state', () => {
+    const error = {
+      action: 'confirm_currency',
+      code: 'ambiguous_currency',
+      field: 'currency',
+    } as const;
+    expect(rowErrorMessage(error, true)).toBe(
+      'Moeda: o extrato não informa a moeda. Se o valor está na moeda da conta, use “Corrigir” e salve; senão, exclua a linha.',
+    );
   });
 
   it('labels the statuses', () => {

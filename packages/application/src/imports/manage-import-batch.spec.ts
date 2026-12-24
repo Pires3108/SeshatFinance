@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IdempotencyConflictError } from '../ports/idempotency.js';
 import { InMemoryImportBatches } from './import-batch-test-store.js';
+import { StatementReaderBusyError } from './import-ports.js';
 import type {
+  ImportAccountDirectory,
   ImportFileInspection,
   StatementParseResult,
 } from './import-ports.js';
@@ -48,7 +50,7 @@ describe('import batch use cases (US-071)', () => {
   let sequence: number;
 
   const create = (
-    accounts = new OwnedImportAccountDirectory({
+    accounts: ImportAccountDirectory = new OwnedImportAccountDirectory({
       execute: (id: string, actor: string) =>
         Promise.resolve(
           id === accountId && actor === ownerId
@@ -156,6 +158,120 @@ describe('import batch use cases (US-071)', () => {
       status: 'failed',
     });
     expect(repository.rows.get(batch.id)).toEqual([]);
+  });
+
+  it('stages a PDF read outside the request thread, with its pages (US-077)', async () => {
+    inspection = { format: 'pdf', ok: true };
+    const document = {
+      notices: [{ page: 2, reason: 'no_rows' }],
+      pageCount: 2,
+    } as const;
+    const registry = new StatementParserRegistry([
+      {
+        format: 'pdf',
+        parse: () => Promise.resolve({ document, ok: true, rows: rows(1) }),
+      },
+    ]);
+    const batch = await create(undefined, registry).execute(command);
+    expect(batch.toSnapshot()).toMatchObject({ document, status: 'preview' });
+    // The replay answers with the same pages.
+    const replayed = await create(undefined, registry).execute(command);
+    expect(replayed.toSnapshot()).toEqual(batch.toSnapshot());
+  });
+
+  it.each([
+    'password_protected',
+    'no_extractable_text',
+    'resource_limit_exceeded',
+  ] as const)('records a PDF refused as %s without rows', async (reason) => {
+    inspection = { format: 'pdf', ok: true };
+    const batch = await create(
+      undefined,
+      new StatementParserRegistry([
+        { format: 'pdf', parse: () => Promise.resolve({ ok: false, reason }) },
+      ]),
+    ).execute(command);
+    expect(batch.toSnapshot()).toMatchObject({
+      document: null,
+      failureCode: reason,
+      status: 'failed',
+      totals: { rows: 0 },
+    });
+  });
+
+  it('records nothing when the reader is busy, so the upload can be repeated', async () => {
+    inspection = { format: 'pdf', ok: true };
+    const busy = new StatementParserRegistry([
+      {
+        format: 'pdf',
+        parse: () => Promise.reject(new StatementReaderBusyError()),
+      },
+    ]);
+    await expect(
+      create(undefined, busy).execute(command),
+    ).rejects.toBeInstanceOf(StatementReaderBusyError);
+    const free = new StatementParserRegistry([
+      { format: 'pdf', parse: () => ({ ok: true, rows: rows(1) }) },
+    ]);
+    expect((await create(undefined, free).execute(command)).status).toBe(
+      'preview',
+    );
+  });
+
+  it('gives each holder one PDF reading or waiting, and frees it after (ADR-056)', async () => {
+    inspection = { format: 'pdf', ok: true };
+    const started: (() => void)[] = [];
+    const useCase = create(
+      { activeAccountCurrency: () => Promise.resolve(brl) },
+      new StatementParserRegistry([
+        {
+          format: 'pdf',
+          parse: () =>
+            new Promise<StatementParseResult>((resolve, reject) => {
+              const last = started.length === 2;
+              started.push(() => {
+                if (last) reject(new Error('synthetic'));
+                else resolve({ ok: true, rows: rows(1) });
+              });
+            }),
+        },
+      ]),
+    );
+    const send = (actorId: string, suffix: string): Promise<unknown> =>
+      useCase.execute({
+        ...command,
+        actorId,
+        idempotencyKey: key.slice(0, -1) + suffix,
+      });
+    const first = send(ownerId, '1');
+    await vi.waitFor(() => {
+      expect(started).toHaveLength(1);
+    });
+    await expect(send(ownerId, '2')).rejects.toBeInstanceOf(
+      StatementReaderBusyError,
+    );
+    // Someone else is not held back by it.
+    const theirs = send(otherId, '3');
+    await vi.waitFor(() => {
+      expect(started).toHaveLength(2);
+    });
+    started.forEach((finish) => {
+      finish();
+    });
+    await Promise.all([first, theirs]);
+    // Free again after a success, and after a failure.
+    const failing = send(ownerId, '2');
+    await vi.waitFor(() => {
+      expect(started).toHaveLength(3);
+    });
+    started[2]?.();
+    await expect(failing).rejects.toThrow('synthetic');
+    const last = send(ownerId, '2');
+    await vi.waitFor(() => {
+      expect(started).toHaveLength(4);
+    });
+    started[3]?.();
+    await last;
   });
 
   it('fails a batch with no data rows', async () => {
