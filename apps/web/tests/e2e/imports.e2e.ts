@@ -2877,6 +2877,7 @@ test('the reversal asks for the number of entries by keyboard, warns about the e
   await expect(page.getByRole('status')).toContainText(
     '2 lançamentos revertidos. 1 já tinha sido eliminado antes.',
   );
+  await expect(refusal).toHaveCount(0);
   expect(bodies).toEqual([
     { confirmedCount: 3, version: batch.version },
     { confirmedCount: 2, version: batch.version },

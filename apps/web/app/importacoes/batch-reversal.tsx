@@ -145,6 +145,8 @@ export function BatchReversal({
     );
     keyRef.current = key;
     setReversing(true);
+    // What the previous attempt was refused for no longer describes this one.
+    setFeedback(null);
     setConfirmError(null);
     const result = await requestReversal(
       batch.id,
@@ -504,12 +506,14 @@ function ReversalConfirmation({
   const [tried, setTried] = useState(false);
   const count = typedCount(typed, toReverse);
   const mismatch = countError(typed, toReverse, tried);
+  /** Decided when it opens: a later change must not move the focus. */
+  const [focusOnOpen] = useState(takeFocus);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
-    if (takeFocus) headingRef.current?.focus();
-  }, [takeFocus]);
+    if (focusOnOpen) headingRef.current?.focus();
+  }, [focusOnOpen]);
 
   useEffect(() => {
     if (error !== null) errorRef.current?.focus();
