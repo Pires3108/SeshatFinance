@@ -213,10 +213,14 @@ describe('PdfStatementParser against hostile files', () => {
     expect(await parse(pdfFixture(many))).toEqual(
       refused('resource_limit_exceeded'),
     );
-    const lying = await parse(
-      pdfFixture([statement], { declaredPages: 2_000_000_000 }),
-    );
-    expect(lying).toMatchObject({ ok: false });
+    // A false count is replaced by the pages that exist.
+    expect(
+      await parse(pdfFixture([statement], { declaredPages: 2_000_000_000 })),
+    ).toMatchObject({
+      document: { notices: [], pageCount: 1 },
+      ok: true,
+      rows: [{ amount: '-82.35' }, { amount: '1500.00' }],
+    });
   });
 
   it('refuses too many objects before the library sees them', async () => {

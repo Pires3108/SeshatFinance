@@ -93,15 +93,34 @@ async function readItems(
   return items;
 }
 
+/** The one internal of the pinned library this reader depends on. */
+type OperatorChunks = {
+  _renderPageChunk: (
+    chunk: Readonly<{ lastChunk?: boolean }>,
+    state: unknown,
+  ) => void;
+};
+
 /**
  * Images are never drawn. One the library refuses to read (too many pixels,
  * a broken stream) counts as covering the page: a warning, never silence.
+ * The library then answers with the operations read so far, as if they were
+ * all, so only the arrival of the last chunk shows that nothing is missing.
+ * If a new version drops this method, every page is reported.
  */
 async function readImageShare(page: PDFPageProxy): Promise<number> {
+  const chunks = page as unknown as OperatorChunks;
+  const receive = chunks._renderPageChunk.bind(page);
+  let complete = false;
+  chunks._renderPageChunk = (chunk, state): void => {
+    complete ||= chunk.lastChunk === true;
+    receive(chunk, state);
+  };
   try {
     const operators = await page.getOperatorList({
       annotationMode: AnnotationMode.DISABLE,
     });
+    if (!complete) return 1;
     return imageShareOf(
       operators,
       page.view as [number, number, number, number],
