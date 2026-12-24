@@ -844,6 +844,44 @@ describe('notification triggers through the worker (US-087, ADR-068)', () => {
     );
   });
 
+  it('gives no notice of an overdue obligation with its type off, and keeps it pending', async () => {
+    const holder = await createHolder();
+    await client.notificationPreferences.create({
+      data: {
+        cardInvoice: true,
+        goal: true,
+        negativeBalance: true,
+        obligation: false,
+        ownerId: holder.ownerId,
+        updatedAt: now,
+        version: 2,
+      },
+    });
+    now = new Date('2026-06-13T03:00:00.000Z');
+    await check();
+    await deliver();
+    expect(await marksOf(holder.ownerId)).toContain(
+      `obligation_overdue ${holder.ruleId}.2026-06-12 2026-06-12 suppressed`,
+    );
+    const triggers = await client.notification.findMany({
+      select: { trigger: true },
+      where: { ownerId: holder.ownerId },
+    });
+    expect(triggers.length).toBeGreaterThan(0);
+    expect(
+      triggers.filter(({ trigger }) => trigger.startsWith('obligation')),
+    ).toEqual([]);
+    const { items } = await new ListOverdueForecastOccurrencesUseCase(
+      rules(),
+      resolutions(),
+      events(),
+      clock,
+    ).execute({ actorId: holder.ownerId, list: 'pending' });
+    expect(items.map(({ occurrence }) => occurrence.id)).toContain(
+      `r.${holder.ruleId}.1.2026-06-12`,
+    );
+  });
+
   it('keeps the marks of records in the trash until they are eliminated', async () => {
     const holder = await createHolder();
     await check();

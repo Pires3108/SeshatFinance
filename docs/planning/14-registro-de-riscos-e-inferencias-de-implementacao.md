@@ -217,7 +217,7 @@ Este registro preserva decisões que não podem ser inferidas com segurança dur
 
 ### RII-023 — Semântica e ciclo de vida das notificações internas
 
-- **Estado:** decidido em 22/12/2026 e registrado no [ADR-054](../decisions/0054-notificacoes-internas.md); implementação pendente nas US-086 e US-087 e na parte notificável da US-063 (SESHAT-79).
+- **Estado:** decidido em 22/12/2026 e registrado no [ADR-054](../decisions/0054-notificacoes-internas.md); implementado nas US-086 (ADR-067) e US-087 (ADR-068), inclusive a parte notificável da US-063 (SESHAT-79). Faltam só os avisos de segurança, conforme o limite atual abaixo.
 - **Referências:** RF-085 a RF-087; RN-054 a RN-056; US-086; US-087.
 - **Risco:** os requisitos pedem uma central e preferências de notificações, mas não definem o catálogo e o versionamento dos tipos de alerta, seus estados de leitura, ocultação ou arquivamento, os padrões de preferência, quais avisos financeiros ou de segurança são críticos e não podem ser desativados, nem as regras de deduplicação, reemissão, retenção, mascaramento e vínculo com o evento de origem. Inferir essas regras pode silenciar um aviso crítico, duplicar alertas, reter conteúdo financeiro sensível ou apontar para um recurso que a pessoa não pode mais acessar.
 - **Decisão necessária:** aprovar tipos e severidades, estados e transições, padrões de preferência, avisos obrigatórios, deduplicação e reemissão, prazo de retenção, conteúdo permitido e mascaramento, autorização para o recurso vinculado e comportamento depois de arquivar, restaurar ou remover a origem.
