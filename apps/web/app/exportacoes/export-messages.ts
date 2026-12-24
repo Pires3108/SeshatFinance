@@ -88,7 +88,26 @@ export function requestErrorMessage(status: number, code?: string): string {
     return 'Este pedido já está sendo processado. Aguarde um instante e atualize a lista.';
   if (status === 429)
     return 'Muitas tentativas seguidas. Aguarde um pouco e tente novamente.';
-  return 'Não foi possível confirmar o pedido. Tente novamente; o mesmo pedido não será duplicado.';
+  return 'Não foi possível confirmar o pedido. Se ele não aparecer na lista, tente novamente: o mesmo pedido não será duplicado.';
+}
+
+/**
+ * What an accepted request led to. A repeated key gets the first answer again
+ * for 24 hours, so its export may have ended or been deleted since (ADR-062).
+ */
+export function acceptedMessage(
+  id: string | null,
+  repeatedKey: boolean,
+  list: readonly ExportItem[] | null,
+): string {
+  if (list === null)
+    return 'O servidor recebeu o pedido, mas não foi possível atualizar a lista.';
+  const item = list.find((listed) => listed.id === id);
+  if (repeatedKey && item === undefined)
+    return 'Seu pedido anterior já tinha sido recebido, e a exportação dele não está mais na lista. Nenhuma outra foi criada: se ainda precisar dela, peça de novo.';
+  if (repeatedKey && item !== undefined && !isActive(item))
+    return 'Seu pedido anterior já tinha sido recebido, e a exportação dele já terminou: veja o estado na lista. Nenhuma outra foi criada.';
+  return 'Exportação pedida. Você pode sair desta página: ela continua no servidor.';
 }
 
 const count = new Intl.NumberFormat('pt-BR');

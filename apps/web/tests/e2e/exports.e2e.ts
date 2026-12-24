@@ -246,6 +246,9 @@ test('an export is requested, followed, downloaded without showing its link and 
   await expect(
     page.getByLabel('Incluir registros da lixeira'),
   ).not.toBeChecked();
+  await expect(
+    page.getByText('todas as suas entidades entram no arquivo'),
+  ).toBeVisible();
   await expect(page.getByText('XLSX')).toHaveCount(0);
 
   // An invalid period is explained next to its field.
@@ -362,6 +365,112 @@ test('the same request after a deletion creates another export', async ({
   expect(again).toHaveLength(1);
   expect(again[0]?.id).not.toBe(before[0]?.id);
   expect(new Set(keys).size).toBe(2);
+});
+
+test('a lost answer and a failed read never hide or duplicate an export', async ({
+  context,
+  page,
+  request,
+}) => {
+  const owner = await signedInOwner(context);
+  await open(page);
+  let loseAnswer = true;
+  let failReads = false;
+  await page.route('**/api/exports', async (route) => {
+    if (route.request().method() === 'POST' && loseAnswer) {
+      loseAnswer = false;
+      await route.fetch();
+      await route.abort();
+    } else if (route.request().method() === 'GET' && failReads)
+      await route.abort();
+    else await route.continue();
+  });
+
+  // The export of the lost answer is shown without another request.
+  await page.getByRole('button', { name: 'Pedir exportação' }).click();
+  await expect(cards(page)).toHaveCount(1);
+  const [lost] = await listed(request, owner);
+  const deleted = await request.delete(
+    `${apiUrl}/api/v1/exports/${lost?.id ?? ''}`,
+    { headers: { Cookie: `${cookieName}=${owner.token}` } },
+  );
+  expect(deleted.status()).toBe(204);
+
+  // Repeating it finds the deleted export: said, and nothing is created.
+  await page.getByRole('button', { name: 'Pedir exportação' }).click();
+  await expect(
+    page.getByText(/^Seu pedido anterior já tinha sido recebido/u),
+  ).toBeFocused();
+  await expect(cards(page)).toHaveCount(0);
+  expect(await listed(request, owner)).toEqual([]);
+
+  // Accepted, but the list cannot be read: it is read again by itself.
+  failReads = true;
+  await page.getByRole('button', { name: 'Pedir exportação' }).click();
+  await expect(page.getByText(/^O servidor recebeu o pedido/u)).toBeFocused();
+  await expect(page.getByText('Você ainda não tem exportações.')).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole('button', { name: 'Atualizar lista' }),
+  ).toBeVisible();
+  failReads = false;
+  await expect(cards(page)).toHaveCount(1, { timeout: 60_000 });
+  expect(await listed(request, owner)).toHaveLength(1);
+});
+
+test('a file shorter than announced is not saved', async ({
+  context,
+  page,
+}) => {
+  await signedInOwner(context);
+  const now = Date.now();
+  await page.route('**/api/exports', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            completedAt: new Date(now).toISOString(),
+            expiresAt: new Date(now + 86_400_000).toISOString(),
+            failureCode: null,
+            format: 'json',
+            id: 'c722103a-e28a-482c-b6e9-e3320d8a44e3',
+            recordsTotal: 1,
+            recordsWritten: 1,
+            requestedAt: new Date(now).toISOString(),
+            selection: {
+              from: null,
+              sets: ['tags'],
+              states: ['active', 'archived'],
+              timeZone: 'America/Sao_Paulo',
+              toExclusive: null,
+            },
+            sizeBytes: 900,
+            status: 'done',
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/exports/*/download', (route) =>
+    route.fulfill({
+      body: '{"data":',
+      contentType: 'application/json',
+      headers: {
+        'Content-Disposition':
+          'attachment; filename="seshat-exportacao-2026-12-24.json"',
+      },
+    }),
+  );
+  const saved: string[] = [];
+  page.on('download', (file) => saved.push(file.suggestedFilename()));
+  await open(page);
+  await page.getByRole('button', { name: /^Baixar exportação/u }).click();
+  await expect(
+    page.getByText(/^O download foi interrompido e nenhum arquivo foi salvo/u),
+  ).toBeFocused();
+  await page.waitForTimeout(1_000);
+  expect(saved).toEqual([]);
 });
 
 test('an expired or already deleted export is explained, also on a narrow screen', async ({

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { groupOfSet, type ExportItem, type ExportSet } from './export-contract';
 import {
+  acceptedMessage,
   deletionWarning,
   endedMessage,
   failureMessages,
@@ -76,6 +77,18 @@ describe('export messages', () => {
       '1 conta',
       'Sem arquivados, com lixeira',
     ]);
+  });
+
+  it('tells a new export from the answer to an earlier request', () => {
+    const { id } = running;
+    const done: ExportItem = { ...running, status: 'done' };
+    expect(acceptedMessage(id, false, [running])).toMatch(
+      /^Exportação pedida/u,
+    );
+    expect(acceptedMessage(id, true, [running])).toMatch(/^Exportação pedida/u);
+    expect(acceptedMessage(id, true, [done])).toContain('já terminou');
+    expect(acceptedMessage(id, true, [])).toContain('não está mais na lista');
+    expect(acceptedMessage(id, true, null)).toContain('atualizar a lista');
   });
 
   it('announces only an export that ended since the last read', () => {

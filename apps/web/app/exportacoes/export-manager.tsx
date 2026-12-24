@@ -12,12 +12,17 @@ import {
 
 import { ExportCard, type ExportAction } from './export-card';
 import {
+  isExportItem,
   parseExportList,
   type ExportItem,
   type ExportRequest,
 } from './export-contract';
 import { ExportForm } from './export-form';
-import { endedMessage, requestErrorMessage } from './export-messages';
+import {
+  acceptedMessage,
+  endedMessage,
+  requestErrorMessage,
+} from './export-messages';
 import {
   isActive,
   isUnknownOutcome,
@@ -28,6 +33,8 @@ import {
 } from './export-request';
 import { responseFileName, saveFile } from './save-file';
 
+/** The list as read, or null when it could not be read. */
+type ListRead = readonly ExportItem[] | null;
 type Access = 'disabled' | 'forbidden' | 'unauthorized';
 type State = Access | 'loading' | 'ready' | 'unavailable';
 type Message = Readonly<{
@@ -44,6 +51,16 @@ function accessOf(status: number): Access | null {
   if (status === 401) return 'unauthorized';
   if (status === 403) return 'forbidden';
   return null;
+}
+
+/** The id of the accepted export, or null in an unexpected answer. */
+async function acceptedId(response: Response): Promise<string | null> {
+  try {
+    const data: unknown = await response.json();
+    return isExportItem(data) ? data.id : null;
+  } catch {
+    return null;
+  }
 }
 
 async function errorCode(response: Response): Promise<string | undefined> {
@@ -82,6 +99,7 @@ export function ExportManager(): ReactNode {
   const itemsRef = useRef<readonly ExportItem[]>([]);
   const loadedAtRef = useRef(0);
   const listRef = useRef<AbortController | null>(null);
+  const latestReadRef = useRef<Promise<ListRead> | null>(null);
   const downloadRef = useRef<AbortController | null>(null);
   /** The last request, while it is not known if it created an export. */
   const unresolvedRef = useRef<PendingRequest | null>(null);
@@ -89,12 +107,12 @@ export function ExportManager(): ReactNode {
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   /** The newest read wins, so an old answer never brings back a deletion. */
-  const load = useCallback(async (): Promise<void> => {
+  const read = useCallback(async (): Promise<ListRead> => {
     listRef.current?.abort();
     const abort = new AbortController();
     listRef.current = abort;
     let next: State = 'unavailable';
-    let list: readonly ExportItem[] | null = null;
+    let list: ListRead = null;
     try {
       const response = await fetch('/api/exports', {
         cache: 'no-store',
@@ -106,7 +124,9 @@ export function ExportManager(): ReactNode {
     } catch {
       next = 'unavailable';
     }
-    if (listRef.current !== abort || abort.signal.aborted) return;
+    // Whoever waited for a replaced read gets the answer of the newest one.
+    if (listRef.current !== abort) return latestReadRef.current;
+    if (abort.signal.aborted) return null;
     loadedAtRef.current = Date.now();
     if (list !== null) {
       const news = endedMessage(itemsRef.current, list);
@@ -115,18 +135,25 @@ export function ExportManager(): ReactNode {
       setFailures(0);
       setState('ready');
       if (news !== null) setMessage({ ...news, focus: false });
-      return;
+      return list;
     }
     if (next !== 'unavailable') {
       itemsRef.current = [];
       setItems([]);
       setState(next);
-      return;
+      return null;
     }
     setFailures((value) => value + 1);
     // A list already shown stays, with a notice.
     setState((current) => (current === 'ready' ? current : 'unavailable'));
+    return null;
   }, []);
+
+  const load = useCallback((): Promise<ListRead> => {
+    const started = read();
+    latestReadRef.current = started;
+    return started;
+  }, [read]);
 
   useEffect(() => {
     void load();
@@ -148,9 +175,11 @@ export function ExportManager(): ReactNode {
   }, []);
 
   const active = state === 'ready' && items.some(isActive);
+  // After a failed read the list may be missing an export in progress.
+  const watching = active || (state === 'ready' && failures > 0);
   useEffect(() => {
     const delay = pollDelay({
-      active,
+      active: watching,
       elapsedMs: Date.now() - loadedAtRef.current,
       failures,
       hidden,
@@ -160,14 +189,14 @@ export function ExportManager(): ReactNode {
     return () => {
       clearTimeout(timer);
     };
-  }, [active, failures, hidden, items, load]);
+  }, [failures, hidden, items, load, watching]);
 
   useEffect(() => {
     if (message?.focus === true) messageRef.current?.focus();
   }, [message]);
 
-  function say(kind: Message['kind'], text: string): void {
-    setMessage({ focus: true, kind, text });
+  function say(kind: Message['kind'], text: string, focus = true): void {
+    setMessage({ focus, kind, text });
   }
 
   function close(access: Access): void {
@@ -178,10 +207,9 @@ export function ExportManager(): ReactNode {
 
   /** The refusal to show, or null when the request was accepted or closed. */
   async function request(body: ExportRequest): Promise<string | null> {
-    const pending = requestKeyFor(
-      unresolvedRef.current,
-      JSON.stringify(body),
-      () => crypto.randomUUID(),
+    const unresolved = unresolvedRef.current;
+    const pending = requestKeyFor(unresolved, JSON.stringify(body), () =>
+      crypto.randomUUID(),
     );
     unresolvedRef.current = pending;
     try {
@@ -196,11 +224,9 @@ export function ExportManager(): ReactNode {
       });
       if (!isUnknownOutcome(response.status)) unresolvedRef.current = null;
       if (response.ok) {
-        await load();
-        say(
-          'status',
-          'Exportação pedida. Você pode sair desta página: ela continua no servidor.',
-        );
+        const id = await acceptedId(response);
+        const list = await load();
+        say('status', acceptedMessage(id, pending === unresolved, list));
         return null;
       }
       const access =
@@ -210,10 +236,12 @@ export function ExportManager(): ReactNode {
         return null;
       }
       const code = await errorCode(response);
+      if (isUnknownOutcome(response.status)) await load();
       // Another tab or device may have changed what is listed here.
       if (response.status === 409) void load();
       return requestErrorMessage(response.status, code);
     } catch {
+      await load();
       return requestErrorMessage(503);
     }
   }
@@ -234,6 +262,7 @@ export function ExportManager(): ReactNode {
     busyRef.current.request = true;
     setBusy((current) => ({ ...current, repeat: item.id }));
     setMessage(null);
+    setFormError(null);
     const refusal = await request(repeatRequest(item));
     if (refusal !== null) say('error', refusal);
     setBusy((current) => ({ ...current, repeat: null }));
@@ -245,6 +274,7 @@ export function ExportManager(): ReactNode {
     busyRef.current.delete = true;
     setBusy((current) => ({ ...current, delete: item.id }));
     setMessage(null);
+    setFormError(null);
     let status: number;
     try {
       const response = await fetch(`/api/exports/${item.id}`, {
@@ -305,6 +335,7 @@ export function ExportManager(): ReactNode {
         say(
           'status',
           'Arquivo entregue ao navegador. Guarde-o em um lugar seguro.',
+          false,
         );
       }
     } catch {
@@ -392,13 +423,14 @@ export function ExportManager(): ReactNode {
             </p>
             {failures > 0 && (
               <p role="status">
-                Não foi possível atualizar a lista. Os estados abaixo podem
-                estar desatualizados.
+                Não foi possível atualizar a lista. Ela pode estar incompleta ou
+                desatualizada.
               </p>
             )}
-            {items.length === 0 ? (
+            {items.length === 0 && failures === 0 && (
               <p>Você ainda não tem exportações. Peça a primeira abaixo.</p>
-            ) : (
+            )}
+            {items.length > 0 && (
               <>
                 <p className="account-note">
                   Os horários estão no fuso deste aparelho.
@@ -417,13 +449,13 @@ export function ExportManager(): ReactNode {
                     />
                   ))}
                 </ul>
-                <p>
-                  <button onClick={() => void load()} type="button">
-                    Atualizar lista
-                  </button>
-                </p>
               </>
             )}
+            <p>
+              <button onClick={() => void load()} type="button">
+                Atualizar lista
+              </button>
+            </p>
           </>
         )}
       </section>

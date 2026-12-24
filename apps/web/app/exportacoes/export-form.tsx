@@ -296,8 +296,19 @@ export function ExportForm({
         </p>
       </fieldset>
 
-      <fieldset className="import-radios">
+      <fieldset
+        aria-describedby={`${id}-filters-note`}
+        className="import-radios"
+      >
         <legend>Filtros (opcionais)</legend>
+        <p className="field-note" id={`${id}-filters-note`}>
+          <strong>Os filtros não reduzem todos os cadastros.</strong> O cadastro
+          que não tem o dado filtrado entra inteiro. Ao filtrar só por conta ou
+          categoria, por exemplo, todas as suas entidades entram no arquivo, com
+          e-mail e telefone completos. Para limitar isso, filtre também por
+          entidade ou desmarque o tipo “{groupLabels.registers}”. As entidades
+          ligadas a um registro escolhido entram mesmo assim.
+        </p>
         {options.status === 'loading' && (
           <p role="status">Carregando contas, categorias e entidades…</p>
         )}
