@@ -23,7 +23,7 @@ Quatro tipos, antecedência de 3 dias, estados não lida e lida, retenção de 9
 - **Entrega.** Um único comando muda a marca de `pending` para `delivered` e cria o aviso na mesma transação. Repetições e execuções simultâneas geram um só aviso. A garantia está nessas tabelas, não na fila, que apaga a própria chave de deduplicação (ADR-053).
 - **Job.** Uma marca pendente cria, na mesma transação, o job `notification.deliver.v1`, cujo único dado é o id da marca. Marca suprimida não cria job. Se a transação falha, não ficam nem marca nem job.
 - **Isolamento.** As escritas usam Read Committed, chaves únicas e atualizações condicionais. Nenhuma precisa ser repetida por falha de serialização.
-- **Limites de tempo.** A transação de entrega espera até 2 s por conexão e dura até 5 s. O job tem 30 s por tentativa, acima da soma de 7 s. O handler abre a transação logo no início e não começa se já foi abortado.
+- **Limites de tempo.** A transação de entrega espera até 2 s por conexão, e o Prisma a desfaz depois de 5 s. Esse limite não interrompe um comando já preso no banco; nesse caso valem o limite do job e a saída do processo (ADR-053). O job tem 30 s por tentativa, acima da soma de 7 s. O handler abre a transação logo no início e não começa se já foi abortado.
 - **Texto.** Não é gravado. A API devolve tipo, gatilho e data; o web monta o texto em pt-BR.
 
 ### Quando a condição termina
@@ -39,7 +39,11 @@ Quatro tipos, antecedência de 3 dias, estados não lida e lida, retenção de 9
 
 ### Abertura
 
-`GET /notifications/:id/target` consulta de novo a origem pelo buscador do titular que cada módulo já oferece. Devolve os ids para montar o link ou apenas `unavailable`, sem dizer o que era nem o motivo. Registro na lixeira conta como indisponível; restaurado, volta a abrir. Abrir não marca como lida. A lista não informa a origem.
+`GET /notifications/:id/target` consulta de novo a origem pelo buscador do titular que cada módulo já oferece. Devolve os ids para montar o link ou apenas `unavailable`, sem dizer o que era nem o motivo. Registro na lixeira conta como indisponível; restaurado, volta a abrir. Abrir não marca como lida. A lista não informa a origem. Fatura, evento futuro e recorrência abrem a página da lista, não o item; um evento arquivado pode não aparecer na visão inicial dela.
+
+### Exigências para a US-087
+
+Chamar `ClearNotificationMarkUseCase` quando a condição termina e também quando a origem é eliminada da lixeira, como pede a ADR-054. Nada chama esse caso de uso ainda, porque nenhum aviso real é criado.
 
 ### Preferências e auditoria
 

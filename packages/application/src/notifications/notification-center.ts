@@ -279,7 +279,9 @@ function encodeCursor(notification: Notification): string {
 function decodeCursor(value: string): NotificationCursor {
   const [, instant = '', id = ''] = CURSOR.exec(value) ?? [];
   const createdAt = new Date(instant);
-  if (id === '' || Number.isNaN(createdAt.getTime()))
+  // PostgreSQL has no year 0, and nothing was created before 1970. The
+  // comparison is also false for an invalid date.
+  if (id === '' || !(createdAt.getTime() >= 0))
     throw new InvalidNotificationCursorError();
   return { createdAt, id };
 }

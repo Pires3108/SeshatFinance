@@ -16,15 +16,21 @@ export type NotificationMaintenanceEvent =
       hasMore: boolean;
     }>;
 
-/** Hourly recovery of undelivered marks, then the 90-day purge (ADR-067). */
+/**
+ * Hourly recovery of undelivered marks, then the 90-day purge (ADR-067). The
+ * purge runs even when the recovery fails, which is still reported.
+ */
 export async function maintainNotifications(
   recovery: Pick<RecoverPendingNotificationsUseCase, 'execute'>,
   purge: Pick<PurgeExpiredNotificationsUseCase, 'execute'>,
   report: (event: NotificationMaintenanceEvent) => void,
 ): Promise<void> {
-  const { failed, recovered } = await recovery.execute();
-  if (failed + recovered > 0)
-    report({ action: 'notification_recovery', failed, recovered });
-  const { deleted, hasMore } = await purge.execute();
-  if (deleted > 0) report({ action: 'notification_purge', deleted, hasMore });
+  try {
+    const { failed, recovered } = await recovery.execute();
+    if (failed + recovered > 0)
+      report({ action: 'notification_recovery', failed, recovered });
+  } finally {
+    const { deleted, hasMore } = await purge.execute();
+    if (deleted > 0) report({ action: 'notification_purge', deleted, hasMore });
+  }
 }

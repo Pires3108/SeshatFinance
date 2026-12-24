@@ -85,10 +85,13 @@ export function NotificationCenter(): ReactNode {
   /** Ends with the list on screen: another filter, a retry or leaving. */
   const listRef = useRef<AbortController | null>(null);
   const focusRef = useRef<string | null>(null);
+  /** Only the latest count request may change the number shown. */
+  const countRequestRef = useRef(0);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const messageRef = useRef<HTMLParagraphElement>(null);
 
   const loadCount = useCallback(async (signal: AbortSignal): Promise<void> => {
+    const request = ++countRequestRef.current;
     let count: number | null = null;
     try {
       const response = await fetch('/api/notifications/unread-count', {
@@ -99,7 +102,8 @@ export function NotificationCenter(): ReactNode {
     } catch {
       count = null;
     }
-    if (!signal.aborted) setUnread(count);
+    if (!signal.aborted && request === countRequestRef.current)
+      setUnread(count);
   }, []);
 
   useEffect(() => {
@@ -213,7 +217,7 @@ export function NotificationCenter(): ReactNode {
     busyRef.current = true;
     setPending(action);
     setMessage(null);
-    let done = false;
+    let done: boolean;
     let status = 0;
     try {
       const response = await request(signal);

@@ -149,6 +149,8 @@ Cada campo aparece como `nome:tipo`, na ordem do arquivo. O `?` indica que aceit
 | Documento completo da entidade                                                   | Sai mascarado, com no máximo os dois últimos caracteres (RN-056)            |
 | Tabelas de limite de tentativas e de pesquisa, sem modelo no Prisma              | Segurança operacional                                                       |
 
+As preferências de notificação ficam fora porque só ligam e desligam avisos do app. As configurações exportadas (fuso, feriados e apresentação de reembolsos) mudam datas ou totais dos registros.
+
 `transaction_tags` sai em `transactions.tag_ids`, e `goal_contribution_sources` sai em `goal_contributions`. O sistema não guarda número de conta nem anexos; a agência é exportada como foi informada. Em `import_batches.file_name`, uma sequência de cinco dígitos ou mais vira `***`, porque bancos costumam pôr ali o número da conta ou do cartão; só uma data com separadores é mantida.
 
 Essas exclusões valem para os campos estruturados. Descrições, observações, motivos e nomes são exportados como o titular os escreveu, e podem conter o que ele digitou neles.

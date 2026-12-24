@@ -304,16 +304,20 @@ describe('ListNotificationsUseCase', () => {
     expect(positions).toEqual([null, { createdAt, id: id(2) }]);
   });
 
-  it.each(['', 'x', `2026-13-01T00:00:00.000Z~${id(1)}`, `~${id(1)}`])(
-    'refuses the cursor %j',
-    async (cursor) => {
-      await expect(
-        new ListNotificationsUseCase({
-          listForOwner: () => Promise.resolve([]),
-        }).execute({ actorId: ownerId, cursor }),
-      ).rejects.toBeInstanceOf(InvalidNotificationCursorError);
-    },
-  );
+  it.each([
+    // PostgreSQL has no year 0.
+    '0000-01-01T00:00:00.000Z~018f2f6e-7c1a-4b3e-9f00-000000000001',
+    '',
+    'x',
+    `2026-13-01T00:00:00.000Z~${id(1)}`,
+    `~${id(1)}`,
+  ])('refuses the cursor %j', async (cursor) => {
+    await expect(
+      new ListNotificationsUseCase({
+        listForOwner: () => Promise.resolve([]),
+      }).execute({ actorId: ownerId, cursor }),
+    ).rejects.toBeInstanceOf(InvalidNotificationCursorError);
+  });
 });
 
 describe('MarkNotificationReadUseCase', () => {
