@@ -21,6 +21,7 @@ export const importBatchStatuses = [
   'validating',
   'preview',
   'confirmed',
+  'reversed',
   'failed',
   'discarded',
 ] as const;
@@ -69,6 +70,8 @@ export type ImportBatchSnapshot = Readonly<{
   discardedAt: Date | null;
   /** When the owner confirmed the batch (US-074); null otherwise. */
   confirmedAt: Date | null;
+  /** When the owner reversed the confirmed batch (US-080); null otherwise. */
+  reversedAt: Date | null;
   version: number;
 }>;
 
@@ -93,7 +96,8 @@ const transitions: Readonly<
   validating: ['preview', 'failed', 'discarded'],
   preview: ['confirmed', 'discarded'],
   failed: ['discarded'],
-  confirmed: [],
+  confirmed: ['reversed'],
+  reversed: [],
   discarded: [],
 };
 
@@ -158,6 +162,7 @@ export class ImportBatch {
         mapping: input.mapping ?? null,
         mappingTemplateId: input.mappingTemplateId ?? null,
         ownerId: input.ownerId,
+        reversedAt: null,
         status: 'received',
         totals: { invalid: 0, rows: 0, valid: 0 },
         updatedAt: input.receivedAt,
@@ -230,6 +235,15 @@ export class ImportBatch {
    */
   public confirm(at: Date): void {
     this.move('confirmed', at, { confirmedAt: at });
+  }
+
+  /**
+   * Withdraws a confirmed batch (US-080, RN-041). Terminal: the batch, its
+   * confirmation instant and the link of every entry are kept (INV-032). It
+   * only reorganizes records; nothing is undone outside Seshat.
+   */
+  public reverse(at: Date): void {
+    this.move('reversed', at, { reversedAt: at });
   }
 
   /** The owner abandons the batch, or retention purges its staging. */
@@ -337,9 +351,16 @@ function validated(snapshot: ImportBatchSnapshot): ImportBatchSnapshot {
       'Only a discarded import batch carries a discard instant.',
     );
   }
-  if ((snapshot.status === 'confirmed') !== (snapshot.confirmedAt !== null)) {
+  const wasConfirmed =
+    snapshot.status === 'confirmed' || snapshot.status === 'reversed';
+  if (wasConfirmed !== (snapshot.confirmedAt !== null)) {
     throw new InvalidImportBatchError(
       'Only a confirmed import batch carries a confirmation instant.',
+    );
+  }
+  if ((snapshot.status === 'reversed') !== (snapshot.reversedAt !== null)) {
+    throw new InvalidImportBatchError(
+      'Only a reversed import batch carries a reversal instant.',
     );
   }
   if (!Number.isSafeInteger(snapshot.version) || snapshot.version < 1) {
@@ -349,6 +370,7 @@ function validated(snapshot: ImportBatchSnapshot): ImportBatchSnapshot {
     snapshot.createdAt,
     snapshot.updatedAt,
     ...(snapshot.confirmedAt === null ? [] : [snapshot.confirmedAt]),
+    ...(snapshot.reversedAt === null ? [] : [snapshot.reversedAt]),
   ]) {
     if (Number.isNaN(value.getTime())) {
       throw new InvalidImportBatchError('Invalid import batch instant.');

@@ -176,6 +176,7 @@ const statusLabels: Readonly<Record<ImportStatus, string>> = {
   failed: 'Falhou',
   preview: 'Prévia pronta',
   received: 'Recebida',
+  reversed: 'Revertida',
   validating: 'Em validação',
 };
 

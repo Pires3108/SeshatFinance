@@ -41,7 +41,7 @@ export class PrismaTransactionClassificationRepository implements TransactionCla
           version: true,
           subcategoryId: true,
         },
-        where: { id: transactionId, ownerId },
+        where: { eliminatedAt: null, id: transactionId, ownerId },
       });
       if (transaction === null) return 'transaction-not-found';
       if (selection.categoryId !== null) {

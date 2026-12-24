@@ -119,7 +119,9 @@ Os critérios validam as jornadas críticas sem repetir cada requisito funcional
 ### CA-016 — Reversão
 
 **Dado** lote sem dependências, **quando** revertido, **então** todas as movimentações serão retiradas atomicamente; havendo dependências, nenhuma será revertida e os bloqueios serão listados.  
-**Referências:** RF-080; RN-041 a RN-044; RNF-049.
+**Dado** um lote com movimentações editadas depois da importação (valor, tipo, data ou descrição), **quando** o titular consultar a reversão, **então** será avisado de quantas foram editadas e de que elas também serão revertidas.  
+**Dado** um lote sem dependências, **quando** o titular confirmar a reversão, **então** precisará informar a quantidade de movimentações a reverter; se ela não conferir, a reversão será recusada e nada será gravado.  
+**Referências:** RF-080; RN-041 a RN-044; RNF-049; ADR-055.
 
 ### CA-017 — Exportação
 

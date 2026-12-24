@@ -92,8 +92,8 @@ describe('user time zone change', () => {
     ownerId: string,
     accountId: string,
     occurredAt = boundaryInstant,
+    id: string = randomUUID(),
   ): Promise<string> {
-    const id = randomUUID();
     await prisma.$executeRaw`INSERT INTO transactions (id, owner_id, account_id, kind, amount_minor_units, currency_code, currency_minor_unit_scale, occurred_at, created_at, updated_at) VALUES (${id}::uuid, ${ownerId}::uuid, ${accountId}::uuid, 'expense', 100, 'BRL', 2, ${occurredAt}, ${now}, ${now})`;
     return id;
   }
@@ -130,6 +130,38 @@ describe('user time zone change', () => {
     const row = await prisma.transaction.findUniqueOrThrow({ where: { id } });
     return row.timeZone;
   }
+
+  // Fails if the entries are locked in storage order: another writer going
+  // by id would then deadlock with the change.
+  it('locks the reinterpreted entries by id', async () => {
+    const { ownerId, accountId } = await createOwner();
+    const [low, high] = [randomUUID(), randomUUID()].sort();
+    if (low === undefined || high === undefined) throw new Error('No ids.');
+    await insertTransaction(ownerId, accountId, boundaryInstant, high);
+    await insertTransaction(ownerId, accountId, boundaryInstant, low);
+    let change: Promise<UserProfile> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM transactions WHERE id = ${low}::uuid FOR UPDATE`;
+        change = changeZone(ownerId, tokyo, 'reinterpret_existing');
+        for (let attempt = 0; ; attempt += 1) {
+          const [row] = await prisma.$queryRaw<{ blocked: number }[]>`
+            SELECT count(*)::int AS blocked FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+          if ((row?.blocked ?? 0) > 0) break;
+          if (attempt > 100) throw new Error('The change never waited.');
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        expect(
+          await tx.$queryRaw`SELECT id FROM transactions WHERE id = ${high}::uuid FOR UPDATE SKIP LOCKED`,
+        ).toHaveLength(1);
+      },
+      { timeout: 20_000 },
+    );
+    await change;
+    await expect(storedZone(low)).resolves.toBe(tokyo);
+    await expect(storedZone(high)).resolves.toBe(tokyo);
+  });
 
   it('stamps new rows with the profile zone and falls back without a profile', async () => {
     const { ownerId, accountId } = await createOwner(tokyo);

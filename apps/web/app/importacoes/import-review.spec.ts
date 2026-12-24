@@ -51,6 +51,7 @@ const batch: ImportBatch = {
   currencyCode: 'BRL',
   currencyMinorUnitScale: 2,
   discardedAt: null,
+  reversedAt: null,
   document: null,
   failureCode: null,
   fileName: 'extrato.csv',

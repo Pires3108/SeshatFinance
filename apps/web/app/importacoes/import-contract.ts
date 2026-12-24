@@ -65,6 +65,7 @@ const statuses = new Set([
   'validating',
   'preview',
   'confirmed',
+  'reversed',
   'failed',
   'discarded',
 ]);

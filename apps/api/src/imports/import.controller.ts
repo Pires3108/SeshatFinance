@@ -132,7 +132,7 @@ const pageSchema = z.object({
 
 type PageRequest = z.infer<typeof pageSchema>;
 
-const versionSchema = z.number().int().min(1).max(2_147_483_647);
+export const versionSchema = z.number().int().min(1).max(2_147_483_647);
 const versionBodySchema = z.strictObject({ version: versionSchema });
 type VersionBody = z.infer<typeof versionBodySchema>;
 /**
@@ -252,6 +252,12 @@ const batchProperties: Record<string, SchemaObject> = {
     nullable: true,
     type: 'string',
   },
+  reversedAt: {
+    description: 'When the confirmed batch was reversed; null otherwise.',
+    format: 'date-time',
+    nullable: true,
+    type: 'string',
+  },
   version: {
     description:
       'Staging version: send it back to edit, exclude, include or confirm.',
@@ -259,7 +265,7 @@ const batchProperties: Record<string, SchemaObject> = {
     type: 'integer',
   },
 };
-const batchSchema: SchemaObject = {
+export const batchSchema: SchemaObject = {
   description:
     'An import batch. Staged rows never affect balances before confirmation.',
   properties: batchProperties,
@@ -574,6 +580,7 @@ export type ImportBatchResponse = Readonly<{
   updatedAt: string;
   discardedAt: string | null;
   confirmedAt: string | null;
+  reversedAt: string | null;
   version: number;
 }>;
 
@@ -794,7 +801,7 @@ export class ImportController {
         }),
       );
     } catch (error) {
-      throw mapError(error);
+      throw mapImportError(error);
     }
   }
 
@@ -867,7 +874,7 @@ export class ImportController {
             : mappingResponse(result.suggestedMapping),
       };
     } catch (error) {
-      throw mapError(error);
+      throw mapImportError(error);
     }
   }
 
@@ -933,7 +940,7 @@ export class ImportController {
         summary: mapSummary(details.summary),
       };
     } catch (error) {
-      throw mapError(error);
+      throw mapImportError(error);
     }
   }
 
@@ -961,7 +968,7 @@ export class ImportController {
         }),
       );
     } catch (error) {
-      throw mapError(error);
+      throw mapImportError(error);
     }
   }
 
@@ -1039,7 +1046,7 @@ export class ImportController {
         }),
       );
     } catch (error) {
-      throw mapError(error);
+      throw mapImportError(error);
     }
   }
 
@@ -1159,7 +1166,7 @@ export class ImportController {
         }),
       );
     } catch (error) {
-      throw mapError(error);
+      throw mapImportError(error);
     }
   }
 
@@ -1210,7 +1217,7 @@ export class ImportController {
         skippedCount: result.skippedCount,
       };
     } catch (error) {
-      throw mapError(error);
+      throw mapImportError(error);
     }
   }
 
@@ -1232,7 +1239,7 @@ export class ImportController {
         }),
       );
     } catch (error) {
-      throw mapError(error);
+      throw mapImportError(error);
     }
   }
 
@@ -1269,6 +1276,7 @@ export function mapBatch(batch: ImportBatch): ImportBatchResponse {
     id: value.id,
     mapping: value.mapping === null ? null : mappingResponse(value.mapping),
     mappingTemplateId: value.mappingTemplateId,
+    reversedAt: value.reversedAt?.toISOString() ?? null,
     status: value.status,
     totals: { ...value.totals },
     updatedAt: value.updatedAt.toISOString(),
@@ -1378,7 +1386,7 @@ const confirmationRefusals: Readonly<
   ],
 };
 
-function mapError(error: unknown): Error {
+export function mapImportError(error: unknown): Error {
   const idempotencyError = mapIdempotencyError(error);
   if (idempotencyError !== undefined) return idempotencyError;
   if (error instanceof ImportFileTooLargeError) return importFileTooLarge();
