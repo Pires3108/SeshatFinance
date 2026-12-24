@@ -39,3 +39,4 @@ O status de uma decisão não comprova a conclusão da implementação. As evid�
 - [ADR-062 — Exportação assíncrona, expiração e download](0062-exportacao-assincrona-e-download.md)
 - [ADR-065 — Lista e encerramento de sessões](0065-lista-e-encerramento-de-sessoes.md)
 - [ADR-067 — Central de notificações: marca, entrega e preferências](0067-central-de-notificacoes.md)
+- [ADR-068 — Gatilhos das notificações](0068-gatilhos-das-notificacoes.md)

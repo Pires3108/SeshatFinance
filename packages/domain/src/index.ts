@@ -622,6 +622,7 @@ export {
   notificationTriggers,
   notificationTypeOf,
   notificationTypes,
+  silentNotificationPreferences,
   type EnabledNotificationTypes,
   type Notification,
   type NotificationMark,
@@ -634,3 +635,13 @@ export {
   type NotificationTrigger,
   type NotificationType,
 } from './notifications/notification.js';
+export {
+  goalDeadlineCondition,
+  invoiceNotificationTriggers,
+  isWithinNotificationLead,
+  negativeBalanceCondition,
+  NOTIFICATION_LEAD_DAYS,
+  notificationConditionStates,
+  obligationNotificationTrigger,
+  type NotificationConditionState,
+} from './notifications/notification-conditions.js';

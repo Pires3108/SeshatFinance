@@ -289,6 +289,7 @@ export {
   type TimeZoneChangeScope,
   type UpdateOwnUserProfileCommand,
   type UserProfile,
+  type UserDirectoryReader,
   type UserProfileRepository,
   type UserTimeZoneChange,
 } from './users/update-own-user-profile.js';
@@ -465,6 +466,8 @@ export {
   type CardInvoiceInstallment,
   type CardInvoiceInstallmentReader,
   type CardInvoicePurchaseReader,
+  type CardInvoiceDateReader,
+  type CardInvoiceReference,
   type CardInvoiceRepository,
   type CardInvoiceView,
   type CardInvoiceStateView,
@@ -595,6 +598,7 @@ export {
   type GoalDetailsInput,
   type GoalLifecycleAction,
   type GoalQuoteSource,
+  type GoalDeadlineReader,
   type GoalRepository,
   type GoalShareInput,
   type GoalView,
@@ -983,6 +987,25 @@ export {
   type RecordedNotificationMark,
   type RecordNotificationTriggerCommand,
 } from './notifications/deliver-notification.js';
+export {
+  EvaluateAllNotificationTriggersUseCase,
+  EvaluateNotificationTriggersUseCase,
+  MAX_FAILED_LAUNCH_RUNS,
+  type AllNotificationTriggersResult,
+  type NotificationTriggerFailures,
+  type NotificationTriggerRepository,
+  type NotificationTriggerResult,
+  type OpenNotificationMark,
+} from './notifications/evaluate-notification-triggers.js';
+export {
+  CardInvoiceConditionSource,
+  GoalDeadlineConditionSource,
+  NegativeBalanceConditionSource,
+  ObligationConditionSource,
+  OVERDUE_DETECTION_DAYS,
+  type NotificationCondition,
+  type NotificationConditionSource,
+} from './notifications/notification-condition-sources.js';
 export {
   NOTIFICATION_DELIVERY_TRANSACTION_LIMITS,
   notificationDeliveryJob,

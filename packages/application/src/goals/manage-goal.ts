@@ -79,6 +79,19 @@ export interface GoalRepository {
   ): Promise<Goal | null>;
 }
 
+/**
+ * Active goals by deadline (US-087), without the limit of the goal list. Ids
+ * only, so a goal that cannot be restored does not hide the others.
+ */
+export interface GoalDeadlineReader {
+  /** Active goals with a deadline from `from` to `to`, inclusive. */
+  listActiveIdsWithDeadlineBetween(
+    ownerId: string,
+    from: CivilDate,
+    to: CivilDate,
+  ): Promise<readonly string[]>;
+}
+
 /** Account facts the Goals module reads through the Accounts public API. */
 export type GoalAccountView = Readonly<{
   id: string;

@@ -31,9 +31,17 @@ import { JobHandlerRegistry } from './jobs/job-handler-registry.js';
 import { reportJobQueue } from './jobs/job-queue-report.js';
 import { JobWorker } from './jobs/job-worker.js';
 import { deliverNotificationHandler } from './notifications/deliver-notification-handler.js';
+import { NotificationLoop } from './notifications/notification-loop.js';
 import { maintainNotifications } from './notifications/notification-maintenance.js';
+import {
+  checkNotificationTriggers,
+  createNotificationTriggers,
+} from './notifications/notification-triggers.js';
 
 const retentionCheckIntervalMs = 60 * 60 * 1000;
+const notificationCheckIntervalMs = 60 * 60 * 1000;
+/** Above the statement limit below, so a blocked statement ends first. */
+const notificationStopLimitMs = 20_000;
 /**
  * Every queue statement is short. The sum stays below the 20 s between lease
  * renewals, so a blocked renewal ends before the next one is due.
@@ -41,6 +49,15 @@ const retentionCheckIntervalMs = 60 * 60 * 1000;
 const jobQueueWaitLimits = {
   connectionTimeoutMs: 5_000,
   responseTimeoutMs: 12_000,
+  statementTimeoutMs: 10_000,
+};
+
+/**
+ * No response limit: it would hand a connection that is still busy back to
+ * the pool in the middle of a transaction (ADR-067).
+ */
+const notificationWaitLimits = {
+  connectionTimeoutMs: 5_000,
   statementTimeoutMs: 10_000,
 };
 
@@ -90,8 +107,13 @@ export async function bootstrap(): Promise<void> {
     new PrismaImportBatchRepository(prisma),
     clock,
   );
-  // ADR-067: delivery by job, plus hourly recovery and 90-day purge.
-  const notifications = new PrismaNotificationRepository(prisma);
+  // ADR-067: delivery by job, plus hourly recovery and 90-day purge. The
+  // statements of this client are limited, so none can stop the hourly work.
+  const notificationClient = createPrismaClient(
+    databaseUrl,
+    notificationWaitLimits,
+  );
+  const notifications = new PrismaNotificationRepository(notificationClient);
   const notificationDelivery = new DeliverPendingNotificationUseCase(
     notifications,
     clock,
@@ -105,6 +127,12 @@ export async function bootstrap(): Promise<void> {
   const notificationPurge = new PurgeExpiredNotificationsUseCase(
     notifications,
     clock,
+  );
+  // ADR-068: the triggers of ADR-054, user by user.
+  const notificationTriggers = createNotificationTriggers(
+    notificationClient,
+    clock,
+    identifiers,
   );
   // ADR-053: the claim loop must not hang on the database, so it has its own
   // connections with short limits. The hourly work keeps the unlimited ones.
@@ -164,11 +192,6 @@ export async function bootstrap(): Promise<void> {
       process.stderr.write('Import staging purge failed.\n');
     }
     try {
-      await maintainNotifications(notificationRecovery, notificationPurge, log);
-    } catch {
-      process.stderr.write('Notification maintenance failed.\n');
-    }
-    try {
       await finishedJobPurge.execute();
       const summary = await jobQueueSummary.execute();
       reportJobQueue(summary, clock.now()).forEach(log);
@@ -178,10 +201,35 @@ export async function bootstrap(): Promise<void> {
       running = false;
     }
   };
+  const notificationLoop = new NotificationLoop(
+    async (shouldStop): Promise<void> => {
+      try {
+        await checkNotificationTriggers(notificationTriggers, log, shouldStop);
+      } catch {
+        process.stderr.write('Notification trigger check failed.\n');
+      }
+      if (shouldStop()) return;
+      try {
+        await maintainNotifications(
+          notificationRecovery,
+          notificationPurge,
+          log,
+          shouldStop,
+        );
+      } catch {
+        process.stderr.write('Notification maintenance failed.\n');
+      }
+    },
+    {
+      intervalMs: notificationCheckIntervalMs,
+      stopLimitMs: notificationStopLimitMs,
+    },
+  );
   void checkRetention();
   const interval = setInterval((): void => {
     void checkRetention();
   }, retentionCheckIntervalMs);
+  notificationLoop.start();
   jobWorker.start();
   // ADR-062: exports run apart, so they never delay the other jobs.
   const exports = startExports({
@@ -198,12 +246,18 @@ export async function bootstrap(): Promise<void> {
 
   const shutdown = (): void => {
     clearInterval(interval);
-    // Liveness stays up while the current job drains.
-    void Promise.all([jobWorker.stop(), exports.stop()]).then((stopped) => {
+    // Liveness stays up while the current jobs and notification run drain.
+    void Promise.all([
+      jobWorker.stop(),
+      exports.stop(),
+      notificationLoop.stop(),
+    ]).then((stopped): void => {
+      // Their writes are atomic and repeatable, so exiting is safe.
       if (stopped.includes(false)) process.exit(1);
       server.close((error): void => {
         process.exitCode = error === undefined ? 0 : 1;
         void queueClient.$disconnect();
+        void notificationClient.$disconnect();
         void prisma.$disconnect();
       });
     });

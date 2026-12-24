@@ -57,6 +57,9 @@ const treatments: Readonly<Record<string, Treatment>> = {
   ExportFileChunk: { excluded: 'temporary encrypted export file (ADR-062)' },
   NotificationMark: { excluded: 'technical control of notices (ADR-067)' },
   Notification: { excluded: 'notice kept for 90 days, not a record (ADR-067)' },
+  NotificationLaunchOwner: {
+    excluded: 'technical control of the first check (ADR-068)',
+  },
   NotificationPreferences: { excluded: 'setting of the notices (ADR-067)' },
   NotificationPreferenceChange: { excluded: 'audit (ADR-067)' },
   UserSession: { excluded: 'session secret' },
