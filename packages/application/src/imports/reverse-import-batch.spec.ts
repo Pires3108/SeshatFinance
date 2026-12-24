@@ -15,6 +15,7 @@ import {
   IMPORT_REVERSAL_DEPENDENCY_LIMIT,
   ImportBatchNotReversibleError,
   ImportReversalBlockedError,
+  ImportReversalConfirmationError,
   ReverseImportBatchUseCase,
   type ImportedEntry,
   type ImportReversalInspection,
@@ -49,8 +50,10 @@ function confirmedBatch(): ImportBatch {
 const entry = (
   id: string,
   state: ImportedEntry['state'] = 'active',
+  edited = false,
 ): ImportedEntry => ({
   description: `Synthetic ${id}`,
+  edited,
   id,
   occurredOn: '2026-11-30',
   state,
@@ -108,6 +111,9 @@ class ReversalStore implements ImportReversalRepository {
     const remaining = this.entries.filter(
       (item) => item.state !== 'eliminated',
     );
+    if (remaining.length !== write.confirmedCount) {
+      return Promise.reject(new ImportReversalConfirmationError());
+    }
     for (const event of write.auditEvents(remaining.map(({ id }) => id))) {
       const { action, resourceId, resourceType } = event.toSnapshot();
       this.audited.push(`${action} ${resourceType} ${resourceId}`);
@@ -145,6 +151,7 @@ describe('import batch reversal (US-080, RF-080)', () => {
   const reverse = (
     change: Partial<{
       actorId: string;
+      confirmedCount: number;
       version: number;
       idempotencyKey: string;
     }> = {},
@@ -162,6 +169,7 @@ describe('import batch reversal (US-080, RF-080)', () => {
     ).execute({
       actorId: ownerId,
       batchId,
+      confirmedCount: 3,
       idempotencyKey: key,
       version: 4,
       ...change,
@@ -180,6 +188,35 @@ describe('import batch reversal (US-080, RF-080)', () => {
       },
       reversible: true,
     });
+  });
+
+  it('counts the edited entries that would be withdrawn, not the eliminated ones', async () => {
+    expect((await impact()).entries.editedCount).toBe(0);
+    store.entries = [
+      entry('t-1', 'active', true),
+      entry('t-2', 'archived'),
+      entry('t-3', 'trashed', true),
+      entry('t-4', 'eliminated', true),
+    ];
+    expect((await impact()).entries).toMatchObject({
+      editedCount: 2,
+      toReverse: 3,
+    });
+  });
+
+  it('refuses a count that is not the entries to withdraw and keeps the key free', async () => {
+    for (const confirmedCount of [0, 2, 4]) {
+      await expect(reverse({ confirmedCount })).rejects.toBeInstanceOf(
+        ImportReversalConfirmationError,
+      );
+    }
+    expect(store.writes).toEqual([]);
+    expect(store.audited).toEqual([]);
+    expect(await reverse()).toMatchObject({ reversedCount: 3 });
+    // The confirmed count is part of the request that a retry must repeat.
+    await expect(reverse({ confirmedCount: 2 })).rejects.toBeInstanceOf(
+      IdempotencyConflictError,
+    );
   });
 
   it('lists each dependency with its entry, or none for the account balance', async () => {

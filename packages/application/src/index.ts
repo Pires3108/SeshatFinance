@@ -946,6 +946,7 @@ export {
   IMPORT_REVERSAL_DEPENDENCY_LIMIT,
   ImportBatchNotReversibleError,
   ImportReversalBlockedError,
+  ImportReversalConfirmationError,
   parseImportReversalResponse,
   REVERSE_IMPORT_BATCH_OPERATION,
   ReverseImportBatchUseCase,

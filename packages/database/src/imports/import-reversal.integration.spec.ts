@@ -18,6 +18,7 @@ import {
   ImportBatchNotFoundError,
   ImportBatchNotReversibleError,
   ImportReversalBlockedError,
+  ImportReversalConfirmationError,
   LinkedRefundConflictError,
   LinkedRefundUnavailableError,
   RecordLinkedRefundUseCase,
@@ -63,6 +64,8 @@ type Confirmed = Readonly<{
   accountId: string;
   batchId: string;
   version: number;
+  /** Entries recorded by the confirmation. */
+  confirmedCount: number;
   /** Entry id by staged row number. */
   entry: (rowNumber: number) => string;
 }>;
@@ -234,6 +237,7 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
     return {
       accountId,
       batchId: batch.id,
+      confirmedCount: entries.length,
       entry: (rowNumber) => {
         const description = rows.find(
           (row) => row.rowNumber === rowNumber,
@@ -261,6 +265,7 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
     batch: Confirmed,
     change: Partial<{
       actorId: string;
+      confirmedCount: number;
       idempotencyKey: string;
       version: number;
       repository: Pick<ImportReversalRepository, 'reverseAtomically'>;
@@ -276,6 +281,7 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
     ).execute({
       actorId: change.actorId ?? ownerId,
       batchId: batch.batchId,
+      confirmedCount: change.confirmedCount ?? batch.confirmedCount,
       idempotencyKey: change.idempotencyKey ?? randomUUID(),
       version: change.version ?? batch.version,
     });
@@ -541,6 +547,8 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
       entries: {
         active: 2,
         archived: 1,
+        // Archiving and trashing are not edits.
+        editedCount: 0,
         eliminated: 1,
         toReverse: 4,
         totalCount: 5,
@@ -549,7 +557,16 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
       reversible: true,
     });
     const key = randomUUID();
-    const result = await reverse(batch, { idempotencyKey: key });
+    // The whole batch has five entries, but one is already eliminated.
+    const untouched = await state(batch);
+    await expect(
+      reverse(batch, { confirmedCount: 5, idempotencyKey: key }),
+    ).rejects.toBeInstanceOf(ImportReversalConfirmationError);
+    expect(await state(batch)).toEqual(untouched);
+    const result = await reverse(batch, {
+      confirmedCount: 4,
+      idempotencyKey: key,
+    });
     const reversedAt = now;
     expect(result).toMatchObject({
       alreadyEliminatedCount: 1,
@@ -607,7 +624,10 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
 
     // The retry returns the original result; nothing is written again.
     const after = await state(batch);
-    const retry = await reverse(batch, { idempotencyKey: key });
+    const retry = await reverse(batch, {
+      confirmedCount: 4,
+      idempotencyKey: key,
+    });
     expect(retry.batch.toSnapshot()).toEqual(result.batch.toSnapshot());
     expect(retry.reversedCount).toBe(4);
     await expect(
@@ -706,8 +726,79 @@ describe('Import batch reversal in PostgreSQL (US-080, INV-033, INV-034)', () =>
       prisma()
         .$executeRaw`INSERT INTO transaction_tags (transaction_id, tag_id, owner_id) VALUES (${entry.id}::uuid, ${randomUUID()}::uuid, ${ownerId}::uuid)`,
     ]);
-    expect(await impact(batch)).toMatchObject({ reversible: true });
+    expect(await impact(batch)).toMatchObject({
+      entries: { editedCount: 1, toReverse: 2 },
+      reversible: true,
+    });
     expect(await reverse(batch)).toMatchObject({ reversedCount: 2 });
+  });
+
+  it('RN-042: edited amounts, dates and descriptions are counted once per entry and withdrawn too', async () => {
+    const rows = [1, 2, 3, 4, 5].map((rowNumber) => ({
+      amount: '-10.00',
+      date: `2026-11-1${String(rowNumber)}`,
+      description: `Synthetic edit ${String(rowNumber)}`,
+      rowNumber,
+    }));
+    const batch = await imported({ rows });
+    const edit = async (
+      rowNumber: number,
+      values: Partial<{
+        amount: string;
+        description: string;
+        observations: string;
+        occurredAt: Date;
+      }>,
+    ): Promise<void> => {
+      const repository = transactions();
+      const entry = await prisma().transaction.findUniqueOrThrow({
+        where: { id: batch.entry(rowNumber) },
+      });
+      tick();
+      await new UpdateOwnedTransactionUseCase(
+        repository,
+        repository,
+        new PrismaAccountRepository(prisma()),
+        clock,
+        identifiers,
+      ).execute({
+        actorId: ownerId,
+        amount: '10.00',
+        description: entry.description ?? '',
+        expectedVersion: entry.version,
+        kind: 'expense',
+        occurredAt: entry.occurredAt,
+        transactionId: entry.id,
+        ...values,
+      });
+    };
+    await edit(1, { amount: '11.00' });
+    await edit(1, { amount: '12.00', description: 'Synthetic twice' });
+    await edit(2, { occurredAt: new Date('2026-11-20T15:00:00.000Z') });
+    await edit(3, { description: 'Synthetic renamed' });
+    // Notes and classification leave the imported facts alone.
+    await edit(4, { observations: 'Synthetic note' });
+    const category = randomUUID();
+    await prisma().transactionRevision.create({
+      data: {
+        actorId: ownerId,
+        after: { categoryId: category },
+        before: { categoryId: null },
+        id: randomUUID(),
+        newVersion: 99,
+        occurredAt: now,
+        ownerId,
+        previousVersion: 98,
+        transactionId: batch.entry(5),
+      },
+    });
+    expect(await balance(batch.accountId)).toBe('948.00');
+    expect(await impact(batch)).toMatchObject({
+      entries: { editedCount: 3, toReverse: 5 },
+      reversible: true,
+    });
+    expect(await reverse(batch)).toMatchObject({ reversedCount: 5 });
+    expect(await balance(batch.accountId)).toBe('1000.00');
   });
 
   it('INV-034: a refund blocks until its entry is in the trash, and cannot come back after the reversal', async () => {

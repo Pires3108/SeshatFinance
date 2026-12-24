@@ -128,9 +128,9 @@ const pageSchema = z.object({
 
 type PageRequest = z.infer<typeof pageSchema>;
 
-const versionSchema = z.number().int().min(1).max(2_147_483_647);
-export const versionBodySchema = z.strictObject({ version: versionSchema });
-export type VersionBody = z.infer<typeof versionBodySchema>;
+export const versionSchema = z.number().int().min(1).max(2_147_483_647);
+const versionBodySchema = z.strictObject({ version: versionSchema });
+type VersionBody = z.infer<typeof versionBodySchema>;
 /**
  * Values are validated by the Domain and come back as row errors; the
  * limits here only bound the request. Amounts are decimal strings, never
@@ -428,7 +428,7 @@ const confirmationProperties: Record<string, SchemaObject> = {
     type: 'integer',
   },
 };
-export const versionBodyOpenApi: SchemaObject = {
+const versionBodyOpenApi: SchemaObject = {
   properties: { version: { minimum: 1, type: 'integer' } },
   required: ['version'],
   type: 'object',
