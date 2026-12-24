@@ -23,6 +23,16 @@ Os layouts foram documentados a partir de arquivos reais mascarados. Essa docume
 
 Cada modelo tem uma versão inteira, que sobe a cada layout novo. O lote guarda o modelo, a versão, a situação, os sinais encontrados e o resultado da conferência, sempre como códigos e números de linha, nunca como texto do arquivo.
 
+### Cobertura por instituição
+
+| Instituição  | Conta             | Cartão                       | Investimento  |
+| ------------ | ----------------- | ---------------------------- | ------------- |
+| Inter        | CSV e PDF         | Não suportado                | Não suportado |
+| Nubank       | OFX e PDF         | Fatura em CSV e OFX; PDF não | Não suportado |
+| Mercado Pago | PDF; CSV/XLSX não | Não suportado                | Não suportado |
+
+"Não suportado" quer dizer que não há layout documentado e que nenhum modelo é aplicado. O arquivo passa pela leitura genérica: CSV e XLSX pelo mapeamento manual, PDF só pelo que está impresso (ADR-056) e OFX pelo formato padrão. Na fatura do Nubank, estorno, parcela e total também não têm layout documentado e vão para revisão. O extrato de investimento não gera aplicações nem posições (ADR-044).
+
 ### Detecção
 
 O arquivo é reconhecido por sinais dele mesmo: nome da instituição, título do extrato, campos do cabeçalho, títulos das colunas e formato dos valores. O nome do arquivo não conta. O nome da instituição só conta onde o layout o imprime, para que um Pix enviado a um banco não seja confundido com um extrato dele.
@@ -42,6 +52,9 @@ O arquivo é reconhecido por sinais dele mesmo: nome da instituição, título d
 
 Em dois dos PDFs, o texto extraído mostra valores em linhas diferentes das descrições. O valor pertence ao lançamento quando está na mesma linha. Fora dela, a ordem só é aceita se a quantidade for a mesma **e** a aritmética comprovar: o saldo corrente e o do dia ou o final, ou o total do bloco. Sem a prova, a linha fica sem valor (`ambiguous_amount`).
 
+- No Inter, nada impresso antes do lançamento mais antigo comprova o valor dele. Fora da linha, ele só é aceito quando todos os outros da página estão comprovados.
+- No Nubank, o total do bloco comprova o **conjunto** de valores, não a ordem deles. Se dois valores de um bloco trocassem de linha, a soma seria a mesma. Por isso essas linhas têm confiança `medium`, nunca `high`.
+
 ### Conferência com os saldos impressos
 
 Os saldos por linha e por dia, os totais de bloco e os do período são comparados com o que foi lido, em centavos inteiros. O resultado é `matched`, `mismatched`, com até 50 linhas a conferir, ou `unavailable`, quando o arquivo não imprime o necessário. Uma divergência avisa e reduz a confiança das linhas do PDF, mas não bloqueia a confirmação. Se o saldo indica a direção contrária à do valor, a linha recebe `ambiguous_sign`, que bloqueia.
@@ -54,6 +67,8 @@ Os saldos por linha e por dia, os totais de bloco e os do período são comparad
 - Título com nome de total, saldo, parcela ou estorno num débito recebe `card_entry_unclear`.
 - Os três bloqueiam a confirmação até o titular decidir. Nenhum layout validado mostra estorno, parcela ou total, por isso o modelo não os interpreta.
 - A fatura só entra numa conta do tipo cartão de crédito. Em outra, o lote falha com `card_account_required`: a despesa seria contada na compra e de novo no pagamento da fatura.
+- **Recusar o modelo não desfaz essas regras.** O OFX declara que é uma fatura: a conta de cartão é exigida e os bloqueios valem com o modelo aplicado, recusado ou de layout alterado. O CSV só se parece com uma fatura: sem o modelo, também quando a API recebe `mapping` ou `templateId`, nenhuma linha recebe direção (`ambiguous_sign`) e a conta de cartão não é exigida.
+- **Limitação:** as linhas são comparadas com as movimentações da conta, não com as compras registradas em Cartões (ADR-038). A mesma compra pode ficar registrada nos dois lugares. A prévia da fatura avisa; a solução definitiva depende do product owner.
 
 ### O que fica fora
 
