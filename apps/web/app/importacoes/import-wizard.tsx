@@ -182,6 +182,8 @@ export function ImportWizard(): ReactNode {
    * response asked for in an earlier visit must not touch the screen.
    */
   const visitRef = useRef(0);
+  /** Counts mapping changes and sends: a template saved before one is late. */
+  const draftRevisionRef = useRef(0);
   /** Only the latest rows request of a visit may change the preview. */
   const rowsRequestRef = useRef(0);
   const inactiveRef = useRef<ReadonlyMap<string, Account>>(new Map());
@@ -315,6 +317,11 @@ export function ImportWizard(): ReactNode {
     setInspecting(false);
   }
 
+  function replaceDraft(next: MappingDraft | null): void {
+    draftRevisionRef.current += 1;
+    setDraft(next);
+  }
+
   function chooseFile(next: File | null): void {
     beginVisit();
     newAttempt();
@@ -322,7 +329,7 @@ export function ImportWizard(): ReactNode {
     setFile(next);
     setChooseError(next === null ? null : fileProblem(next));
     setInspection(null);
-    setDraft(null);
+    replaceDraft(null);
     setIssues([]);
     setAppliedTemplate(null);
     setTemplateFeedback(null);
@@ -383,7 +390,7 @@ export function ImportWizard(): ReactNode {
       setAppliedTemplate(null);
       setTemplateFeedback(null);
       if (data.mappingApplicable) {
-        setDraft(
+        replaceDraft(
           draftFromMapping(
             data.suggestedMapping,
             data.format === 'xlsx' ? (data.sheets[0]?.name ?? null) : null,
@@ -391,7 +398,7 @@ export function ImportWizard(): ReactNode {
         );
         void loadTemplates();
       } else {
-        setDraft(null);
+        replaceDraft(null);
       }
       setPhase('mapping');
     } catch {
@@ -403,7 +410,7 @@ export function ImportWizard(): ReactNode {
 
   function changeDraft(next: MappingDraft): void {
     newAttempt();
-    setDraft(next);
+    replaceDraft(next);
     setIssues([]);
     setAppliedTemplate(null);
     setTemplateFeedback(null);
@@ -422,7 +429,7 @@ export function ImportWizard(): ReactNode {
       return;
     }
     newAttempt();
-    setDraft(applied.draft);
+    replaceDraft(applied.draft);
     setIssues([]);
     setAppliedTemplate(template);
     setTemplateFeedback({
@@ -444,6 +451,9 @@ export function ImportWizard(): ReactNode {
     }
     setSavingTemplate(true);
     setTemplateFeedback(null);
+    const visit = visitRef.current;
+    const revision = draftRevisionRef.current;
+    const left = (): boolean => visit !== visitRef.current;
     try {
       const response = await fetch('/api/import-mapping-templates', {
         body: JSON.stringify({
@@ -457,37 +467,45 @@ export function ImportWizard(): ReactNode {
       });
       if (expire(response.status)) return false;
       if (!response.ok) {
-        setTemplateFeedback({
-          kind: 'error',
-          text: importErrorMessage(
-            'template',
-            response.status,
-            await publicErrorCode(response),
-          ),
-        });
+        const code = await publicErrorCode(response);
+        if (!left())
+          setTemplateFeedback({
+            kind: 'error',
+            text: importErrorMessage('template', response.status, code),
+          });
         return false;
       }
       const created: unknown = await response.json();
       if (!isTemplate(created)) {
+        if (left()) return false;
         setTemplateFeedback({
           kind: 'error',
           text: importErrorMessage('template', 503),
         });
         return false;
       }
-      setTemplates((items) => [...items, created]);
-      setAppliedTemplate(created);
-      newAttempt();
+      // The list may have been read again meanwhile, with the new template.
+      setTemplates((items) => [
+        ...items.filter((item) => item.id !== created.id),
+        created,
+      ]);
+      if (left()) return true;
+      // The template holds the mapping as it was when the save started.
+      if (revision === draftRevisionRef.current) {
+        setAppliedTemplate(created);
+        newAttempt();
+      }
       setTemplateFeedback({
         kind: 'success',
         text: `Modelo “${created.name}” salvo.`,
       });
       return true;
     } catch {
-      setTemplateFeedback({
-        kind: 'error',
-        text: importErrorMessage('template', 503),
-      });
+      if (!left())
+        setTemplateFeedback({
+          kind: 'error',
+          text: importErrorMessage('template', 503),
+        });
       return false;
     } finally {
       setSavingTemplate(false);
@@ -596,6 +614,7 @@ export function ImportWizard(): ReactNode {
     form.append('file', file, file.name);
     const key = uploadKeyRef.current ?? crypto.randomUUID();
     uploadKeyRef.current = key;
+    draftRevisionRef.current += 1;
     setUploading(true);
     const visit = visitRef.current;
     const left = (): boolean => visit !== visitRef.current;

@@ -1237,20 +1237,25 @@ async function changeLifecycle(
   expect(response.ok()).toBe(true);
 }
 
-/** Uploads the synthetic statement through the screen, up to the preview. */
-async function uploadThroughScreen(
-  page: Page,
-  accountId: string,
-  fileName: string,
-): Promise<{ id: string; version: number }> {
-  await page.goto('/importacoes');
-  await page.getByLabel('Conta', { exact: true }).selectOption(accountId);
+/** Chooses the synthetic statement and asks for its analysis. */
+async function analyzeStatement(page: Page, fileName: string): Promise<void> {
   await page.getByLabel('Arquivo do extrato').setInputFiles({
     name: fileName,
     mimeType: 'text/csv',
     buffer: Buffer.from(reversalCsv, 'utf8'),
   });
   await page.getByRole('button', { name: 'Analisar arquivo' }).click();
+}
+
+/** Analyzes the synthetic statement and maps it, ready to be sent. */
+async function mapThroughScreen(
+  page: Page,
+  accountId: string,
+  fileName: string,
+): Promise<void> {
+  await page.goto('/importacoes');
+  await page.getByLabel('Conta', { exact: true }).selectOption(accountId);
+  await analyzeStatement(page, fileName);
   await page
     .getByLabel('Data (obrigatório)')
     .selectOption({ label: 'Coluna A – Quando' });
@@ -1266,6 +1271,15 @@ async function uploadThroughScreen(
   await page
     .getByLabel('Formato da data')
     .selectOption({ label: 'dd/mm/aaaa' });
+}
+
+/** Uploads the synthetic statement through the screen, up to the preview. */
+async function uploadThroughScreen(
+  page: Page,
+  accountId: string,
+  fileName: string,
+): Promise<{ id: string; version: number }> {
+  await mapThroughScreen(page, accountId, fileName);
   const uploaded = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === '/api/imports' &&
@@ -2225,4 +2239,107 @@ test('the history explains failed and discarded imports and an account that is n
   await expectNoOverflow(page);
   await page.getByRole('button', { name: 'Voltar às importações' }).click();
   await expect(choice).toHaveValue(activeId);
+});
+
+/** Saves the mapping on screen as a template, holding the answer. */
+async function saveTemplateHeld(
+  page: Page,
+  name: string,
+): Promise<{ release: () => Promise<void> }> {
+  const answer = gate();
+  const stored = gate();
+  await page.route('**/api/import-mapping-templates', async (route) => {
+    if (route.request().method() !== 'POST') {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    stored.open();
+    await answer.opened;
+    await route.fulfill({ response });
+  });
+  await page.getByRole('button', { name: 'Salvar como modelo' }).click();
+  await page.getByLabel('Nome do modelo').fill(name);
+  await page.getByRole('button', { name: 'Salvar modelo' }).click();
+  await expect(page.getByRole('button', { name: 'Salvando…' })).toBeDisabled();
+  await stored.opened;
+  return {
+    release: async () => {
+      const arrived = page.waitForResponse(
+        (response) =>
+          response.url().endsWith('/api/import-mapping-templates') &&
+          response.request().method() === 'POST',
+      );
+      answer.open();
+      const response = await arrived;
+      expect(response.status()).toBe(201);
+      await response.finished();
+    },
+  };
+}
+
+test('a template saved before a column changed does not replace the mapping that is sent', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta do modelo atrasado');
+  await signIn(context);
+  await mapThroughScreen(page, accountId, 'modelo-atrasado.csv');
+  const save = await saveTemplateHeld(page, 'Modelo atrasado');
+  await page
+    .getByLabel('Descrição (obrigatório)')
+    .selectOption({ label: 'Coluna D – Codigo' });
+  await save.release();
+  await expect(page.getByText('Modelo “Modelo atrasado” salvo.')).toBeVisible();
+  await expect(page.getByLabel('Modelo salvo')).toContainText(
+    'Modelo atrasado',
+  );
+  await expect(page.getByText('Mapeamento do modelo')).toHaveCount(0);
+
+  const uploaded = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === '/api/imports' &&
+      response.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  expect(await (await uploaded).json()).toMatchObject({
+    mapping: { columns: { description: 3 } },
+    mappingTemplateId: null,
+  });
+  await expect(
+    page
+      .getByRole('table', { name: /Linhas da prévia/u })
+      .getByRole('row')
+      .nth(1),
+  ).toContainText('R1');
+});
+
+test('a template saved for a file that was replaced is listed once and not applied', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta do arquivo trocado');
+  await signIn(context);
+  await mapThroughScreen(page, accountId, 'primeiro.csv');
+  const save = await saveTemplateHeld(page, 'Modelo do primeiro arquivo');
+  await analyzeStatement(page, 'segundo.csv');
+  const option = page
+    .getByLabel('Modelo salvo')
+    .getByRole('option', { name: 'Modelo do primeiro arquivo' });
+  await expect(option).toHaveCount(1);
+  await save.release();
+  // The save is over once a new one can start.
+  await page.getByRole('button', { name: 'Salvar como modelo' }).click();
+  await page.getByLabel('Nome do modelo').fill('Outro modelo');
+  await expect(
+    page.getByRole('button', { name: 'Salvar modelo' }),
+  ).toBeEnabled();
+  await expect(option).toHaveCount(1);
+  await expect(page.getByText('Mapeamento do modelo')).toHaveCount(0);
+  await expect(page.getByText(/^Modelo “.*” salvo\.$/u)).toHaveCount(0);
+  await expect(page.getByLabel('Data (obrigatório)')).toHaveValue('');
 });
