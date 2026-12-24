@@ -38,7 +38,6 @@ Todos os arquivos de teste são sintéticos e gerados em código. Nenhum extrato
 
 ## Lacunas
 
-- A RN-081 e o limiar de 10% de imagem aguardam confirmação do product owner.
 - O limite por titular não foi testado com mais de uma instância da API, porque ele vale para cada processo.
 - Nenhum teste usa um extrato emitido por banco. A leitura dos modelos reais é da US-079.
 - A detecção de duplicidades não tem cenário próprio em PDF: ela não distingue o formato e está coberta na matriz da Sprint 12.

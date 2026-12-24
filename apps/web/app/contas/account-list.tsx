@@ -20,6 +20,7 @@ import {
   typeLabel,
 } from '../accounts/account-presentation';
 import { loadAccountGoalImpact } from '../metas/goal-impact-panel';
+import { NotificationLink } from '../notificacoes/notification-link';
 
 const filters: readonly { value: Lifecycle; label: string }[] = [
   { value: 'active', label: 'Ativas' },
@@ -180,7 +181,7 @@ export function AccountList(): ReactNode {
       <a className="skip-link" href="#main-content">
         Pular para o conteúdo
       </a>
-      <header className="site-header">
+      <header className="site-header header-wrap">
         <Link className="brand" href="/">
           Seshat Finance
         </Link>
@@ -190,6 +191,7 @@ export function AccountList(): ReactNode {
         <Link href="/importacoes">Importações</Link>
         <Link href="/entrar">Minha sessão</Link>
         <Link href="/pesquisa">Pesquisar</Link>
+        <NotificationLink />
       </header>
       <main className="accounts-page" id="main-content" tabIndex={-1}>
         <div className="accounts-heading">

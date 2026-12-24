@@ -115,7 +115,7 @@ export function TimeZoneForm({
       <a className="skip-link" href="#main-content">
         Pular para o conteúdo
       </a>
-      <header className="site-header">
+      <header className="site-header header-wrap">
         <Link className="brand" href="/">
           Seshat Finance
         </Link>

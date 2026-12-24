@@ -2,7 +2,13 @@
 
 ## Status
 
-Proposta em 23/12/2026 para a US-077 (SESHAT-93). Detalha a [ADR-052](0052-pdf-e-ocr-na-importacao.md), que decide onde o PDF digital é lido, e segue a [ADR-051](0051-importacao-estruturada.md) no restante. Todo o conteúdo é **definição técnica, não decidida pelo product owner**.
+Aceita em 24/12/2026 para a US-077 (SESHAT-93); proposta em 23/12/2026. Detalha a [ADR-052](0052-pdf-e-ocr-na-importacao.md), que decide onde o PDF digital é lido, e segue a [ADR-051](0051-importacao-estruturada.md) no restante. O product owner aprovou em 24/12/2026:
+
+- a RN-081: o que é ambíguo no PDF nunca é presumido e bloqueia a confirmação;
+- o aviso de imagem a partir de 10% da área da página;
+- os limites de 200 páginas, 15 segundos, uma leitura por vez por processo e uma por titular.
+
+O restante é **definição técnica, não decidida pelo product owner**.
 
 ## Contexto
 
@@ -93,7 +99,7 @@ Cada linha guarda a página, a posição e a confiança da leitura: `high`, quan
 
 ### Páginas a conferir
 
-O limiar de "parte relevante" da ADR-052 é **10% da área da página**. Imagens sobrepostas contam em dobro, para nunca subestimar um documento escaneado em faixas. Uma imagem que não pôde ser lida conta como página inteira. O percentual está **pendente de confirmação do product owner**.
+O limiar de "parte relevante" da ADR-052 é **10% da área da página**. Imagens sobrepostas contam em dobro, para nunca subestimar um documento escaneado em faixas. Uma imagem que não pôde ser lida conta como página inteira. O percentual foi aprovado pelo product owner em 24/12/2026.
 
 O lote guarda o número de páginas e, por página, os motivos para conferi-la:
 
