@@ -15,10 +15,12 @@ import { statusLabel } from './import-messages';
 import {
   canReverse,
   closedMessage,
+  countError,
   DEPENDENT_RECORDS_TIME_LIMIT_MS,
   dependencyGroups,
   dependencyLink,
   dependencyText,
+  editedMessage,
   impactMessage,
   PERMANENT_NOTE,
   readRecords,
@@ -29,6 +31,7 @@ import {
   trashLink,
   trashMessage,
   truncatedMessage,
+  typedCount,
   type DependentRecords,
   type ReversalFailure,
   type ReversalView,
@@ -124,12 +127,16 @@ export function BatchReversal({
       setFeedback(
         next.kind === 'reversed' || next.kind === 'closed' ? null : failure,
       );
+      setConfirmOpen(failure?.askAgain === true && next.kind === 'impact');
       setRefreshing(false);
     },
     [batchId],
   );
 
-  async function reverse(batch: ImportBatch): Promise<void> {
+  async function reverse(
+    batch: ImportBatch,
+    confirmedCount: number,
+  ): Promise<void> {
     if (reversingRef.current) return;
     reversingRef.current = true;
     actedRef.current = true;
@@ -139,7 +146,12 @@ export function BatchReversal({
     keyRef.current = key;
     setReversing(true);
     setConfirmError(null);
-    const result = await requestReversal(batch.id, key.version, key.key);
+    const result = await requestReversal(
+      batch.id,
+      key.version,
+      confirmedCount,
+      key.key,
+    );
     if (result.kind === 'reversed') {
       setConfirmOpen(false);
       setView({
@@ -158,6 +170,11 @@ export function BatchReversal({
     reversingRef.current = false;
     setReversing(false);
   }
+
+  const edited =
+    view.kind === 'impact'
+      ? editedMessage(view.impact.entries.editedCount)
+      : null;
 
   return (
     <div className="site-shell forecast-shell">
@@ -254,6 +271,9 @@ export function BatchReversal({
                   <strong>{impactMessage(view.impact.entries)}</strong>{' '}
                   {trashMessage(view.impact.entries.trashed)}
                 </p>
+                {edited !== null && (
+                  <p className="form-message warning">{edited}</p>
+                )}
                 <p className="form-message warning">{PERMANENT_NOTE}</p>
                 {confirmOpen ? (
                   <ReversalConfirmation
@@ -267,7 +287,11 @@ export function BatchReversal({
                         openConfirmRef.current?.focus(),
                       );
                     }}
-                    onConfirm={() => void reverse(view.impact.batch)}
+                    // A count typed for another impact does not carry over.
+                    key={`${String(view.impact.batch.version)}-${String(view.impact.entries.toReverse)}`}
+                    onConfirm={(count) =>
+                      void reverse(view.impact.batch, count)
+                    }
                   />
                 ) : (
                   <button
@@ -452,6 +476,10 @@ function Dependencies({
   );
 }
 
+/**
+ * Reinforced confirmation, as in the permanent elimination (RII-026): the
+ * owner types how many entries go before the action is enabled.
+ */
 function ReversalConfirmation({
   impact,
   busy,
@@ -462,11 +490,16 @@ function ReversalConfirmation({
   impact: ImportReversalImpact;
   busy: boolean;
   error: string | null;
-  onConfirm: () => void;
+  onConfirm: (count: number) => void;
   onCancel: () => void;
 }>): ReactNode {
   const id = useId();
-  const [accepted, setAccepted] = useState(false);
+  const { toReverse } = impact.entries;
+  const [typed, setTyped] = useState('');
+  /** Enter was pressed on a count that does not match. */
+  const [tried, setTried] = useState(false);
+  const count = typedCount(typed, toReverse);
+  const mismatch = countError(typed, toReverse, tried);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
 
@@ -483,20 +516,45 @@ function ReversalConfirmation({
       <h3 id={`${id}-heading`} ref={headingRef} tabIndex={-1}>
         Confirmar reversão
       </h3>
-      <p>{impactMessage(impact.entries)} Se algo falhar, nada é revertido.</p>
-      <div className="import-filter">
-        <label htmlFor={`${id}-accept`}>
-          <input
-            checked={accepted}
-            disabled={busy}
-            id={`${id}-accept`}
-            onChange={(event) => {
-              setAccepted(event.target.checked);
-            }}
-            type="checkbox"
-          />{' '}
-          Entendo que a reversão é definitiva e não pode ser desfeita
+      <p>
+        {impactMessage(impact.entries)} A reversão é definitiva. Se algo falhar,
+        nada é revertido.
+      </p>
+      <div className="field">
+        <label htmlFor={`${id}-count`}>
+          Digite a quantidade de lançamentos a reverter ({toReverse}) para
+          confirmar
         </label>
+        <input
+          aria-describedby={
+            mismatch === null ? `${id}-hint` : `${id}-hint ${id}-mismatch`
+          }
+          aria-invalid={mismatch !== null}
+          autoComplete="off"
+          disabled={busy}
+          id={`${id}-count`}
+          inputMode="numeric"
+          onChange={(event) => {
+            setTyped(event.target.value);
+            setTried(false);
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            if (count === null) setTried(true);
+            else onConfirm(count);
+          }}
+          type="text"
+          value={typed}
+        />
+        <p className="field-note" id={`${id}-hint`}>
+          O botão de reverter é liberado quando a quantidade confere.
+        </p>
+        {mismatch !== null && (
+          <p className="form-message error" id={`${id}-mismatch`} role="alert">
+            {mismatch}
+          </p>
+        )}
       </div>
       {error !== null && (
         <p
@@ -508,18 +566,15 @@ function ReversalConfirmation({
           {error}
         </p>
       )}
-      {!accepted && (
-        <p className="field-note" id={`${id}-hint`}>
-          Marque a confirmação acima para reverter.
-        </p>
-      )}
       <div className="account-actions">
         <button
           aria-busy={busy}
-          aria-describedby={accepted ? undefined : `${id}-hint`}
+          aria-describedby={count === null ? `${id}-hint` : undefined}
           className="primary-action"
-          disabled={!accepted || busy}
-          onClick={onConfirm}
+          disabled={count === null || busy}
+          onClick={() => {
+            if (count !== null) onConfirm(count);
+          }}
           type="button"
         >
           {busy ? 'Revertendo…' : 'Reverter importação'}

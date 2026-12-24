@@ -1200,7 +1200,11 @@ async function postBatch(
     `${apiUrl}/api/v1/imports/${batch.id}/${action}`,
     {
       headers: { ...headers, 'Idempotency-Key': randomUUID() },
-      data: { version: batch.version },
+      data: {
+        version: batch.version,
+        // The synthetic statement has three entries.
+        ...(action === 'reverse' ? { confirmedCount: 3 } : {}),
+      },
     },
   );
   expect(response.status()).toBe(200);
@@ -1307,6 +1311,11 @@ function historyRow(page: Page, fileName: string): Locator {
     .getByRole('table', { name: 'Histórico de importações' })
     .getByRole('row')
     .filter({ hasText: fileName });
+}
+
+/** Where the owner types how many entries the reversal withdraws. */
+function reversalCount(page: Page): Locator {
+  return page.getByLabel(/^Digite a quantidade de lançamentos a reverter/u);
 }
 
 /** Holds a response until the test lets it go. */
@@ -1463,9 +1472,7 @@ test('a confirmed import shows its impact, is blocked by a refund and is reverse
   await open.click();
   const submit = page.getByRole('button', { name: 'Reverter importação' });
   await expect(submit).toBeDisabled();
-  await page
-    .getByRole('checkbox', { name: /^Entendo que a reversão é definitiva/u })
-    .check();
+  await reversalCount(page).fill('3');
   await expect(submit).toBeEnabled();
   await expectNoOverflow(page);
 
@@ -1544,9 +1551,7 @@ test('a balance adjustment recorded while the reversal is being confirmed preven
   await page
     .getByRole('button', { name: 'Continuar para a confirmação' })
     .click();
-  await page
-    .getByRole('checkbox', { name: /^Entendo que a reversão é definitiva/u })
-    .check();
+  await reversalCount(page).fill('3');
 
   // Meanwhile the balance is reconciled, counting on the imported entries.
   const adjusted = await request.post(
@@ -1670,9 +1675,7 @@ test('a stale version is explained even when the impact cannot be read again, th
   const open = page.getByRole('button', {
     name: 'Continuar para a confirmação',
   });
-  const accept = page.getByRole('checkbox', {
-    name: /^Entendo que a reversão é definitiva/u,
-  });
+  const count = reversalCount(page);
   const submit = page.getByRole('button', { name: 'Reverter importação' });
   await expect(open).toBeVisible({ timeout: 30_000 });
 
@@ -1696,7 +1699,7 @@ test('a stale version is explained even when the impact cannot be read again, th
     route.fulfill({ json: { error: 'unavailable' }, status: 503 }),
   );
   await open.click();
-  await accept.check();
+  await count.fill('3');
   await submit.click();
 
   // The refusal stays although the refresh failed, without its hint.
@@ -1720,7 +1723,7 @@ test('a stale version is explained even when the impact cannot be read again, th
   await page.getByRole('button', { name: 'Tentar novamente' }).click();
   await expect(refusal).toContainText('O impacto foi atualizado');
   await open.click();
-  await accept.check();
+  await count.fill('3');
   await submit.click();
   await expect(refusal).toBeFocused();
   expect(sent).toHaveLength(2);
@@ -1735,7 +1738,7 @@ test('a stale version is explained even when the impact cannot be read again, th
   await page.unroute(impactPattern);
   await page.reload();
   await open.click();
-  await accept.check();
+  await count.fill('3');
   let requests = 0;
   page.on('request', (outgoing) => {
     if (new URL(outgoing.url()).pathname === `/api/imports/${batch.id}/reverse`)
@@ -1769,9 +1772,7 @@ test('a batch reversed elsewhere during the confirmation is shown as reversed', 
   await page
     .getByRole('button', { name: 'Continuar para a confirmação' })
     .click({ timeout: 30_000 });
-  await page
-    .getByRole('checkbox', { name: /^Entendo que a reversão é definitiva/u })
-    .check();
+  await reversalCount(page).fill('3');
   await postBatch(request, batch, 'reverse');
   await page.getByRole('button', { name: 'Reverter importação' }).click();
   await expect(
@@ -1951,9 +1952,7 @@ test('an import left in preview is found in the history, resumed, confirmed and 
   await page
     .getByRole('button', { name: 'Continuar para a confirmação' })
     .click({ timeout: 30_000 });
-  await page
-    .getByRole('checkbox', { name: /^Entendo que a reversão é definitiva/u })
-    .check();
+  await reversalCount(page).fill('3');
   await page.getByRole('button', { name: 'Reverter importação' }).click();
   await expect(
     page.getByRole('heading', { name: 'Importação revertida' }),
@@ -2634,4 +2633,116 @@ test('a row review answered after its batch was left says nothing about the new 
   await expect(page.getByText(/^Linha \d+ excluída/u)).toHaveCount(0);
   await expect(page.getByText(/^Pronto para confirmar: 3/u)).toBeVisible();
   await expect(heading).toBeFocused();
+});
+
+test('the reversal asks for the number of entries by keyboard, warns about the edited ones and asks again when it changed', async ({
+  page,
+  context,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  const accountId = await createAccount(request, 'Conta da quantidade');
+  const batch = await postBatch(
+    request,
+    await stageBatch(request, accountId),
+    'confirm',
+  );
+  const entries = await entryIds(batch.id);
+  const market = entries.get('Mercado sintético') ?? '';
+  const bakery = entries.get('Padaria sintética') ?? '';
+  const edited = await request.patch(
+    `${apiUrl}/api/v1/transactions/${market}`,
+    {
+      headers,
+      data: {
+        amount: '50.00',
+        description: 'Mercado corrigido',
+        kind: 'expense',
+        occurredAt: '2026-10-05T12:00:00.000Z',
+      },
+    },
+  );
+  expect(edited.ok()).toBe(true);
+  await changeLifecycle(request, bakery, 'move-to-trash');
+  expect(await balanceOf(request, accountId)).toBe('3950.00');
+
+  await signIn(context);
+  await page.goto(`/importacoes/${batch.id}/reverter`);
+  await expect(
+    page.getByText('1 lançamento foi editado depois da importação', {
+      exact: false,
+    }),
+  ).toContainText('também será revertido', { timeout: 30_000 });
+  await expect(
+    page.getByText('O único caminho de volta é importar o arquivo de novo.', {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Continuar para a confirmação' })
+    .press('Enter');
+  await expect(
+    page.getByRole('heading', { name: 'Confirmar reversão' }),
+  ).toBeFocused();
+
+  const bodies: unknown[] = [];
+  page.on('request', (outgoing) => {
+    if (new URL(outgoing.url()).pathname === `/api/imports/${batch.id}/reverse`)
+      bodies.push(outgoing.postDataJSON());
+  });
+  const count = reversalCount(page);
+  const submit = page.getByRole('button', { name: 'Reverter importação' });
+  await page.keyboard.press('Tab');
+  await expect(count).toBeFocused();
+  await expect(count).toHaveAccessibleName(/\(3\)/u);
+  await expect(submit).toBeDisabled();
+
+  // A wrong count is explained, and Enter sends nothing.
+  await page.keyboard.type('4');
+  await expect(count).toHaveAttribute('aria-invalid', 'true');
+  await expect(count).toHaveAccessibleDescription(
+    /A quantidade digitada não confere\. A reverter: 3 lançamentos\./u,
+  );
+  await expect(submit).toBeDisabled();
+  await page.keyboard.press('Enter');
+  await expect(count).toBeFocused();
+  await expectNoOverflow(page);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('3');
+  await expect(count).toHaveAttribute('aria-invalid', 'false');
+  await expect(submit).toBeEnabled();
+  expect(bodies).toHaveLength(0);
+
+  // Meanwhile the trashed entry is eliminated: one less to reverse.
+  const eliminated = await request.post(
+    `${apiUrl}/api/v1/transactions/${bakery}/elimination`,
+    { headers, data: { confirmation: bakery } },
+  );
+  expect(eliminated.status()).toBe(204);
+  await count.press('Enter');
+  const refusal = page.getByText('Nada foi revertido: a quantidade digitada', {
+    exact: false,
+  });
+  await expect(refusal).toBeFocused({ timeout: 30_000 });
+  await expect(refusal).toContainText('digite a quantidade de novo');
+  await expect(count).toHaveAccessibleName(/\(2\)/u);
+  await expect(count).toHaveValue('');
+  await expect(submit).toBeDisabled();
+  expect(await balanceOf(request, accountId)).toBe('3950.00');
+
+  // The new count is asked for, typed and sent.
+  await count.focus();
+  await page.keyboard.type('2');
+  await page.keyboard.press('Enter');
+  await expect(
+    page.getByRole('heading', { name: 'Importação revertida' }),
+  ).toBeFocused({ timeout: 30_000 });
+  await expect(page.getByRole('status')).toContainText(
+    '2 lançamentos revertidos. 1 já tinha sido eliminado antes.',
+  );
+  expect(bodies).toEqual([
+    { confirmedCount: 3, version: batch.version },
+    { confirmedCount: 2, version: batch.version },
+  ]);
+  expect(await balanceOf(request, accountId)).toBe('1000.00');
 });

@@ -329,6 +329,7 @@ export function isReversalImpact(
     isRecord(value.entries) &&
     isCount(value.entries.totalCount) &&
     isCount(value.entries.toReverse) &&
+    isCount(value.entries.editedCount) &&
     isCount(value.entries.active) &&
     isCount(value.entries.archived) &&
     isCount(value.entries.trashed) &&

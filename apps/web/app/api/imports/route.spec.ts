@@ -742,7 +742,7 @@ describe('import reversal proxies (US-080)', () => {
 
   function reverseRequest(
     headers: Record<string, string> = { 'idempotency-key': key },
-    body = '{"version":5}',
+    body = '{"version":5,"confirmedCount":2}',
   ): Request {
     return new Request(`http://localhost:3000/api/imports/${batchId}/reverse`, {
       body,
@@ -765,7 +765,7 @@ describe('import reversal proxies (US-080)', () => {
     expect(init.headers).toEqual({ Cookie: session });
   });
 
-  it('requires a UUID v4 Idempotency-Key and forwards it with the version', async () => {
+  it('requires a UUID v4 Idempotency-Key and forwards it with the version and the typed count', async () => {
     const fetch = vi
       .fn()
       .mockResolvedValue(Response.json({ reversedCount: 2 }));
@@ -782,7 +782,7 @@ describe('import reversal proxies (US-080)', () => {
     const [url, init] = fetch.mock.calls[0] as [URL, RequestInit];
     expect(url.pathname).toBe(`/api/v1/imports/${batchId}/reverse`);
     expect(init.method).toBe('POST');
-    expect(init.body).toBe('{"version":5}');
+    expect(init.body).toBe('{"version":5,"confirmedCount":2}');
     expect(init.headers).toEqual({
       Cookie: session,
       'Content-Type': 'application/json',
@@ -813,6 +813,7 @@ describe('import reversal proxies (US-080)', () => {
     [409, 'IMPORT_BATCH_VERSION_CONFLICT', 'conflict'],
     [422, 'IMPORT_BATCH_NOT_REVERSIBLE', 'unprocessable'],
     [422, 'IMPORT_BATCH_HAS_DEPENDENCIES', 'unprocessable'],
+    [422, 'IMPORT_BATCH_COUNT_MISMATCH', 'unprocessable'],
   ])('passes the refusal %i %s', async (status, code, error) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(upstream(status, code)));
     const response = await reverse(reverseRequest(), params);

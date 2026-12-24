@@ -141,6 +141,8 @@ export type ReversalFailure = Readonly<{
   hint?: string;
   /** The impact on screen is stale: read it again before another attempt. */
   reload: boolean;
+  /** Open the confirmation again, empty, next to the refreshed impact. */
+  askAgain?: boolean;
 }>;
 
 const LOST_RESPONSE: ReversalFailure = {
@@ -158,6 +160,14 @@ export function reversalFailure(
       hint: 'Veja abaixo o que resolver.',
       message:
         'Nada foi revertido: um registro feito depois da importação depende destes lançamentos.',
+      reload: true,
+    };
+  if (code === 'IMPORT_BATCH_COUNT_MISMATCH')
+    return {
+      askAgain: true,
+      hint: 'O impacto foi atualizado; confira e digite a quantidade de novo.',
+      message:
+        'Nada foi revertido: a quantidade digitada não é mais a de lançamentos a reverter.',
       reload: true,
     };
   if (code === 'IMPORT_BATCH_VERSION_CONFLICT')
@@ -198,15 +208,19 @@ export type ReversalResult =
   | Readonly<{ kind: 'refused'; refusal: ReversalRefusal }>
   | Readonly<{ kind: 'failed'; failure: ReversalFailure }>;
 
-/** Sends the reversal; the same key replays the result of a lost response. */
+/**
+ * Sends the reversal with the count the owner typed, which the API checks;
+ * the same key replays the result of a lost response.
+ */
 export async function requestReversal(
   batchId: string,
   version: number,
+  confirmedCount: number,
   key: string,
 ): Promise<ReversalResult> {
   try {
     const response = await fetch(`/api/imports/${batchId}/reverse`, {
-      body: JSON.stringify({ version }),
+      body: JSON.stringify({ confirmedCount, version }),
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
       method: 'POST',
@@ -240,7 +254,7 @@ export const RECORDS_ONLY_NOTE =
   'A reversão muda só os registros no Seshat Finance. Nada é desfeito no banco nem fora do aplicativo.';
 
 export const PERMANENT_NOTE =
-  'A reversão é definitiva. Diferente da lixeira, ela não tem restauração em 30 dias: para ter estes lançamentos de novo, será preciso importar o arquivo outra vez.';
+  'A reversão é definitiva e não pode ser desfeita. Diferente da lixeira, ela não tem restauração em 30 dias. O único caminho de volta é importar o arquivo de novo.';
 
 /** "Serão revertidos 3 lançamentos." and which ones that includes. */
 export function impactMessage(
@@ -253,6 +267,39 @@ export function impactMessage(
       ? 'Será revertido 1 lançamento'
       : `Serão revertidos ${entriesLabel(entries.toReverse)}`;
   return `${count} desta importação. Isso inclui os arquivados e os que estão na lixeira.`;
+}
+
+/** Entries edited after the import go too; null when there are none. */
+export function editedMessage(edited: number): string | null {
+  if (edited === 0) return null;
+  const count =
+    edited === 1
+      ? '1 lançamento foi editado depois da importação (valor, tipo, data ou descrição) e também será revertido.'
+      : `${String(edited)} lançamentos foram editados depois da importação (valor, tipo, data ou descrição) e também serão revertidos.`;
+  return `${count} Importar o arquivo de novo não traz essas edições de volta.`;
+}
+
+/** The typed count when it is the number of entries to reverse, or null. */
+export function typedCount(typed: string, toReverse: number): number | null {
+  return typed.trim() === String(toReverse) ? Number(typed) : null;
+}
+
+/**
+ * What is wrong with the typed count; null when it is right, or may still
+ * become right and the owner has not tried to confirm.
+ */
+export function countError(
+  typed: string,
+  toReverse: number,
+  tried: boolean,
+): string | null {
+  const text = typed.trim();
+  const expected = String(toReverse);
+  if (text === expected || (!tried && expected.startsWith(text))) return null;
+  if (text === '') return 'Digite a quantidade de lançamentos a reverter.';
+  return /^\d+$/u.test(text)
+    ? `A quantidade digitada não confere. A reverter: ${entriesLabel(toReverse)}.`
+    : 'Digite só algarismos, sem pontos nem espaços.';
 }
 
 export function trashMessage(trashed: number): string {

@@ -15,9 +15,11 @@ import type {
 import {
   canReverse,
   closedMessage,
+  countError,
   dependencyGroups,
   dependencyLink,
   dependencyText,
+  editedMessage,
   impactMessage,
   PERMANENT_NOTE,
   readRecords,
@@ -28,6 +30,7 @@ import {
   reversedMessage,
   trashMessage,
   truncatedMessage,
+  typedCount,
 } from './import-reversal';
 import { canChangeMapping, ledgerNotice } from './import-review';
 
@@ -114,6 +117,7 @@ function impactOf(
     entries: {
       active: 3 - trashed,
       archived: 0,
+      editedCount: 0,
       eliminated: 0,
       toReverse: 3,
       totalCount: 3,
@@ -267,16 +271,16 @@ describe('reading the impact', () => {
 });
 
 describe('sending the reversal', () => {
-  it('sends the version and the key', async () => {
+  it('sends the version, the typed count and the key', async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json(outcome));
     vi.stubGlobal('fetch', fetch);
-    expect(await requestReversal(batch.id, 4, key)).toEqual({
+    expect(await requestReversal(batch.id, 4, 3, key)).toEqual({
       kind: 'reversed',
       outcome,
     });
     const [url, init] = fetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`/api/imports/${batch.id}/reverse`);
-    expect(init.body).toBe('{"version":4}');
+    expect(init.body).toBe('{"confirmedCount":3,"version":4}');
     expect(init.headers).toEqual({
       'Content-Type': 'application/json',
       'Idempotency-Key': key,
@@ -293,7 +297,7 @@ describe('sending the reversal', () => {
         .mockResolvedValueOnce(Response.json({ ...outcome, batch })),
     );
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      const result = await requestReversal(batch.id, 4, key);
+      const result = await requestReversal(batch.id, 4, 3, key);
       expect(result).toMatchObject({
         failure: { reload: false },
         kind: 'failed',
@@ -312,7 +316,7 @@ describe('sending the reversal', () => {
       'fetch',
       vi.fn().mockResolvedValue(Response.json({}, { status })),
     );
-    expect(await requestReversal(batch.id, 4, key)).toEqual({
+    expect(await requestReversal(batch.id, 4, 3, key)).toEqual({
       kind: 'refused',
       refusal,
     });
@@ -321,6 +325,7 @@ describe('sending the reversal', () => {
   it.each([
     [422, 'IMPORT_BATCH_HAS_DEPENDENCIES', true, 'depende destes lançamentos'],
     [409, 'IMPORT_BATCH_VERSION_CONFLICT', true, 'mudou em outra aba'],
+    [422, 'IMPORT_BATCH_COUNT_MISMATCH', true, 'quantidade digitada'],
     [422, 'IMPORT_BATCH_NOT_REVERSIBLE', true, 'não pode mais ser revertida'],
     [409, undefined, false, 'já está em andamento'],
     [400, undefined, false, 'pedido é inválido'],
@@ -330,7 +335,7 @@ describe('sending the reversal', () => {
       'fetch',
       vi.fn().mockResolvedValue(Response.json({ code }, { status })),
     );
-    const result = await requestReversal(batch.id, 4, key);
+    const result = await requestReversal(batch.id, 4, 3, key);
     expect(result).toEqual({
       failure: reversalFailure(status, code),
       kind: 'failed',
@@ -360,7 +365,48 @@ describe('impact and outcome copy', () => {
   it('says it is permanent and only changes Seshat records', () => {
     expect(PERMANENT_NOTE).toContain('definitiva');
     expect(PERMANENT_NOTE).toContain('não tem restauração em 30 dias');
+    expect(PERMANENT_NOTE).toContain('importar o arquivo de novo');
     expect(RECORDS_ONLY_NOTE).toContain('Nada é desfeito no banco');
+  });
+
+  it('says how many edited entries go too, only when there are any', () => {
+    expect(editedMessage(0)).toBeNull();
+    expect(editedMessage(1)).toMatch(
+      /^1 lançamento foi editado .* também será revertido\./u,
+    );
+    expect(editedMessage(2)).toMatch(
+      /^2 lançamentos foram editados .* também serão revertidos\./u,
+    );
+  });
+
+  it('accepts only the exact number of entries', () => {
+    expect(typedCount('12', 12)).toBe(12);
+    expect(typedCount(' 12 ', 12)).toBe(12);
+    expect(typedCount('0', 0)).toBe(0);
+    for (const typed of ['', '1', '13', '012', '12.0', '1.2', 'doze'])
+      expect(typedCount(typed, 12)).toBeNull();
+    expect(typedCount('', 0)).toBeNull();
+    expect(typedCount('1.000', 1000)).toBeNull();
+  });
+
+  it('explains a wrong count without interrupting one being typed', () => {
+    for (const typed of ['', '1', '12'])
+      expect(countError(typed, 12, false)).toBeNull();
+    expect(countError('12', 12, true)).toBeNull();
+    expect(countError('2', 12, false)).toContain('12 lançamentos');
+    expect(countError('1', 12, true)).toContain('não confere');
+    expect(countError('5', 1, false)).toContain('1 lançamento.');
+    expect(countError('', 12, true)).toContain('Digite a quantidade');
+    expect(countError('1.000', 1000, false)).toContain('só algarismos');
+  });
+
+  it('asks for the count again only when it did not match', () => {
+    expect(reversalFailure(422, 'IMPORT_BATCH_COUNT_MISMATCH').askAgain).toBe(
+      true,
+    );
+    expect(
+      reversalFailure(422, 'IMPORT_BATCH_HAS_DEPENDENCIES').askAgain,
+    ).toBeUndefined();
   });
 
   it('describes the outcome', () => {
