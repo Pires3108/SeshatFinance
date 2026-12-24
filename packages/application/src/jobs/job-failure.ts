@@ -25,6 +25,16 @@ export class JobFailedError extends Error {
   }
 }
 
+export type JobAbortCause = 'timeout' | 'deadline' | 'lease_lost' | 'shutdown';
+
+/** Reason of the abort signal of a handler. Only a shutdown is no failure. */
+export class JobAbortedError extends Error {
+  public constructor(public readonly abortCause: JobAbortCause) {
+    super('The job attempt was interrupted.');
+    this.name = 'JobAbortedError';
+  }
+}
+
 export type JobFailureDecision =
   | Readonly<{ outcome: 'retry'; errorCode: string; delayMs: number }>
   | Readonly<{ outcome: 'dead'; errorCode: string }>;

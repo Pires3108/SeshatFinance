@@ -24,6 +24,7 @@ import {
 } from '@seshat/database';
 import { randomUUID } from 'node:crypto';
 
+import { startExports } from './exports/start-exports.js';
 import { createHealthServer } from './health-server.js';
 import { WorkerJobRunner } from './job-runner.js';
 import { JobHandlerRegistry } from './jobs/job-handler-registry.js';
@@ -230,22 +231,36 @@ export async function bootstrap(): Promise<void> {
   }, retentionCheckIntervalMs);
   notificationLoop.start();
   jobWorker.start();
+  // ADR-062: exports run apart, so they never delay the other jobs.
+  const exports = startExports({
+    clock,
+    environment: process.env,
+    identifiers,
+    log,
+    onUnresponsive: (): void => {
+      process.exit(1);
+    },
+    prisma,
+    queueClient,
+  });
 
   const shutdown = (): void => {
     clearInterval(interval);
-    // Liveness stays up while the current job and notification run drain.
-    void Promise.all([jobWorker.stop(), notificationLoop.stop()]).then(
-      (stopped): void => {
-        // Their writes are atomic and repeatable, so exiting is safe.
-        if (stopped.includes(false)) process.exit(1);
-        server.close((error): void => {
-          process.exitCode = error === undefined ? 0 : 1;
-          void queueClient.$disconnect();
-          void notificationClient.$disconnect();
-          void prisma.$disconnect();
-        });
-      },
-    );
+    // Liveness stays up while the current jobs and notification run drain.
+    void Promise.all([
+      jobWorker.stop(),
+      exports.stop(),
+      notificationLoop.stop(),
+    ]).then((stopped): void => {
+      // Their writes are atomic and repeatable, so exiting is safe.
+      if (stopped.includes(false)) process.exit(1);
+      server.close((error): void => {
+        process.exitCode = error === undefined ? 0 : 1;
+        void queueClient.$disconnect();
+        void notificationClient.$disconnect();
+        void prisma.$disconnect();
+      });
+    });
   };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);

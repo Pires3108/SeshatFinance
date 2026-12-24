@@ -61,4 +61,12 @@ export { PrismaSearchRateLimiter } from './search/prisma-search-rate-limiter.js'
 export { PrismaNotificationRepository } from './notifications/prisma-notification-repository.js';
 export { PrismaNotificationPreferencesRepository } from './notifications/prisma-notification-preferences-repository.js';
 export { PrismaExportSnapshotReader } from './exports/prisma-export-snapshot-reader.js';
+export { PrismaExportAccessReader } from './exports/prisma-export-access-reader.js';
+export { HmacExportDownloadSigner } from './exports/export-download-signer.js';
+export { PrismaExportFileStore } from './exports/prisma-export-file-store.js';
+export { PrismaExportRequestRepository } from './exports/prisma-export-request-repository.js';
+export {
+  readExportConfiguration,
+  type ExportConfiguration,
+} from './exports/export-configuration.js';
 export { PrismaJobQueue } from './jobs/prisma-job-queue.js';

@@ -17,6 +17,7 @@ export const EXPORT_SETS = [
   'time_zone_changes',
   'holiday_settings',
   'declared_holidays',
+  'notification_preferences',
   'manual_exchange_quotes',
   'counterparties',
   'categories',
@@ -212,6 +213,17 @@ export const EXPORT_CONTRACT: Readonly<
       createdAt,
     ],
     ['created_at'],
+  ),
+  notification_preferences: define(
+    'register',
+    [
+      required('negative_balance', 'boolean'),
+      required('card_invoice', 'boolean'),
+      required('obligation', 'boolean'),
+      required('goal', 'boolean'),
+      updatedAt,
+    ],
+    ['updated_at'],
   ),
   manual_exchange_quotes: define(
     'register',
