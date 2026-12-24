@@ -112,8 +112,8 @@ describe('dates', () => {
     expect(
       resolveDate(december, { from: '2025-12-01', to: '2026-12-31' }),
     ).toBeNull();
-    expect(readPeriod('01 DE NOVEMBRO DE 2026 a 30 DE NOVEMBRO DE 2026')).toEqual(
-      { from: '2026-11-01', to: '2026-11-30' },
-    );
+    expect(
+      readPeriod('01 DE NOVEMBRO DE 2026 a 30 DE NOVEMBRO DE 2026'),
+    ).toEqual({ from: '2026-11-01', to: '2026-11-30' });
   });
 });

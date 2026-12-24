@@ -87,6 +87,7 @@ describe('import batches in PostgreSQL (US-071, US-072, RN-038, INV-030)', () =>
       new StatementParserRegistry([
         { format: 'csv', parse: () => parsed },
         { format: 'ofx', parse: () => parsed },
+        { format: 'pdf', parse: () => Promise.resolve(parsed) },
       ]),
       { sha256Hex: () => digest },
       clock,
@@ -277,6 +278,85 @@ describe('import batches in PostgreSQL (US-071, US-072, RN-038, INV-030)', () =>
     expect(
       await prisma().account.findUniqueOrThrow({ where: { id: accountId } }),
     ).toEqual(balanceBefore);
+  });
+
+  it('stages a PDF with the pages and positions read, and nothing else of it (US-077, ADR-052)', async () => {
+    const accountId = await account();
+    const before = await transactionCount();
+    const extraction = {
+      confidence: 'medium',
+      page: 1,
+      x: 40,
+      y: 120,
+    } as const;
+    const document = {
+      notices: [{ page: 2, reason: 'no_rows' }],
+      pageCount: 2,
+    } as const;
+    parsed = {
+      document,
+      ok: true,
+      rows: [
+        {
+          amount: '-82.35',
+          currency: 'BRL',
+          date: '2026-12-05',
+          description: 'Synthetic market',
+          extraction,
+          rowNumber: 1,
+        },
+        {
+          amount: '10.00',
+          date: '2026-12-06',
+          description: 'Synthetic unclear',
+          extraction: { ...extraction, confidence: 'low', y: 134 },
+          issues: ['ambiguous_sign'],
+          rowNumber: 2,
+        },
+      ],
+    };
+    digest = '8'.repeat(64);
+    format = 'pdf';
+    try {
+      const request = { ...command(accountId), fileName: 'extrato.pdf' };
+      const batch = await useCase().execute(request);
+      expect(batch.toSnapshot()).toMatchObject({
+        document,
+        format: 'pdf',
+        totals: { invalid: 1, rows: 2, valid: 1 },
+      });
+      const details = await new GetOwnedImportBatchUseCase(
+        repository(),
+      ).execute({ actorId: ownerId, batchId: batch.id });
+      expect(details.batch.toSnapshot()).toEqual(batch.toSnapshot());
+      expect(details.rows.rows).toMatchObject([
+        { extraction, kind: 'expense' },
+        {
+          errors: [stagedRowError('ambiguous_sign')],
+          extraction: { confidence: 'low', page: 1 },
+          kind: null,
+        },
+      ]);
+      expect((await useCase().execute(request)).toSnapshot()).toEqual(
+        batch.toSnapshot(),
+      );
+      // The database refuses a half position and pages on another format.
+      await expect(
+        prisma().importStagedRow.updateMany({
+          data: { sourcePage: null },
+          where: { batchId: batch.id },
+        }),
+      ).rejects.toThrow();
+      await expect(
+        prisma().importBatch.update({
+          data: { format: 'csv' },
+          where: { id: batch.id },
+        }),
+      ).rejects.toThrow();
+    } finally {
+      format = 'csv';
+    }
+    expect(await transactionCount()).toBe(before);
   });
 
   it('restores row errors stored as bare codes before US-072', async () => {

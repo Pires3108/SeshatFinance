@@ -3,8 +3,7 @@ import { PDF_MAX_OBJECTS } from './pdf-limits.js';
 const TAIL_BYTES = 1024;
 
 export type PdfPreflightFailure =
-  | 'unreadable_content'
-  | 'resource_limit_exceeded';
+  'unreadable_content' | 'resource_limit_exceeded';
 
 /** `%PDF-` at the first byte: the real type of the file (RNF-030). */
 export function hasPdfSignature(bytes: Uint8Array): boolean {

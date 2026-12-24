@@ -38,7 +38,10 @@ const markOnlyPattern = new RegExp(
   `^(?:[+-]\\s?)?(?:${mark})(?:\\s?[+-])?$|^[+-]$`,
   'u',
 );
-const anyMarkPattern = new RegExp(`(?:^|[\\s(:])(${mark})(?=$|[\\s):\\d+-])`, 'gu');
+const anyMarkPattern = new RegExp(
+  `(?:^|[\\s(:])(${mark})(?=$|[\\s):\\d+-])`,
+  'gu',
+);
 
 /** Same characters for every dash and space the fonts may use. */
 export function plainText(text: string): string {
@@ -213,7 +216,5 @@ export function resolveDate(
   const fitting = [...new Set([firstYear, lastYear])]
     .map((year) => isoDate(date, String(year)))
     .filter((iso) => iso >= period.from && iso <= period.to);
-  return fitting.length === 1
-    ? { derived: true, iso: fitting[0] ?? '' }
-    : null;
+  return fitting.length === 1 ? { derived: true, iso: fitting[0] ?? '' } : null;
 }

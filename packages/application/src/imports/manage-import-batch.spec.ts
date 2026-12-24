@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IdempotencyConflictError } from '../ports/idempotency.js';
 import { InMemoryImportBatches } from './import-batch-test-store.js';
+import { StatementReaderBusyError } from './import-ports.js';
 import type {
   ImportFileInspection,
   StatementParseResult,
@@ -156,6 +157,64 @@ describe('import batch use cases (US-071)', () => {
       status: 'failed',
     });
     expect(repository.rows.get(batch.id)).toEqual([]);
+  });
+
+  it('stages a PDF read outside the request thread, with its pages (US-077)', async () => {
+    inspection = { format: 'pdf', ok: true };
+    const document = {
+      notices: [{ page: 2, reason: 'no_rows' }],
+      pageCount: 2,
+    } as const;
+    const registry = new StatementParserRegistry([
+      {
+        format: 'pdf',
+        parse: () => Promise.resolve({ document, ok: true, rows: rows(1) }),
+      },
+    ]);
+    const batch = await create(undefined, registry).execute(command);
+    expect(batch.toSnapshot()).toMatchObject({ document, status: 'preview' });
+    // The replay answers with the same pages.
+    const replayed = await create(undefined, registry).execute(command);
+    expect(replayed.toSnapshot()).toEqual(batch.toSnapshot());
+  });
+
+  it.each([
+    'password_protected',
+    'no_extractable_text',
+    'resource_limit_exceeded',
+  ] as const)('records a PDF refused as %s without rows', async (reason) => {
+    inspection = { format: 'pdf', ok: true };
+    const batch = await create(
+      undefined,
+      new StatementParserRegistry([
+        { format: 'pdf', parse: () => Promise.resolve({ ok: false, reason }) },
+      ]),
+    ).execute(command);
+    expect(batch.toSnapshot()).toMatchObject({
+      document: null,
+      failureCode: reason,
+      status: 'failed',
+      totals: { rows: 0 },
+    });
+  });
+
+  it('records nothing when the reader is busy, so the upload can be repeated', async () => {
+    inspection = { format: 'pdf', ok: true };
+    const busy = new StatementParserRegistry([
+      {
+        format: 'pdf',
+        parse: () => Promise.reject(new StatementReaderBusyError()),
+      },
+    ]);
+    await expect(
+      create(undefined, busy).execute(command),
+    ).rejects.toBeInstanceOf(StatementReaderBusyError);
+    const free = new StatementParserRegistry([
+      { format: 'pdf', parse: () => ({ ok: true, rows: rows(1) }) },
+    ]);
+    expect((await create(undefined, free).execute(command)).status).toBe(
+      'preview',
+    );
   });
 
   it('fails a batch with no data rows', async () => {

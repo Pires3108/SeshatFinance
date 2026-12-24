@@ -40,8 +40,17 @@ export const navigationCatalog: readonly NavigationEntry[] = [
   {
     route: '/importacoes',
     label: 'Importar extrato',
-    description: 'Arquivos OFX, CSV, JSON ou XLSX com prévia antes de lançar.',
-    keywords: ['importação', 'extrato', 'planilha', 'csv', 'xlsx', 'ofx'],
+    description:
+      'Arquivos OFX, CSV, JSON, XLSX ou PDF com prévia antes de lançar.',
+    keywords: [
+      'importação',
+      'extrato',
+      'planilha',
+      'csv',
+      'xlsx',
+      'ofx',
+      'pdf',
+    ],
   },
   {
     route: '/cartoes',

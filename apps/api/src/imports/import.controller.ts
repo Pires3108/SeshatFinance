@@ -712,7 +712,8 @@ export class ImportController {
       properties: {
         accountId: { format: 'uuid', type: 'string' },
         file: {
-          description: 'One .ofx, .csv, .json, .xlsx or digital .pdf file up to 5 MiB.',
+          description:
+            'One .ofx, .csv, .json, .xlsx or digital .pdf file up to 5 MiB.',
           format: 'binary',
           type: 'string',
         },
@@ -798,7 +799,8 @@ export class ImportController {
     schema: {
       properties: {
         file: {
-          description: 'One .ofx, .csv, .json, .xlsx or digital .pdf file up to 5 MiB.',
+          description:
+            'One .ofx, .csv, .json, .xlsx or digital .pdf file up to 5 MiB.',
           format: 'binary',
           type: 'string',
         },

@@ -73,7 +73,12 @@ type Movement = {
 
 /** What the page holds from top to bottom, movements and day headings. */
 type Entry =
-  | Readonly<{ kind: 'movement'; y: number; movement: Movement; dated: boolean }>
+  | Readonly<{
+      kind: 'movement';
+      y: number;
+      movement: Movement;
+      dated: boolean;
+    }>
   | Readonly<{ kind: 'heading'; y: number; date: PrintedDate }>
   | Readonly<{ kind: 'opening'; y: number; balance: PrintedMoney }>;
 
@@ -93,10 +98,16 @@ type Step = Readonly<{
 
 const COLUMN_REACH = 40;
 const MAX_CONTINUATIONS = 6;
+/** Beyond any real page; a hostile page size must still fit the staging. */
+const MAX_POSITION = 100_000;
 /** Balances and totals are printed among the movements but move nothing. */
 const summaryLabel =
   /^(?:saldo(?: (?:anterior|inicial|final|do|em|atual|disponivel|bloqueado|parcial|total|de|da|na|no)\b|[ :]*$)|(?:sub)?total(?: (?:de|do|da|das|dos|geral|no|na)\b|[ :]*$)|(?:opening|closing) balance\b)/u;
 const openingLabel = /^(?:saldo (?:anterior|inicial)|opening balance)\b/u;
+
+function positionOf(points: number): number {
+  return Math.min(Math.max(0, Math.round(points)), MAX_POSITION) || 0;
+}
 
 function median(values: readonly number[]): number {
   const sorted = [...values].sort((first, second) => first - second);
@@ -127,7 +138,9 @@ function assignCells(line: PdfLine, table: PdfTable): ReadLine {
         key,
       }))
       .filter(({ distance }) => distance <= COLUMN_REACH)
-      .sort((one, other) => one.distance - other.distance || one.edge - other.edge);
+      .sort(
+        (one, other) => one.distance - other.distance || one.edge - other.edge,
+      );
     return nearest?.key ?? null;
   };
   const overlaps = (cell: PdfCell, key: PdfColumnKey): boolean => {
@@ -274,14 +287,13 @@ class GenericReader {
 
   public rows(): PdfStatementRow[] {
     const steps = this.steps;
-    const inputs = steps.map(
-      ({ balance, movement }): BalanceStep => ({
-        balance,
-        moved: movement === null ? null : (single(movement)?.money ?? null),
-        sign: movement === null ? null : printedSign(single(movement)),
-      }),
-    );
+    const inputs = steps.map(({ balance, movement }): BalanceStep => ({
+      balance,
+      moved: movement === null ? null : (single(movement)?.money ?? null),
+      sign: movement === null ? null : printedSign(single(movement)),
+    }));
     const proof = proveByBalance(inputs, this.readingOrder());
+    const minusIsUnclear = this.minusIsUnclear(proof.signs);
     return steps.flatMap(({ movement }, index) =>
       movement === null
         ? []
@@ -291,8 +303,27 @@ class GenericReader {
               proof.signs.get(index) ?? null,
               proof.contradicted.has(index) ||
                 (movement.inferredBalance && proof.signs.size === 0),
+              minusIsUnclear,
             ),
           ],
+    );
+  }
+
+  /**
+   * A minus beside values without any sign may mean money out (an account)
+   * or a payment and a refund (a card invoice). Only a printed plus or a
+   * proven balance settles it.
+   */
+  private minusIsUnclear(
+    proven: ReadonlyMap<number, 'plus' | 'minus'>,
+  ): boolean {
+    if (proven.size > 0) return false;
+    const values = this.steps.flatMap(({ movement }) =>
+      movement === null ? [] : (single(movement) ?? []),
+    );
+    return (
+      values.some((value) => printedSign(value) === null) &&
+      !values.some((value) => printedSign(value) === 'plus')
     );
   }
 
@@ -357,7 +388,9 @@ class GenericReader {
     };
 
     lines.forEach((line, index) => {
-      const label = normalizeLabel(line.texts.map(({ text }) => text).join(' '));
+      const label = normalizeLabel(
+        line.texts.map(({ text }) => text).join(' '),
+      );
       const source = block.lines[index];
       if (summaryLabel.test(label)) {
         if (line.date !== null) {
@@ -416,23 +449,23 @@ class GenericReader {
       )
       .sort((first, second) => first.y - second.y);
     const kept = ordered.map((entry, index): Entry => {
-        // A date alone in its column heads the undated lines below it.
-        const following = ordered[index + 1];
-        if (
-          following?.kind !== 'movement' ||
-          following.dated ||
-          entry.kind !== 'movement' ||
-          entry.movement.date === null ||
-          entry.movement.values.length > 0 ||
-          entry.movement.unreadValue ||
-          entry.movement.issues.size > 0 ||
-          entry.movement.texts.length > 0 ||
-          entry.movement.externalId !== null
-        ) {
-          return entry;
-        }
-        return { date: entry.movement.date, kind: 'heading', y: entry.y };
-      });
+      // A date alone in its column heads the undated lines below it.
+      const following = ordered[index + 1];
+      if (
+        following?.kind !== 'movement' ||
+        following.dated ||
+        entry.kind !== 'movement' ||
+        entry.movement.date === null ||
+        entry.movement.values.length > 0 ||
+        entry.movement.unreadValue ||
+        entry.movement.issues.size > 0 ||
+        entry.movement.texts.length > 0 ||
+        entry.movement.externalId !== null
+      ) {
+        return entry;
+      }
+      return { date: entry.movement.date, kind: 'heading', y: entry.y };
+    });
     return { entries: kept, loose };
   }
 
@@ -490,15 +523,11 @@ class GenericReader {
         attach(nearest.movement, line);
         continue;
       }
-      const above = movements
-        .filter((movement) => movement.y <= line.y)
-        .at(-1);
+      const above = movements.filter((movement) => movement.y <= line.y).at(-1);
       if (above !== undefined) {
         const blocked = entries.some(
           (entry) =>
-            entry.kind !== 'movement' &&
-            entry.y > above.y &&
-            entry.y <= line.y,
+            entry.kind !== 'movement' && entry.y > above.y && entry.y <= line.y,
         );
         if (
           !blocked &&
@@ -557,6 +586,7 @@ class GenericReader {
     movement: Movement,
     provenSign: 'plus' | 'minus' | null,
     contradicted: boolean,
+    minusIsUnclear: boolean,
   ): PdfStatementRow {
     const { issues } = movement;
     if (contradicted) lowerConfidence(movement, 'low');
@@ -590,9 +620,15 @@ class GenericReader {
         issues.add('conflicting_kind');
       }
       const sign = printed ?? provenSign;
-      if (sign === null) issues.add('ambiguous_sign');
+      if (
+        sign === null ||
+        (minusIsUnclear && value.key === 'amount' && printed === 'minus')
+      ) {
+        issues.add('ambiguous_sign');
+      }
       amount = `${sign === 'minus' ? '-' : ''}${value.money.digits}`;
-      if (contradicted && movement.inferredBalance) issues.add('ambiguous_amount');
+      if (contradicted && movement.inferredBalance)
+        issues.add('ambiguous_amount');
       this.checkCurrency(value.money, movement);
     }
     const currency =
@@ -607,8 +643,8 @@ class GenericReader {
       extraction: {
         confidence: movement.confidence,
         page: movement.page,
-        x: Math.max(0, Math.round(movement.left)),
-        y: Math.max(0, Math.round(movement.y)),
+        x: positionOf(movement.left),
+        y: positionOf(movement.y),
       },
       ...(issues.size === 0 ? {} : { issues: [...issues] }),
     };
@@ -644,9 +680,7 @@ function single(movement: Movement): ColumnValue | undefined {
   return present.length === 1 ? present[0] : undefined;
 }
 
-function printedSign(
-  value: ColumnValue | undefined,
-): 'plus' | 'minus' | null {
+function printedSign(value: ColumnValue | undefined): 'plus' | 'minus' | null {
   if (value === undefined) return null;
   if (value.key === 'debit') return 'minus';
   if (value.key === 'credit') return 'plus';

@@ -218,6 +218,39 @@ test.afterAll(async (): Promise<void> => {
   await stopSharedApi(api, container, releaseApiPort);
 });
 
+/** A synthetic text PDF: pages of [text, x, y from the top]. */
+function pdf(
+  pages: readonly (readonly (readonly [string, number, number])[])[],
+): Buffer {
+  const bodies = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${pages.map((_, index) => `${String(4 + index * 2)} 0 R`).join(' ')}] /Count ${String(pages.length)} >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    ...pages.flatMap((texts, index) => {
+      const content = texts
+        .map(
+          ([text, x, y]) =>
+            `BT /F1 10 Tf 1 0 0 1 ${String(x)} ${String(842 - y)} Tm (${text.replace(/[()]/gu, '\\$&')}) Tj ET`,
+        )
+        .join('\n');
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${String(5 + index * 2)} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+        `<< /Length ${String(content.length)} >>\nstream\n${content}\nendstream`,
+      ];
+    }),
+  ];
+  let text = '%PDF-1.4\n';
+  const offsets = bodies.map((body, index) => {
+    const offset = text.length;
+    text += `${String(index + 1)} 0 obj\n${body}\nendobj\n`;
+    return `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  return Buffer.from(
+    `${text}xref\n0 ${String(bodies.length + 1)}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${String(bodies.length + 1)} /Root 1 0 R >>\nstartxref\n${String(text.length)}\n%%EOF\n`,
+    'latin1',
+  );
+}
+
 test('a CSV with unknown headers is mapped, saved as a template, previewed without touching the balance and discarded', async ({
   page,
   context,
@@ -803,6 +836,100 @@ test('a CSV preview is corrected, a row excluded and the batch confirmed once, l
   );
   expect([409, 422]).toContain(again.status());
   expect(await balance()).toMatchObject({ amount: '4010.00' });
+});
+
+test('a digital PDF warns about the pages to check and is corrected before it can be confirmed', async ({
+  page,
+  context,
+  request,
+}) => {
+  const headers = { Cookie: cookie };
+  const created = await request.post(`${apiUrl}/api/v1/accounts`, {
+    headers,
+    data: {
+      name: 'Conta do PDF',
+      typeKey: 'checking-account',
+      initialBalance: '1000.00',
+      currencyCode: 'BRL',
+      currencyMinorUnitScale: 2,
+      color: null,
+      description: null,
+      icon: null,
+      institution: null,
+    },
+  });
+  expect(created.status()).toBe(201);
+  const account = (await created.json()) as { id: string };
+  await context.addCookies([
+    {
+      name: '__Host-seshat_session',
+      value: token,
+      domain: 'localhost',
+      path: '/',
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Lax',
+    },
+  ]);
+  await page.goto('/importacoes');
+  await page.getByLabel('Conta', { exact: true }).selectOption(account.id);
+  await page.getByLabel('Arquivo do extrato').setInputFiles({
+    name: 'extrato.pdf',
+    mimeType: 'application/pdf',
+    buffer: pdf([
+      [
+        ['Data', 40, 100],
+        ['Historico', 120, 100],
+        ['Valor (R$)', 460, 100],
+        ['05/12/2026', 40, 120],
+        ['Mercado do PDF', 120, 120],
+        ['-82,35', 465, 120],
+        ['06/12/2026', 40, 134],
+        ['Deposito do PDF', 120, 134],
+        ['+50,00', 465, 134],
+        ['07/12/2026', 40, 148],
+        ['Sem sinal no PDF', 120, 148],
+        ['10,00', 465, 148],
+      ],
+      [['Informacoes gerais', 40, 100]],
+    ]),
+  });
+  await page.getByRole('button', { name: 'Analisar arquivo' }).click();
+  await expect(page.getByRole('heading', { name: '2. Enviar' })).toBeVisible();
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  await expect(
+    page.getByRole('heading', { name: '3. Prévia da importação' }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Página 2: nenhum lançamento foi reconhecido.'),
+  ).toBeVisible();
+  const rows = page.getByRole('table', { name: /Linhas da prévia/u });
+  await expect(rows.getByRole('row')).toHaveCount(4);
+  const unclear = rows.getByRole('row').filter({ hasText: 'Sem sinal no PDF' });
+  await expect(unclear).toContainText(
+    'o extrato não informa se é entrada ou saída',
+  );
+  await expect(unclear).toContainText('Leitura incerta');
+  const confirmOpen = page.getByRole('button', { name: 'Revisar e confirmar' });
+  await expect(confirmOpen).toBeDisabled();
+
+  // The direction is not suggested: the holder chooses it.
+  await unclear.getByRole('button', { name: /^Corrigir linha \d+$/u }).click();
+  await expect(page.getByLabel('Tipo', { exact: true })).toHaveValue('');
+  await page.getByLabel('Tipo', { exact: true }).selectOption('expense');
+  await page.getByRole('button', { name: 'Salvar linha' }).click();
+  await expect(unclear).toContainText('Válida (corrigida)');
+  await confirmOpen.click();
+  await page.getByRole('button', { name: 'Confirmar importação' }).click();
+  await expect
+    .poll(async () =>
+      (
+        await request.get(`${apiUrl}/api/v1/accounts/${account.id}/balance`, {
+          headers,
+        })
+      ).json(),
+    )
+    .toMatchObject({ amount: '957.65' });
 });
 
 test('suspected and exact duplicates are compared, block the confirmation until decided and never touch the existing entries', async ({

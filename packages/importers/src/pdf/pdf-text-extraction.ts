@@ -79,6 +79,8 @@ async function readItems(
       ) as number[];
       // Text not written left to right (a vertical side note) is no row.
       if (endX - x <= 0 || Math.abs(endY - y) > (endX - x) * 0.1) continue;
+      // Text outside the page is not on the statement the holder sees.
+      if (x < 0 || y < 0 || x > viewport.width || y > viewport.height) continue;
       items.push({
         height: item.height > 0 ? item.height : Math.hypot(a, b),
         text: item.str,
@@ -144,7 +146,8 @@ export async function extractPdfText(
       try {
         const page = await document.getPage(number);
         const items = await readItems(page, budget);
-        const imageShare = await readImageShare(page);
+        // Without text the page is reported anyway; its scan is not decoded.
+        const imageShare = items.length === 0 ? 0 : await readImageShare(page);
         const { height, width } = page.getViewport({ scale: 1 });
         page.cleanup();
         return { height, imageShare, items, number, unreadable: false, width };

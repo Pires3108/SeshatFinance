@@ -33,15 +33,13 @@ export function documentOf(
   ...pages: readonly (readonly PrintedText[])[]
 ): PdfDocumentText {
   return {
-    pages: pages.map(
-      (texts, index): PdfPageText => ({
-        height: PAGE_HEIGHT,
-        imageShare: 0,
-        items: texts.map(itemOf),
-        number: index + 1,
-        unreadable: false,
-        width: PAGE_WIDTH,
-      }),
-    ),
+    pages: pages.map((texts, index): PdfPageText => ({
+      height: PAGE_HEIGHT,
+      imageShare: 0,
+      items: texts.map(itemOf),
+      number: index + 1,
+      unreadable: false,
+      width: PAGE_WIDTH,
+    })),
   };
 }

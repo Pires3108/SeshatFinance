@@ -375,10 +375,10 @@ import { UserProfileController } from './users/user-profile.controller.js';
 import { HolidaySettingsController } from './users/holiday-settings.controller.js';
 import { LazyHolidaySettingsRepository } from './users/lazy-holiday-settings-repository.js';
 
-/** ADR-051 / US-073: every statement format the importer reads. */
 /** One reader for the process: it bounds how many PDFs are read at once. */
 const pdfStatementParser = new PdfStatementParser();
 
+/** ADR-051 / US-073: every statement format the importer reads. */
 function statementParsers(): StatementParserRegistry {
   return new StatementParserRegistry([
     new OfxStatementParser(),

@@ -119,7 +119,9 @@ export function pdfFixture(
   };
   const stream = (number: number, dict: string, data: Uint8Array): void => {
     const suffix = Buffer.from([number & 0xff, number >> 8, 0, 0, 0]);
-    const bytes = encrypted ? rc4(md5(key, suffix).subarray(0, 10), data) : data;
+    const bytes = encrypted
+      ? rc4(md5(key, suffix).subarray(0, 10), data)
+      : data;
     add(
       number,
       Buffer.concat([
@@ -183,7 +185,9 @@ export function pdfFixture(
     add(EXTRA_OBJECT_BASE + index, body);
   });
 
-  const chunks: Buffer[] = [Buffer.from('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n', 'latin1')];
+  const chunks: Buffer[] = [
+    Buffer.from('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n', 'latin1'),
+  ];
   let offset = chunks[0]?.length ?? 0;
   const entries: string[] = ['0 1\n0000000000 65535 f \n'];
   for (const [number, body] of [...bodies].sort(([a], [b]) => a - b)) {

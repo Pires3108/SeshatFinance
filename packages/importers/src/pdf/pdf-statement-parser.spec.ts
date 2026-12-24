@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { deflateSync } from 'node:zlib';
 
 import { StatementReaderBusyError } from '@seshat/application';
@@ -18,8 +20,9 @@ import {
 
 /** The thread runs compiled code; the `test` script builds it first. */
 const workerUrl = new URL('../../dist/pdf/pdf-worker.js', import.meta.url);
-const parserOf = (options: PdfStatementParserOptions = {}): PdfStatementParser =>
-  new PdfStatementParser({ workerUrl, ...options });
+const parserOf = (
+  options: PdfStatementParserOptions = {},
+): PdfStatementParser => new PdfStatementParser({ workerUrl, ...options });
 
 const header: readonly PdfTextFixture[] = [
   { text: 'Data', x: 40, y: 100 },
@@ -83,9 +86,7 @@ describe('PdfStatementParser (US-077)', () => {
           `BT /F1 10 Tf 0 1 -1 0 ${String(y)} ${String(x)} Tm (${text.replace(/[()]/gu, '')}) Tj ET`,
       )
       .join('\n');
-    expect(
-      await parse(pdfFixture([{ operators, rotate: 90 }])),
-    ).toMatchObject({
+    expect(await parse(pdfFixture([{ operators, rotate: 90 }]))).toMatchObject({
       ok: true,
       rows: [{ amount: '-82.35' }, { amount: '1500.00' }],
     });
@@ -173,28 +174,38 @@ describe('PdfStatementParser (US-077)', () => {
 
 describe('PdfStatementParser against hostile files', () => {
   it('ignores scripts, attachments, links and forms', async () => {
+    // The reading runs in another realm, so only a real server can tell.
+    let requests = 0;
+    const server = createServer((_request, response) => {
+      requests += 1;
+      response.end();
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/`;
     const at = (index: number): string =>
       `${String(EXTRA_OBJECT_BASE + index)} 0 R`;
     const bytes = pdfFixture([statement], {
-      catalog: `/OpenAction ${at(0)} /Names << /JavaScript << /Names [(a) ${at(0)}] >> /EmbeddedFiles << /Names [(b) ${at(1)}] >> >> /AcroForm << /Fields [${at(3)}] /XFA ${at(2)} >>`,
+      catalog: `/OpenAction ${at(0)} /Names << /JavaScript << /Names [(a) ${at(0)}] >> /EmbeddedFiles << /Names [(b) ${at(1)}] >> >> /AcroForm << /Fields [${at(4)}] /XFA ${at(3)} >>`,
       objects: [
         '<< /S /JavaScript /JS (globalThis.pwned = true; app.alert\\(1\\)) >>',
-        `<< /Type /Filespec /F (evil.exe) /EF << /F ${at(2)} >> >>`,
+        `<< /Type /Filespec /F (evil.exe) /EF << /F ${at(3)} >> >>`,
+        `<< /Length 0 /F << /FS /URL /F (${url}) >> >>\nstream\n\nendstream`,
         '<< /Type /EmbeddedFile /Length 11 >>\nstream\nMZ-attached\nendstream',
         '<< /Type /Annot /Subtype /Widget /FT /Tx /T (campo) /V (07/12/2026 Formulario -999,00) /Rect [40 40 400 60] >>',
-        '<< /Type /Annot /Subtype /Link /Rect [0 0 595 842] /A << /S /URI /URI (http://synthetic.invalid/) >> >>',
+        `<< /Type /Annot /Subtype /Link /Rect [0 0 595 842] /A << /S /URI /URI (${url}) >> >>`,
       ],
-      page: `/Annots [${at(3)} ${at(4)}]`,
+      page: `/Annots [${at(4)} ${at(5)}]`,
     });
-    const fetched = vi.spyOn(globalThis, 'fetch');
     const result = (await parse(bytes)) as Readonly<{
       rows: readonly unknown[];
     }>;
     expect(result.rows).toHaveLength(2);
     expect(JSON.stringify(result)).not.toMatch(/999|evil|attached/u);
-    expect(fetched).not.toHaveBeenCalled();
+    expect(requests).toBe(0);
     expect(globalThis).not.toHaveProperty('pwned');
-    fetched.mockRestore();
+    await new Promise((resolve) => server.close(resolve));
   });
 
   it('refuses too many pages, real or declared', async () => {
@@ -209,7 +220,9 @@ describe('PdfStatementParser against hostile files', () => {
   });
 
   it('refuses too many objects before the library sees them', async () => {
-    const objects = Buffer.from('1 0 obj null endobj\n'.repeat(PDF_MAX_OBJECTS));
+    const objects = Buffer.from(
+      '1 0 obj null endobj\n'.repeat(PDF_MAX_OBJECTS),
+    );
     const bytes = Buffer.concat([
       Buffer.from('%PDF-1.4\n'),
       objects,
@@ -242,9 +255,7 @@ describe('PdfStatementParser against hostile files', () => {
     const started = performance.now();
     expect(await parse(bytes)).toEqual(refused('resource_limit_exceeded'));
     expect(performance.now() - started).toBeLessThan(20_000);
-    expect(process.memoryUsage().rss - before).toBeLessThan(
-      700 * 1024 * 1024,
-    );
+    expect(process.memoryUsage().rss - before).toBeLessThan(700 * 1024 * 1024);
   }, 60_000);
 
   it('survives deep nesting and self-reference', async () => {

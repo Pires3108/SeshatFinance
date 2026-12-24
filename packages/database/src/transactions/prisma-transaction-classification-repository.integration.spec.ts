@@ -70,6 +70,8 @@ describe('PrismaTransactionClassificationRepository', () => {
       '../../prisma/migrations/20261209120000_add_import_batch_mapping/migration.sql',
       '../../prisma/migrations/20261210090000_import_preview_confirmation/migration.sql',
       '../../prisma/migrations/20261211090000_import_duplicate_decisions/migration.sql',
+
+      '../../prisma/migrations/20261222180000_pdf_import_staging/migration.sql',
       '../../prisma/migrations/20261112130000_trash_elimination/migration.sql',
     ];
     const migrationClient = new Client({

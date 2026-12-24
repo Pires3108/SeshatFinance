@@ -109,12 +109,12 @@ describe('generic PDF layout: tables with a header', () => {
         { text: 'pessoa sintética', x: 120, y: 172 },
       ]),
     );
-    expect(rows.map(({ amount, description }) => [description, amount])).toEqual(
-      [
-        ['Pagamento com código sintético', '-10.00'],
-        ['Pix enviado pessoa sintética', '-20.00'],
-      ],
-    );
+    expect(
+      rows.map(({ amount, description }) => [description, amount]),
+    ).toEqual([
+      ['Pagamento com código sintético', '-10.00'],
+      ['Pix enviado pessoa sintética', '-20.00'],
+    ]);
   });
 
   it('pairs a value printed off its line and lowers the confidence', () => {
@@ -212,13 +212,13 @@ describe('generic PDF layout: tables with a header', () => {
         ...side(30, 130, ['02/12/2026', 'Dois', '-2,00']),
       ]),
     );
-    expect(rows.map(({ amount, description }) => [description, amount])).toEqual(
-      [
-        ['Um', '-1.00'],
-        ['Dois', '-2.00'],
-        ['Três', '-3.00'],
-      ],
-    );
+    expect(
+      rows.map(({ amount, description }) => [description, amount]),
+    ).toEqual([
+      ['Um', '-1.00'],
+      ['Dois', '-2.00'],
+      ['Três', '-3.00'],
+    ]);
   });
 
   it('takes the direction from debit and credit columns', () => {
@@ -304,7 +304,12 @@ describe('generic PDF layout: day headings and lines without a header', () => {
       ]),
     );
     expect(rows).toMatchObject([
-      { amount: '-10.00', confidence: 'medium', date: '2026-12-01', issues: [] },
+      {
+        amount: '-10.00',
+        confidence: 'medium',
+        date: '2026-12-01',
+        issues: [],
+      },
       // No sign printed: the running balance proves the direction.
       { amount: '5.00', confidence: 'medium', date: '2026-12-02', issues: [] },
     ]);
@@ -319,8 +324,16 @@ describe('generic PDF layout: day headings and lines without a header', () => {
       ]),
     );
     expect(rows).toMatchObject([
-      { amount: '-10.00', date: '2026-12-05', description: 'Mercado sintético' },
-      { amount: '-20.00', date: '2026-12-06', description: 'Farmácia sintética' },
+      {
+        amount: '-10.00',
+        date: '2026-12-05',
+        description: 'Mercado sintético',
+      },
+      {
+        amount: '-20.00',
+        date: '2026-12-06',
+        description: 'Farmácia sintética',
+      },
     ]);
   });
 
@@ -364,13 +377,25 @@ describe('generic PDF layout: nothing ambiguous is guessed', () => {
         documentOf([
           ...header(100),
           ...line(120, '05/12/2026', 'Compra', '10,00'),
+          // On a card invoice this is money back, on an account money out.
           ...line(134, '06/12/2026', 'Estorno', '-20,00'),
         ]),
       ),
     ).toMatchObject([
       { amount: '10.00', confidence: 'low', issues: ['ambiguous_sign'] },
-      { amount: '-20.00', issues: [] },
+      { amount: '-20.00', confidence: 'low', issues: ['ambiguous_sign'] },
     ]);
+    // A printed plus shows that the minus is money out.
+    expect(
+      read(
+        documentOf([
+          ...header(100),
+          ...line(120, '05/12/2026', 'Compra', '10,00'),
+          ...line(134, '06/12/2026', 'Mercado', '-20,00'),
+          ...line(148, '07/12/2026', 'Salário', '+30,00'),
+        ]),
+      ).map(({ issues }) => issues),
+    ).toEqual([['ambiguous_sign'], [], []]);
   });
 
   it('proves nothing when a balance fits both reading orders', () => {

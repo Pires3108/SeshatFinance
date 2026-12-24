@@ -66,9 +66,7 @@ export function proveByBalance(
   const readings = [
     ...(order === 'newest-first' ? [] : [follow(steps, 1)]),
     ...(order === 'oldest-first' ? [] : [follow(steps, -1)]),
-  ].filter(
-    ({ contradicted, signs }) => signs.size > contradicted.size * 3,
-  );
+  ].filter(({ contradicted, signs }) => signs.size > contradicted.size * 3);
   const [first, second] = readings.sort(
     (one, other) =>
       one.contradicted.size - other.contradicted.size ||
