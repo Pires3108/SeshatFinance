@@ -1,0 +1,558 @@
+import { gunzipSync, gzipSync } from 'node:zlib';
+
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { JobFactory } from '../jobs/job-factory.js';
+import { JobFailedError } from '../jobs/job-failure.js';
+import type { NewJob } from '../jobs/job-queue.js';
+import type { IdempotencyRequest } from '../ports/idempotency.js';
+import type { ExportRecord, ExportSnapshotReader } from './export-ports.js';
+import {
+  EXPORT_DEADLINE_MS,
+  EXPORT_LIFETIME_MS,
+  EXPORT_SNAPSHOT_LIMIT_MS,
+  exportGenerationJob,
+  ExportNotFoundError,
+  ExportScopeUnavailableError,
+  type ClosedExports,
+  type ExportFailureCode,
+  type ExportFileReference,
+  type ExportFileStore,
+  type ExportGenerationRepository,
+  type ExportMaintenanceRepository,
+  type ExportRequestRepository,
+  type ExportView,
+  type StoredExport,
+} from './export-request.js';
+import { GenerateExportUseCase } from './generate-export.js';
+import {
+  GetOwnedExportUseCase,
+  ListOwnedExportsUseCase,
+  OpenOwnedExportFileUseCase,
+  PurgeExportsUseCase,
+  RequestExportUseCase,
+} from './manage-exports.js';
+
+const owner = '11111111-1111-4111-8111-111111111111';
+const other = '22222222-2222-4222-8222-222222222222';
+const start = new Date('2026-12-22T12:00:00.000Z');
+const uuid = (value: number): string =>
+  `00000000-0000-4000-8000-${String(value).padStart(12, '0')}`;
+const selection = { sets: ['tags'], timeZone: 'America/Sao_Paulo' };
+
+class MemoryExports
+  implements
+    ExportRequestRepository,
+    ExportGenerationRepository,
+    ExportMaintenanceRepository
+{
+  public readonly rows = new Map<string, StoredExport>();
+  public readonly jobs: NewJob[] = [];
+  public readonly progress: number[] = [];
+  /** Runs right after the publication was stored, before its answer. */
+  public afterPublish: () => void = () => undefined;
+  private readonly responses = new Map<string, string>();
+
+  public findIdempotentResponse({
+    key,
+  }: IdempotencyRequest): Promise<string | null> {
+    return Promise.resolve(this.responses.get(key) ?? null);
+  }
+
+  public createAtomically(
+    ...[request, created, job, , response]: Parameters<
+      ExportRequestRepository['createAtomically']
+    >
+  ): Promise<string> {
+    this.rows.set(created.id, created);
+    this.jobs.push(job);
+    this.responses.set(request.key, response);
+    return Promise.resolve(response);
+  }
+
+  public findByIdForOwner(
+    id: string,
+    ownerId: string,
+  ): Promise<StoredExport | null> {
+    const row = this.rows.get(id);
+    return Promise.resolve(row?.ownerId === ownerId ? row : null);
+  }
+
+  public listForOwner(ownerId: string): Promise<readonly StoredExport[]> {
+    return Promise.resolve(
+      [...this.rows.values()].filter((row) => row.ownerId === ownerId),
+    );
+  }
+
+  public begin(
+    { exportId, fileId, ownerId }: ExportFileReference,
+    startedAt: Date,
+  ): ReturnType<ExportGenerationRepository['begin']> {
+    const row = this.rows.get(exportId);
+    if (
+      row?.ownerId !== ownerId ||
+      !['queued', 'running'].includes(row.status) ||
+      row.deadlineAt <= startedAt
+    )
+      return Promise.resolve(null);
+    const next = { ...row, fileId, status: 'running' as const };
+    this.rows.set(exportId, next);
+    return Promise.resolve({ export: next, previousFileId: row.fileId });
+  }
+
+  public reportProgress(
+    file: ExportFileReference,
+    progress: Readonly<{ recordsTotal: number; recordsWritten: number }>,
+  ): Promise<boolean> {
+    this.progress.push(progress.recordsWritten);
+    return Promise.resolve(this.update(file, progress));
+  }
+
+  public publish(
+    file: ExportFileReference,
+    result: Parameters<ExportGenerationRepository['publish']>[1],
+  ): Promise<boolean> {
+    const { completedAt, expiresAt, records, sizeBytes } = result;
+    const published = this.update(file, {
+      completedAt,
+      expiresAt,
+      recordsTotal: records,
+      recordsWritten: records,
+      sizeBytes,
+      status: 'done',
+    });
+    this.afterPublish();
+    return Promise.resolve(published);
+  }
+
+  public release(
+    file: ExportFileReference,
+    failureCode: ExportFailureCode | null,
+  ): Promise<boolean> {
+    return Promise.resolve(
+      this.update(file, {
+        failureCode,
+        fileId: null,
+        status: failureCode === null ? 'queued' : 'failed',
+      }),
+    );
+  }
+
+  public closeOverdue(now: Date): Promise<ClosedExports> {
+    let expired = 0;
+    for (const row of this.rows.values()) {
+      if (row.status !== 'done' || (row.expiresAt ?? now) > now) continue;
+      this.rows.set(row.id, { ...row, fileId: null, status: 'expired' });
+      expired += 1;
+    }
+    return Promise.resolve({ abandoned: 0, expired, longestDelayMs: 0 });
+  }
+
+  public deleteFinished(before: Date): Promise<number> {
+    const old = [...this.rows.values()].filter(
+      (row) => row.status === 'expired' && row.requestedAt < before,
+    );
+    old.forEach(({ id }) => this.rows.delete(id));
+    return Promise.resolve(old.length);
+  }
+
+  private update(
+    file: ExportFileReference,
+    change: Partial<StoredExport>,
+  ): boolean {
+    const row = this.rows.get(file.exportId);
+    if (row?.status !== 'running' || row.fileId !== file.fileId) return false;
+    this.rows.set(row.id, { ...row, ...change });
+    return true;
+  }
+}
+
+class MemoryFiles implements ExportFileStore {
+  public readonly files = new Map<string, Buffer>();
+  /** Fails after this many chunks, leaving a partial file behind. */
+  public failAfter = Number.POSITIVE_INFINITY;
+
+  public constructor(private readonly exports: MemoryExports) {}
+
+  public async save(
+    { fileId }: ExportFileReference,
+    content: AsyncIterable<Uint8Array>,
+  ): Promise<number> {
+    const parts: Uint8Array[] = [];
+    for await (const chunk of content) {
+      parts.push(chunk);
+      this.files.set(fileId, gzipSync(Buffer.concat(parts)));
+      if (parts.length >= this.failAfter) throw new Error('synthetic failure');
+    }
+    return Buffer.concat(parts).length;
+  }
+
+  public open({
+    fileId,
+  }: ExportFileReference): Promise<AsyncIterable<Uint8Array> | null> {
+    const file = this.files.get(fileId);
+    if (file === undefined) return Promise.resolve(null);
+    // eslint-disable-next-line @typescript-eslint/require-await -- in memory
+    const content = async function* (): AsyncGenerator<Uint8Array> {
+      yield gunzipSync(file);
+    };
+    return Promise.resolve(content());
+  }
+
+  public existing(fileIds: readonly string[]): Promise<ReadonlySet<string>> {
+    return Promise.resolve(
+      new Set(fileIds.filter((fileId) => this.files.has(fileId))),
+    );
+  }
+
+  public delete(fileId: string): Promise<void> {
+    this.files.delete(fileId);
+    return Promise.resolve();
+  }
+
+  public deleteUnreferenced(): Promise<number> {
+    const kept = new Set(
+      [...this.exports.rows.values()].map(({ fileId }) => fileId),
+    );
+    const orphans = [...this.files.keys()].filter((id) => !kept.has(id));
+    orphans.forEach((id) => this.files.delete(id));
+    return Promise.resolve(orphans.length);
+  }
+}
+
+function tags(count: number): readonly ExportRecord[] {
+  return Array.from({ length: count }, (_, index) => ({
+    key: uuid(index),
+    ownerId: owner,
+    values: {
+      archived_at: null,
+      created_at: start.toISOString(),
+      id: uuid(index),
+      name: 'Synthetic',
+      updated_at: start.toISOString(),
+    },
+  }));
+}
+
+function snapshotOf(records: readonly ExportRecord[]): ExportSnapshotReader {
+  return {
+    withSnapshot: (_ownerId, work) =>
+      work({
+        readByKeys: (_set, keys) =>
+          Promise.resolve(records.filter(({ key }) => keys.includes(key))),
+        readPage: () => Promise.resolve({ next: null, records }),
+      }),
+  };
+}
+
+describe('asynchronous exports (US-085, ADR-062)', () => {
+  let now: number;
+  let next: number;
+  let allowed: boolean;
+  let exports: MemoryExports;
+  let files: MemoryFiles;
+  let records: readonly ExportRecord[];
+  const clock = { now: (): Date => new Date(now) };
+  const identifiers = { generate: (): string => uuid(1000 + next++) };
+  const access = {
+    isAvailable: (): Promise<boolean> => Promise.resolve(allowed),
+  };
+
+  beforeEach(() => {
+    now = start.getTime();
+    next = 0;
+    allowed = true;
+    records = tags(3);
+    exports = new MemoryExports();
+    files = new MemoryFiles(exports);
+  });
+
+  const request = (
+    idempotencyKey = '33333333-3333-4333-8333-333333333333',
+    format: 'csv' | 'json' = 'json',
+  ): Promise<ExportView> =>
+    new RequestExportUseCase(
+      exports,
+      access,
+      new JobFactory(clock, identifiers),
+      clock,
+      identifiers,
+    ).execute({ format, idempotencyKey, ownerId: owner, selection });
+
+  const generate = (
+    exportId: string,
+    input: Partial<
+      Readonly<{
+        lastAttempt: boolean;
+        maxRecords: number;
+        ownerId: string;
+        runUntil: Date;
+        signal: AbortSignal;
+      }>
+    > = {},
+  ): Promise<void> =>
+    new GenerateExportUseCase(
+      exports,
+      access,
+      snapshotOf(records),
+      files,
+      clock,
+      identifiers,
+      input.maxRecords,
+    ).execute({
+      exportId,
+      lastAttempt: input.lastAttempt ?? false,
+      ownerId: input.ownerId ?? owner,
+      runUntil: input.runUntil ?? new Date(now + exportGenerationJob.timeoutMs),
+      signal: input.signal ?? new AbortController().signal,
+    });
+
+  const get = (exportId: string, ownerId = owner): Promise<ExportView> =>
+    new GetOwnedExportUseCase(exports, files, clock).execute({
+      exportId,
+      ownerId,
+    });
+
+  const download = async (
+    exportId: string,
+    ownerId = owner,
+  ): Promise<Readonly<{ fileName: string; body: Buffer }>> => {
+    const file = await new OpenOwnedExportFileUseCase(
+      exports,
+      access,
+      files,
+      clock,
+    ).execute({ exportId, ownerId });
+    const parts: Uint8Array[] = [];
+    for await (const chunk of file.content) parts.push(chunk);
+    const body = Buffer.concat(parts);
+    expect(body.length).toBe(file.sizeBytes);
+    return { body, fileName: file.fileName };
+  };
+
+  it('queues the frozen scope and puts only the export id in the job', async () => {
+    const view = await request();
+    expect(view).toMatchObject({
+      failureCode: null,
+      recordsTotal: null,
+      recordsWritten: 0,
+      status: 'queued',
+    });
+    expect(view.selection).toEqual({
+      from: null,
+      sets: ['tags'],
+      states: ['active', 'archived'],
+      timeZone: 'America/Sao_Paulo',
+      toExclusive: null,
+    });
+    expect(exports.jobs).toHaveLength(1);
+    expect(exports.jobs[0]).toMatchObject({
+      kind: 'export.generate',
+      ownerId: owner,
+      payload: { exportId: view.id },
+    });
+    expect(await request()).toEqual(view);
+    expect(exports.jobs).toHaveLength(1);
+  });
+
+  it('refuses a scope that is not available, storing nothing', async () => {
+    allowed = false;
+    await expect(request()).rejects.toThrow(ExportScopeUnavailableError);
+    expect(exports.rows.size).toBe(0);
+  });
+
+  it.each(['json', 'csv'] as const)('publishes a %s file', async (format) => {
+    const { id } = await request(undefined, format);
+    await generate(id);
+    const view = await get(id);
+    expect(view).toMatchObject({
+      expiresAt: new Date(now + EXPORT_LIFETIME_MS).toISOString(),
+      recordsTotal: 3,
+      recordsWritten: 3,
+      status: 'done',
+    });
+    const { body, fileName } = await download(id);
+    if (format === 'json') {
+      expect(fileName).toBe('seshat-exportacao-2026-12-22.json');
+      expect(
+        (JSON.parse(body.toString('utf8')) as { data: { tags: unknown[] } })
+          .data.tags,
+      ).toHaveLength(3);
+    } else {
+      expect(fileName).toBe('seshat-exportacao-2026-12-22.zip');
+      expect(body.subarray(0, 4).toString('latin1')).toBe('PK\u0003\u0004');
+      expect(body.includes('manifest.json')).toBe(true);
+      expect(body.includes('tags.csv')).toBe(true);
+    }
+  });
+
+  it('replaces the partial file of a failed attempt', async () => {
+    const { id } = await request();
+    files.failAfter = 2;
+    await expect(generate(id)).rejects.toMatchObject({
+      code: 'generation_failed',
+      retryable: true,
+    });
+    expect((await get(id)).status).toBe('queued');
+    expect(files.files.size).toBe(0);
+    await expect(download(id)).rejects.toThrow(ExportNotFoundError);
+
+    files.failAfter = Number.POSITIVE_INFINITY;
+    await generate(id);
+    expect((await get(id)).status).toBe('done');
+    expect(files.files.size).toBe(1);
+  });
+
+  it('does nothing when the job of a finished export is delivered again', async () => {
+    const { id } = await request();
+    await generate(id);
+    const before = exports.rows.get(id);
+    await generate(id);
+    expect(exports.rows.get(id)).toBe(before);
+    expect(files.files.size).toBe(1);
+  });
+
+  it('keeps the published file when the answer of the publication is lost', async () => {
+    const { id } = await request();
+    exports.afterPublish = (): void => {
+      throw new Error('connection lost');
+    };
+    await expect(generate(id)).rejects.toThrow(JobFailedError);
+    expect((await get(id)).status).toBe('done');
+    await expect(download(id)).resolves.toBeDefined();
+  });
+
+  it('never publishes the file of an attempt that was replaced', async () => {
+    const { id } = await request();
+    const newest = {
+      exportId: id,
+      fileId: uuid(77),
+      ownerId: owner,
+    };
+    const save = files.save.bind(files);
+    files.save = async (file, content): Promise<number> => {
+      const size = await save(file, content);
+      await exports.begin(newest, clock.now());
+      return size;
+    };
+    await generate(id);
+    expect(exports.rows.get(id)).toMatchObject({
+      fileId: newest.fileId,
+      status: 'running',
+    });
+    expect(files.files.size).toBe(0);
+  });
+
+  it.each([
+    ['a limit', { maxRecords: 2 }, 'too_many_records'],
+    ['a scope of nobody', { revoked: true }, 'access_revoked'],
+  ] as const)('fails at once for %s', async (_case, input, failureCode) => {
+    const { id } = await request();
+    allowed = !('revoked' in input);
+    await expect(
+      generate(id, 'maxRecords' in input ? input : {}),
+    ).rejects.toMatchObject({ code: failureCode, retryable: false });
+    allowed = true;
+    expect(await get(id)).toMatchObject({ failureCode, status: 'failed' });
+  });
+
+  it('fails for good on the last attempt, but not when it was interrupted', async () => {
+    const { id } = await request();
+    files.failAfter = 1;
+    const interrupted = new AbortController();
+    interrupted.abort();
+    await expect(
+      generate(id, { lastAttempt: true, signal: interrupted.signal }),
+    ).rejects.toThrow(JobFailedError);
+    expect((await get(id)).status).toBe('queued');
+    await expect(generate(id, { lastAttempt: true })).rejects.toThrow();
+    expect(await get(id)).toMatchObject({
+      failureCode: 'generation_failed',
+      status: 'failed',
+    });
+  });
+
+  it('does not start a long read without time to finish it', async () => {
+    const { id } = await request();
+    await expect(
+      generate(id, { runUntil: new Date(now + EXPORT_SNAPSHOT_LIMIT_MS - 1) }),
+    ).rejects.toMatchObject({ code: 'timed_out', retryable: true });
+    expect(exports.progress).toEqual([]);
+  });
+
+  it('shows an export its worker never finished as failed', async () => {
+    const { id } = await request();
+    now += EXPORT_DEADLINE_MS;
+    expect(await get(id)).toMatchObject({
+      failureCode: 'timed_out',
+      status: 'failed',
+    });
+    await generate(id);
+    expect(files.files.size).toBe(0);
+  });
+
+  it('expires at 24 hours without waiting for the cleanup', async () => {
+    const { id } = await request();
+    await generate(id);
+    now += EXPORT_LIFETIME_MS - 1;
+    await expect(download(id)).resolves.toBeDefined();
+    now += 1;
+    expect((await get(id)).status).toBe('expired');
+    await expect(download(id)).rejects.toThrow(ExportNotFoundError);
+    expect(files.files.size).toBe(1);
+
+    const purge = new PurgeExportsUseCase(exports, files, clock);
+    await expect(purge.execute()).resolves.toMatchObject({
+      expired: 1,
+      partsDeleted: 1,
+    });
+    await expect(purge.execute()).resolves.toEqual({
+      abandoned: 0,
+      expired: 0,
+      historyDeleted: 0,
+      longestDelayMs: 0,
+      partsDeleted: 0,
+    });
+    expect((await get(id)).status).toBe('expired');
+  });
+
+  it('stops a slow download when the file expires', async () => {
+    const { id } = await request();
+    await generate(id);
+    const file = await new OpenOwnedExportFileUseCase(
+      exports,
+      access,
+      files,
+      clock,
+    ).execute({ exportId: id, ownerId: owner });
+    now += EXPORT_LIFETIME_MS;
+    await expect(
+      (async (): Promise<void> => {
+        for await (const chunk of file.content)
+          expect(chunk).toBeUndefined();
+      })(),
+    ).rejects.toThrow(ExportNotFoundError);
+  });
+
+  it('gives the same answer for foreign, unfinished, revoked and lost files', async () => {
+    const { id } = await request();
+    await expect(download(id)).rejects.toThrow(ExportNotFoundError);
+    await generate(id);
+    await expect(download(id, other)).rejects.toThrow(ExportNotFoundError);
+    await expect(get(id, other)).rejects.toThrow(ExportNotFoundError);
+    allowed = false;
+    await expect(download(id)).rejects.toThrow(ExportNotFoundError);
+    allowed = true;
+    files.files.clear();
+    await expect(download(id)).rejects.toThrow(ExportNotFoundError);
+    const [listed] = await new ListOwnedExportsUseCase(
+      exports,
+      files,
+      clock,
+    ).execute({ ownerId: owner });
+    expect(listed).toMatchObject({
+      failureCode: 'file_unavailable',
+      status: 'failed',
+    });
+  });
+});

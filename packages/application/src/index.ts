@@ -1038,7 +1038,53 @@ export {
   ExportContractViolationError,
   ExportFilterNotFoundError,
   ExportTooLargeError,
+  XlsxLimitError,
+  type XlsxLimit,
 } from './exports/export-errors.js';
+export {
+  exportFormats,
+  exportFormatWriters,
+  type ExportFormat,
+  type ExportFormatWriter,
+} from './exports/export-formats.js';
+export {
+  defaultExportLimits,
+  EXPORT_DEADLINE_MS,
+  EXPORT_LIFETIME_MS,
+  exportFailureCodes,
+  ExportFileTooLargeError,
+  exportGenerationJob,
+  ExportLimitError,
+  ExportNotFoundError,
+  ExportScopeUnavailableError,
+  exportStatuses,
+  type ClosedExports,
+  type ExportAccessReader,
+  type ExportFailureCode,
+  type ExportFileReference,
+  type ExportFileStore,
+  type ExportGenerationRepository,
+  type ExportLimitReason,
+  type ExportLimits,
+  type ExportMaintenanceRepository,
+  type ExportRequestRepository,
+  type ExportStatus,
+  type ExportView,
+  type StoredExport,
+} from './exports/export-request.js';
+export {
+  GenerateExportUseCase,
+  type GenerateExportCommand,
+} from './exports/generate-export.js';
+export {
+  GetOwnedExportUseCase,
+  ListOwnedExportsUseCase,
+  OpenOwnedExportFileUseCase,
+  PurgeExportsUseCase,
+  RequestExportUseCase,
+  type ExportDownload,
+  type ExportPurgeReport,
+} from './exports/manage-exports.js';
 export type {
   ExportCriteria,
   ExportPage,
