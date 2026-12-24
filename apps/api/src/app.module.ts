@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 
 import {
+  DeleteOwnedExportUseCase,
+  GetOwnedExportUseCase,
+  IssueExportDownloadLinkUseCase,
+  JobFactory,
+  ListOwnedExportsUseCase,
+  OpenOwnedExportFileUseCase,
+  RequestExportUseCase,
   CountUnreadNotificationsUseCase,
   GetNotificationPreferencesUseCase,
   ListNotificationsUseCase,
@@ -355,6 +362,15 @@ import { ForecastRealizationController } from './forecasts/forecast-realization.
 import { LazyForecastOccurrenceResolutionRepository } from './forecasts/lazy-forecast-occurrence-resolution-repository.js';
 import { RecurrenceRuleController } from './forecasts/recurrence-rule.controller.js';
 import { LazyRecurrenceRuleRepository } from './forecasts/lazy-recurrence-rule-repository.js';
+import { ExportController } from './exports/export.controller.js';
+import { ExportsEnabledGuard } from './exports/exports-enabled.guard.js';
+import {
+  LazyExportAccessReader,
+  LazyExportDownloadSigner,
+  LazyExportFileReader,
+  LazyExportRequestRepository,
+  RequestExportAuditEvents,
+} from './exports/lazy-export-adapters.js';
 import { LazyManualExchangeQuoteRepository } from './money/lazy-manual-exchange-quote-repository.js';
 import { ManualExchangeQuoteController } from './money/manual-exchange-quote.controller.js';
 import {
@@ -468,10 +484,115 @@ function statementParsers(): StatementParserRegistry {
     FinancialAuditController,
     TrashEliminationController,
     SearchController,
+    ExportController,
     NotificationController,
     NotificationPreferencesController,
   ],
   providers: [
+    ExportsEnabledGuard,
+    LazyExportRequestRepository,
+    LazyExportAccessReader,
+    LazyExportFileReader,
+    LazyExportDownloadSigner,
+    RequestExportAuditEvents,
+    {
+      inject: [LazyExportRequestRepository, RequestExportAuditEvents],
+      provide: DeleteOwnedExportUseCase,
+      useFactory: (
+        exports: LazyExportRequestRepository,
+        audit: RequestExportAuditEvents,
+      ): DeleteOwnedExportUseCase =>
+        new DeleteOwnedExportUseCase(exports, new SystemClock(), audit),
+    },
+    {
+      inject: [
+        LazyExportRequestRepository,
+        LazyExportAccessReader,
+        RequestExportAuditEvents,
+      ],
+      provide: RequestExportUseCase,
+      useFactory: (
+        exports: LazyExportRequestRepository,
+        access: LazyExportAccessReader,
+        audit: RequestExportAuditEvents,
+      ): RequestExportUseCase =>
+        new RequestExportUseCase(
+          exports,
+          access,
+          new JobFactory(new SystemClock(), new SystemIdentifierGenerator()),
+          new SystemClock(),
+          new SystemIdentifierGenerator(),
+          audit,
+        ),
+    },
+    {
+      inject: [LazyExportRequestRepository, LazyExportFileReader],
+      provide: GetOwnedExportUseCase,
+      useFactory: (
+        exports: LazyExportRequestRepository,
+        files: LazyExportFileReader,
+      ): GetOwnedExportUseCase =>
+        new GetOwnedExportUseCase(exports, files, new SystemClock()),
+    },
+    {
+      inject: [LazyExportRequestRepository, LazyExportFileReader],
+      provide: ListOwnedExportsUseCase,
+      useFactory: (
+        exports: LazyExportRequestRepository,
+        files: LazyExportFileReader,
+      ): ListOwnedExportsUseCase =>
+        new ListOwnedExportsUseCase(exports, files, new SystemClock()),
+    },
+    {
+      inject: [
+        LazyExportRequestRepository,
+        LazyExportAccessReader,
+        LazyExportFileReader,
+        LazyExportDownloadSigner,
+        RequestExportAuditEvents,
+      ],
+      provide: IssueExportDownloadLinkUseCase,
+      useFactory: (
+        exports: LazyExportRequestRepository,
+        access: LazyExportAccessReader,
+        files: LazyExportFileReader,
+        signer: LazyExportDownloadSigner,
+        audit: RequestExportAuditEvents,
+      ): IssueExportDownloadLinkUseCase =>
+        new IssueExportDownloadLinkUseCase(
+          exports,
+          access,
+          files,
+          signer,
+          new SystemClock(),
+          audit,
+        ),
+    },
+    {
+      inject: [
+        LazyExportRequestRepository,
+        LazyExportAccessReader,
+        LazyExportFileReader,
+        LazyExportDownloadSigner,
+        RequestExportAuditEvents,
+      ],
+      provide: OpenOwnedExportFileUseCase,
+      useFactory: (
+        exports: LazyExportRequestRepository,
+        access: LazyExportAccessReader,
+        files: LazyExportFileReader,
+        signer: LazyExportDownloadSigner,
+        audit: RequestExportAuditEvents,
+      ): OpenOwnedExportFileUseCase =>
+        new OpenOwnedExportFileUseCase(
+          exports,
+          access,
+          files,
+          signer,
+          new SystemClock(),
+          audit,
+        ),
+    },
     LazyNotificationRepository,
     LazyNotificationPreferencesRepository,
     {

@@ -50,6 +50,7 @@ describe('US-016 actor resolution and ownership across HTTP and PostgreSQL', () 
       '20261112120000_financial_audit_hash_chain',
       '20260929120000_create_user_sessions',
       '20261222150000_session_devices_and_security_events',
+      '20261222190100_export_security_events',
     ]) {
       const source = await readFile(
         new URL(
