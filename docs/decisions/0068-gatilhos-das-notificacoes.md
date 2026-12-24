@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceita em 24/12/2026, para a US-087 (SESHAT-103). Aplica as condições da ADR-054 sobre a marca e a entrega da ADR-067. As escolhas abaixo são técnicas, não decididas pelo product owner.
+Aceita em 24/12/2026, para a US-087 (SESHAT-103). Aplica as condições da ADR-054 sobre a marca e a entrega da ADR-067. As escolhas abaixo são técnicas, não decididas pelo product owner, salvo onde indicado.
 
 ## Contexto
 
@@ -30,6 +30,18 @@ Não aparecer na leitura limitada nunca encerra uma marca: cada uma é conferida
 - **Obrigação.** A origem é a regra com a data **original**; a data de referência é o vencimento **atual**. Reagendar encerra a marca antiga e permite um aviso para a nova data. No dia do vencimento, antes do instante em que vence, o aviso é o de "próximo"; a partir desse instante, o de "vencida".
 - **Fatura.** Só contam as faturas já gravadas.
 
+### Várias datas vencidas da mesma recorrência
+
+- **Aprovado pelo product owner em 24/12/2026:** restaurar da lixeira uma recorrência com várias datas vencidas gera um só aviso, o da mais recente.
+- **Proposta, à espera de decisão do product owner:** aplicar o mesmo a toda verificação, por exemplo depois de o worker ficar parado. O código já faz assim, porque a regra não guarda quando foi restaurada.
+
+Uma data vencida só notifica se nenhuma outra data vencida e pendente da mesma regra vence depois dela. As demais recebem marca `suppressed`. Duas com o mesmo instante notificam. Eventos futuros e avisos de "próximo" não mudam.
+
+- A regra olha o que vale agora, não as marcas, então dividir o trabalho pelo limite dá o mesmo resultado. Marcas já gravadas mantêm o estado.
+- As marcas silenciosas são gravadas antes das que notificam. Se uma falha, o aviso daquela regra espera a próxima verificação. Assim, confirmar ou descartar a data mais recente não faz uma anterior notificar com atraso.
+- Uma data que vence depois notifica normalmente, mesmo com anteriores pendentes.
+- **Se a proposta for recusada:** será preciso saber quando a regra foi restaurada. `recurrence_rules` não guarda isso; a auditoria financeira guarda, mas não deve alimentar avisos (ADR-036, ADR-054). A mudança é uma coluna `restored_at`, gravada na restauração, e uma condição a mais em `silenceEarlierOverdue`, o único ponto que decide.
+
 ### Estreia sem rajada
 
 A migração grava em `notification_launch_owners` uma linha por titular existente e tipo. A primeira verificação completa de cada tipo grava as marcas como `suppressed`, quaisquer que sejam as preferências, e só então apaga a linha. Quem se cadastra depois não passa por isso.
@@ -52,9 +64,9 @@ A migração grava em `notification_launch_owners` uma linha por titular existen
 - Desligar e religar um tipo entre duas verificações não é percebido: o gatilho ocorrido no intervalo ainda notifica.
 - Desfazer a resolução de uma obrigação vencida há mais de 90 dias não gera aviso.
 - Uma leitura que falha sempre aparece no log a cada hora, só com tipo e quantidade, sem dizer de quem é.
-- **Saldo negativo duas vezes no mesmo dia:** um só aviso, pela chave da ADR-054. Para avisar a cada episódio, a chave única da marca precisaria identificar o episódio, por exemplo pelo instante de início, e não só o dia. Isso pede migração e a revisão da ADR-054.
-- **Ponto aberto:** restaurar da lixeira uma regra pode gerar de uma vez um aviso para cada ocorrência que venceu enquanto ela estava lá, até 90 dias atrás. A ADR-054 não trata desse caso, que espera decisão de produto.
-- **Mesmo ponto, na estreia:** o que estava como "não se sabe" naquele momento não recebe marca. Desarquivar depois uma conta negativa, ou restaurar uma regra com datas vencidas, notifica sobre condições anteriores à estreia. Nenhuma regra foi criada para isso.
+- **Saldo negativo duas vezes no mesmo dia:** um só aviso, pela chave da ADR-054. O product owner decidiu em 24/12/2026 manter assim.
+- **Na estreia:** o que estava como "não se sabe" naquele momento não recebe marca. Desarquivar depois uma conta negativa, ou restaurar uma regra com datas vencidas, notifica sobre condições anteriores à estreia; no caso da regra, uma só vez. Nenhuma regra foi criada para isso.
+- Uma marca silenciosa que falha sempre retém os avisos de vencimento daquela regra. A falha aparece no log a cada hora.
 - **Implantação:** aplicar a migração `20261224100000_notification_triggers` logo antes do novo worker. Quem se cadastra entre as duas etapas recebe avisos normais.
 - **Para a US-101:** a eliminação da conta deve apagar também as linhas de `notification_launch_owners`.
 

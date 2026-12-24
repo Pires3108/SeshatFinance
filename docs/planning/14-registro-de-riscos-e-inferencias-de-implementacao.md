@@ -217,12 +217,14 @@ Este registro preserva decisões que não podem ser inferidas com segurança dur
 
 ### RII-023 — Semântica e ciclo de vida das notificações internas
 
-- **Estado:** decidido em 22/12/2026 e registrado no [ADR-054](../decisions/0054-notificacoes-internas.md); implementado nas US-086 (ADR-067) e US-087 (ADR-068), inclusive a parte notificável da US-063 (SESHAT-79). Faltam só os avisos de segurança, conforme o limite atual abaixo.
+- **Estado:** decidido em 22/12/2026 e registrado no [ADR-054](../decisions/0054-notificacoes-internas.md); implementado nas US-086 (ADR-067) e US-087 (ADR-068), inclusive a parte notificável da US-063 (SESHAT-79). Complementado por decisões de 24/12/2026, abaixo.
 - **Referências:** RF-085 a RF-087; RN-054 a RN-056; US-086; US-087.
 - **Risco:** os requisitos pedem uma central e preferências de notificações, mas não definem o catálogo e o versionamento dos tipos de alerta, seus estados de leitura, ocultação ou arquivamento, os padrões de preferência, quais avisos financeiros ou de segurança são críticos e não podem ser desativados, nem as regras de deduplicação, reemissão, retenção, mascaramento e vínculo com o evento de origem. Inferir essas regras pode silenciar um aviso crítico, duplicar alertas, reter conteúdo financeiro sensível ou apontar para um recurso que a pessoa não pode mais acessar.
 - **Decisão necessária:** aprovar tipos e severidades, estados e transições, padrões de preferência, avisos obrigatórios, deduplicação e reemissão, prazo de retenção, conteúdo permitido e mascaramento, autorização para o recurso vinculado e comportamento depois de arquivar, restaurar ou remover a origem.
 - **Decisão:** quatro tipos (saldo negativo, fatura de cartão, obrigação e meta); "próximo" significa 3 dias antes; estados não lida e lida; retenção de 90 dias; texto sem valores financeiros; avisos de segurança sempre ligados e tipos organizacionais desligáveis. Deduplicação, reemissão, padrões, mascaramento e comportamento da origem estão no ADR-054 como definição técnica, não decidida pelo product owner.
-- **Limite atual:** a lista de eventos que geram aviso de segurança ainda não foi aprovada; não criar avisos desse tipo por inferência. A auditoria financeira append-only existente permanece independente e não deve ser usada como central de notificações por inferência.
+- **Decisões de 24/12/2026 (product owner):** avisos de segurança, sempre ligados, para senha alterada e todas as sessões encerradas; um só aviso, o da data vencida mais recente, ao restaurar uma recorrência da lixeira; e um só aviso para saldo negativo duas vezes no mesmo dia.
+- **Proposta à espera de decisão:** aplicar o aviso único por recorrência a toda verificação, e não só à restauração. O código já faz assim (ADR-068).
+- **Limite atual:** não criar outros avisos de segurança por inferência. Verificação em duas etapas, código de recuperação (US-089) e dispositivo novo ficam para depois. A auditoria financeira append-only existente permanece independente e não deve ser usada como central de notificações por inferência.
 
 ### RII-024 — Vulnerabilidades transitivas da linha atual do Prisma
 
