@@ -7,6 +7,8 @@ import {
   type NotificationDeliveryRepository,
   type NotificationDeliveryResult,
   type NotificationMarkWrite,
+  type NotificationTriggerRepository,
+  type OpenNotificationMark,
   type RecordedNotificationMark,
 } from '@seshat/application';
 import {
@@ -22,6 +24,7 @@ import {
   type NotificationMarkKey,
   type NotificationMarkState,
   type NotificationPreferences,
+  type NotificationTrigger,
 } from '@seshat/domain';
 
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
@@ -40,7 +43,10 @@ type NotificationRow = NonNullable<
  * conditional updates and on row locks, so none needs a serialization retry.
  */
 export class PrismaNotificationRepository
-  implements NotificationDeliveryRepository, NotificationCenterRepository
+  implements
+    NotificationDeliveryRepository,
+    NotificationTriggerRepository,
+    NotificationCenterRepository
 {
   public constructor(private readonly client: PrismaClient) {}
 
@@ -171,6 +177,48 @@ export class PrismaNotificationRepository
     return rows.map((row) => row.id);
   }
 
+  public async listOpenMarks(
+    query: Readonly<{
+      ownerId: string;
+      after: string | null;
+      through: string | null;
+      limit: number;
+    }>,
+  ): Promise<readonly OpenNotificationMark[]> {
+    const rows = await this.client.notificationMark.findMany({
+      orderBy: { id: 'asc' },
+      take: query.limit,
+      where: {
+        conditionEndedAt: null,
+        id: {
+          ...(query.after === null ? {} : { gt: query.after }),
+          ...(query.through === null ? {} : { lte: query.through }),
+        },
+        ownerId: query.ownerId,
+      },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      referenceDate: toCivilDate(row.referenceDate),
+      source: decodeNotificationSource(row),
+      trigger: toTrigger(row.trigger),
+    }));
+  }
+
+  public async isLaunchPending(ownerId: string): Promise<boolean> {
+    return (
+      (await this.client.notificationLaunchOwner.findUnique({
+        where: { ownerId },
+      })) !== null
+    );
+  }
+
+  public async completeLaunch(ownerId: string): Promise<void> {
+    await this.client.notificationLaunchOwner.deleteMany({
+      where: { ownerId },
+    });
+  }
+
   public purgeAtomically(cutoff: Date, limit: number): Promise<number> {
     return this.client.$transaction(async (client) => {
       const expired = await client.$queryRaw<
@@ -299,20 +347,23 @@ function sourceKey(
 }
 
 function toNotification(row: NotificationRow): Notification {
-  const trigger = notificationTriggers.find((code) => code === row.trigger);
-  if (trigger === undefined) throw new Error('Unknown notification trigger.');
+  const trigger = toTrigger(row.trigger);
   return {
     createdAt: row.createdAt,
     id: row.id,
     ownerId: row.ownerId,
     readAt: row.readAt,
-    referenceDate: CivilDate.parse(
-      row.referenceDate.toISOString().slice(0, 10),
-    ),
+    referenceDate: toCivilDate(row.referenceDate),
     source: decodeNotificationSource(row),
     trigger,
     type: notificationTypeOf(trigger),
   };
+}
+
+function toTrigger(value: string): NotificationTrigger {
+  const trigger = notificationTriggers.find((code) => code === value);
+  if (trigger === undefined) throw new Error('Unknown notification trigger.');
+  return trigger;
 }
 
 function toState(value: string): NotificationMarkState {
@@ -323,4 +374,8 @@ function toState(value: string): NotificationMarkState {
 
 function toDate(date: CivilDate): Date {
   return new Date(`${date.toString()}T00:00:00.000Z`);
+}
+
+function toCivilDate(value: Date): CivilDate {
+  return CivilDate.parse(value.toISOString().slice(0, 10));
 }

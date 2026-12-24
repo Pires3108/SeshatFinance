@@ -1306,6 +1306,14 @@ model Notification {
   @@map("notifications")
 }
 
+/// Users that existed when the triggers were launched and have no complete
+/// evaluation yet: what already holds gives them no notice (ADR-068).
+model NotificationLaunchOwner {
+  ownerId String @id @map("owner_id") @db.Uuid
+
+  @@map("notification_launch_owners")
+}
+
 /// No row means every type on, version 1. Security has no column (RN-054).
 model NotificationPreferences {
   ownerId         String   @id @map("owner_id") @db.Uuid
