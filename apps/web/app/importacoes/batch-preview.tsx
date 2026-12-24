@@ -21,6 +21,7 @@ import {
   bankTemplateMessage,
   documentNotices,
   failureMessage,
+  invoiceMessage,
   rowErrorMessage,
   statusLabel,
 } from './import-messages';
@@ -167,6 +168,10 @@ export function BatchPreview({
   const { bankTemplate } = batch;
   const balanceCheck =
     bankTemplate === null ? null : balanceCheckMessage(bankTemplate);
+  const invoice =
+    bankTemplate === null || batch.status !== 'preview'
+      ? null
+      : invoiceMessage(bankTemplate);
   const notices =
     batch.document === null ? [] : documentNotices(batch.document);
   const reviewable = batch.status === 'preview';
@@ -275,6 +280,7 @@ export function BatchPreview({
           {bankTemplateMessage(bankTemplate)}
         </p>
       )}
+      {invoice !== null && <p className="form-message warning">{invoice}</p>}
       {balanceCheck !== null && (
         <p
           className={

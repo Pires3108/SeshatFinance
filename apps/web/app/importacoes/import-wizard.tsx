@@ -1078,19 +1078,19 @@ export function ImportWizard(): ReactNode {
                 ? 'Mapear colunas'
                 : 'Enviar'}
             </h2>
-            {csvTemplate !== null &&
-              (readsWithTemplate || csvTemplate.status !== 'applied') && (
-                <p
-                  className={
-                    readsWithTemplate ? 'form-message' : 'form-message warning'
-                  }
-                >
-                  {bankTemplateMessage(csvTemplate)}
-                </p>
-              )}
-            {!useBankTemplate && (
-              <p className="form-message">
-                O arquivo será lido sem o modelo do banco.
+            {(csvTemplate !== null || !useBankTemplate) && (
+              // One region for both messages, so that switching is announced.
+              <p
+                className={
+                  csvTemplate?.status === 'layout_changed'
+                    ? 'form-message warning'
+                    : 'form-message'
+                }
+                role="status"
+              >
+                {useBankTemplate && csvTemplate !== null
+                  ? bankTemplateMessage(csvTemplate)
+                  : 'O arquivo será lido sem o modelo do banco.'}
               </p>
             )}
             {(readsWithTemplate || !useBankTemplate) && (

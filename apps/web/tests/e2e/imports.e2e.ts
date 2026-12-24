@@ -4,7 +4,14 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 
-import { expect, test, type Response as PageResponse } from '@playwright/test';
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type PlaywrightTestArgs,
+  type Response as PageResponse,
+} from '@playwright/test';
 import {
   PostgreSqlContainer,
   type StartedPostgreSqlContainer,
@@ -941,17 +948,20 @@ test('a digital PDF warns about the pages to check and is corrected before it ca
     .toMatchObject({ amount: '957.65' });
 });
 
-test('a card invoice is read by its bank template, which the holder may refuse (US-079)', async ({
-  page,
-  context,
-  request,
-}) => {
-  const headers = { Cookie: cookie };
+/** A signed-in holder with a new account and the file chosen and analysed. */
+async function analyse(
+  {
+    context,
+    page,
+    request,
+  }: Pick<PlaywrightTestArgs, 'context' | 'page' | 'request'>,
+  account: Readonly<{ name: string; typeKey: string }>,
+  file: Readonly<{ name: string; mimeType: string; buffer: Buffer }>,
+): Promise<string> {
   const created = await request.post(`${apiUrl}/api/v1/accounts`, {
-    headers,
+    headers: { Cookie: cookie },
     data: {
-      name: 'Cartao da fatura',
-      typeKey: 'credit-card',
+      ...account,
       initialBalance: '0.00',
       currencyCode: 'BRL',
       currencyMinorUnitScale: 2,
@@ -962,7 +972,7 @@ test('a card invoice is read by its bank template, which the holder may refuse (
     },
   });
   expect(created.status()).toBe(201);
-  const account = (await created.json()) as { id: string };
+  const { id } = (await created.json()) as { id: string };
   await context.addCookies([
     {
       name: '__Host-seshat_session',
@@ -975,43 +985,262 @@ test('a card invoice is read by its bank template, which the holder may refuse (
     },
   ]);
   await page.goto('/importacoes');
-  await page.getByLabel('Conta', { exact: true }).selectOption(account.id);
-  await page.getByLabel('Arquivo do extrato').setInputFiles({
-    name: 'fatura.csv',
-    mimeType: 'text/csv',
-    buffer: Buffer.from(
-      [
-        'date,title,amount',
-        '2026-12-04,Loja sintetica da fatura,"82,35"',
-        '2026-12-05,Pagamento recebido,"- 82,35"',
-      ].join('\n'),
-    ),
-  });
+  await page.getByLabel('Conta', { exact: true }).selectOption(id);
+  await page.getByLabel('Arquivo do extrato').setInputFiles(file);
   await page.getByRole('button', { name: 'Analisar arquivo' }).click();
-  await expect(page.getByRole('heading', { name: '2. Enviar' })).toBeVisible();
-  await expect(
-    page.getByText('Modelo usado: Nubank, fatura do cartão (versão 1).'),
-  ).toBeVisible();
+  return id;
+}
 
-  // Without the template, the holder maps the columns.
-  await page
-    .getByRole('button', { name: 'Não usar o modelo do banco' })
-    .click();
-  await expect(
-    page.getByRole('heading', { name: '2. Mapear colunas' }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Usar o modelo do banco' }).click();
-
+async function sendForPreview(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
   await expect(
     page.getByRole('heading', { name: '3. Prévia da importação' }),
   ).toBeVisible();
-  const rows = page.getByRole('table', { name: /Linhas da prévia/u });
-  const payment = rows.getByRole('row').filter({ hasText: 'Pagamento' });
-  await expect(payment).toContainText('pagamento da fatura');
+  return page.getByRole('table', { name: /Linhas da prévia/u });
+}
+
+/** Maps date, description and amount by the position of their columns. */
+async function mapColumns(
+  page: Page,
+  columns: readonly [date: string, description: string, amount: string],
+): Promise<void> {
+  const [date, description, amount] = columns;
+  await page.getByLabel('Data (obrigatório)').selectOption(date);
+  await page.getByLabel('Descrição (obrigatório)').selectOption(description);
+  await page.getByLabel('Valor (obrigatório)').selectOption(amount);
+  await page.getByLabel('Separador decimal').selectOption('pt-BR');
+}
+
+const invoiceFile = {
+  name: 'fatura.csv',
+  mimeType: 'text/csv',
+  buffer: Buffer.from(
+    [
+      'date,title,amount',
+      '2026-12-04,Loja sintetica da fatura,"82,35"',
+      '2026-12-05,Pagamento recebido,"- 82,35"',
+    ].join('\n'),
+  ),
+};
+
+test('a Nubank invoice is read by its bank template, which the holder may refuse before or after the preview (US-079)', async ({
+  page,
+  context,
+  request,
+}) => {
+  await analyse(
+    { context, page, request },
+    { name: 'Cartao da fatura', typeKey: 'credit-card' },
+    invoiceFile,
+  );
+  await expect(page.getByRole('heading', { name: '2. Enviar' })).toBeVisible();
+  const used = 'Modelo usado: Nubank, fatura do cartão (versão 1).';
+  const reading = page.getByRole('status').filter({ hasText: /modelo/iu });
+  await expect(reading).toContainText(used);
+
+  // Without the template, the holder maps the columns; the change is announced.
+  const refuse = page.getByRole('button', {
+    name: 'Não usar o modelo do banco',
+  });
+  await refuse.click();
   await expect(
-    page.getByRole('button', { name: 'Revisar e confirmar' }),
-  ).toBeDisabled();
+    page.getByRole('heading', { name: '2. Mapear colunas' }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('O arquivo será lido sem o modelo do banco.'),
+  ).toHaveAttribute('role', 'status');
+  await page.getByRole('button', { name: 'Usar o modelo do banco' }).click();
+
+  const rows = await sendForPreview(page);
+  const purchase = rows.getByRole('row').filter({ hasText: 'Loja sintetica' });
+  await expect(purchase).toContainText('Despesa');
+  await expect(
+    rows.getByRole('row').filter({ hasText: 'Pagamento' }),
+  ).toContainText('pagamento da fatura');
+  await expect(
+    page.getByText('registradas em Cartões não são comparadas'),
+  ).toBeVisible();
+  const confirmOpen = page.getByRole('button', { name: 'Revisar e confirmar' });
+  await expect(confirmOpen).toBeDisabled();
+
+  // Refused from the preview: no direction is presumed, so none is turned.
+  await refuse.click();
+  await expect(
+    page.getByRole('heading', { name: '2. Mapear colunas' }),
+  ).toBeVisible();
+  await mapColumns(page, ['0', '1', '2']);
+  await sendForPreview(page);
+  await expect(
+    page.getByText('mas não foi usado, como você escolheu.'),
+  ).toBeVisible();
+  await expect(purchase).toContainText(
+    'o extrato não informa se é entrada ou saída',
+  );
+  await expect(purchase).not.toContainText('Receita');
+  await expect(confirmOpen).toBeDisabled();
+});
+
+test('an invoice sent to a checking account fails without offering to refuse the template (US-079)', async ({
+  page,
+  context,
+  request,
+}) => {
+  await analyse(
+    { context, page, request },
+    { name: 'Conta sem cartao', typeKey: 'checking-account' },
+    invoiceFile,
+  );
+  await page.getByRole('button', { name: 'Enviar e ver a prévia' }).click();
+  await expect(
+    page.getByText('Este arquivo é uma fatura de cartão.'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Descartar' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Não usar o modelo do banco' }),
+  ).toHaveCount(0);
+});
+
+const interRecords = (valueTitle: string): Buffer =>
+  Buffer.from(
+    [
+      'Extrato Conta Corrente',
+      'Conta ;00000000',
+      'Período ;01/12/2026 a 31/12/2026',
+      'Saldo ;70,00',
+      `Data Lançamento;Histórico;Descrição;${valueTitle};Saldo`,
+      '04/12/2026;Pix recebido;Origem sintetica;100,00;100,00',
+      '05/12/2026;Pix enviado;Mercado sintetico;-30,00;70,00',
+    ].join('\n'),
+  );
+
+const accountStatements = [
+  {
+    file: {
+      name: 'inter.csv',
+      mimeType: 'text/csv',
+      buffer: interRecords('Valor'),
+    },
+    label: 'Inter, conta corrente',
+  },
+  {
+    file: {
+      name: 'inter.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdf([
+        [
+          ['Instituição: Banco Inter,', 40, 54],
+          ['4 de Dezembro de 2026 Saldo do dia: R$ 100,00', 40, 130],
+          ['Valor', 400, 130],
+          ['Saldo por transação', 455, 130],
+          ['Pix recebido: "Origem sintetica"', 40, 144],
+          ['R$ 100,00', 380, 144],
+          ['R$ 100,00', 500, 144],
+          ['5 de Dezembro de 2026 Saldo do dia: R$ 70,00', 40, 170],
+          ['Pix enviado: "Mercado sintetico"', 40, 184],
+          ['-R$ 30,00', 380, 184],
+          ['R$ 70,00', 505, 184],
+        ],
+      ]),
+    },
+    label: 'Inter, conta corrente',
+  },
+  {
+    file: {
+      name: 'mercado-pago.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdf([
+        [
+          ['EXTRATO DE CONTA', 220, 40],
+          ['Saldo inicial: R$ 0,00', 40, 90],
+          ['Entradas: R$ 100,00', 220, 90],
+          ['Saldo final: R$ 70,00', 420, 90],
+          ['Saidas: R$ -30,00', 220, 104],
+          ['Data', 40, 150],
+          ['Descrição', 110, 150],
+          ['ID da operação', 290, 150],
+          ['Valor', 405, 150],
+          ['Saldo', 515, 150],
+          ['04-12-2026', 40, 180],
+          ['Pix recebido Origem sintetica', 110, 180],
+          ['100000000001', 290, 180],
+          ['R$ 100,00', 385, 180],
+          ['R$ 100,00', 495, 180],
+          ['05-12-2026', 40, 210],
+          ['Pagamento Mercado sintetico', 110, 210],
+          ['100000000002', 290, 210],
+          ['R$ -30,00', 385, 210],
+          ['R$ 70,00', 500, 210],
+          ['Data de geração: 31-12-2026', 40, 250],
+          ['Mercado Pago Sintetico. CNPJ 00.000.000/0000-00', 40, 270],
+        ],
+      ]),
+    },
+    label: 'Mercado Pago, conta',
+  },
+] as const;
+
+for (const { file, label } of accountStatements) {
+  test(`${file.name} is read by its bank template and checked against its balances (US-079)`, async ({
+    page,
+    context,
+    request,
+  }) => {
+    await analyse(
+      { context, page, request },
+      { name: `Conta ${file.name}`, typeKey: 'checking-account' },
+      file,
+    );
+    await expect(
+      page.getByRole('heading', { name: '2. Enviar' }),
+    ).toBeVisible();
+    const rows = await sendForPreview(page);
+    await expect(
+      page.getByText(`Modelo usado: ${label} (versão 1).`),
+    ).toBeVisible();
+    await expect(
+      page.getByText('Os saldos e totais impressos conferem'),
+    ).toBeVisible();
+    await expect(rows.getByRole('row')).toHaveCount(3);
+    const income = rows.getByRole('row').filter({ hasText: 'Origem' });
+    await expect(income).toContainText('Receita');
+    await expect(income).toContainText('100,00 BRL');
+    const expense = rows.getByRole('row').filter({ hasText: 'Mercado' });
+    await expect(expense).toContainText('05/12/2026');
+    await expect(expense).toContainText('Despesa');
+    await expect(expense).toContainText('30,00 BRL');
+    await expect(
+      page.getByRole('button', { name: 'Revisar e confirmar' }),
+    ).toBeEnabled();
+  });
+}
+
+test('a layout the template does not know falls back to the manual mapping (US-079)', async ({
+  page,
+  context,
+  request,
+}) => {
+  await analyse(
+    { context, page, request },
+    { name: 'Conta de layout novo', typeKey: 'checking-account' },
+    {
+      name: 'inter-novo.csv',
+      mimeType: 'text/csv',
+      buffer: interRecords('Quantia'),
+    },
+  );
+  await expect(
+    page.getByRole('heading', { name: '2. Mapear colunas' }),
+  ).toBeVisible();
+  const warning = 'mas o layout não é o que o modelo conhece';
+  await expect(page.getByText(warning)).toBeVisible();
+  await page.getByLabel('Linha do cabeçalho').fill('5');
+  await mapColumns(page, ['0', '2', '3']);
+  const rows = await sendForPreview(page);
+  await expect(page.getByText(warning)).toBeVisible();
+  await expect(rows.getByRole('row')).toHaveCount(3);
+  await expect(
+    rows.getByRole('row').filter({ hasText: 'Mercado' }),
+  ).toContainText('Despesa');
 });
 
 test('suspected and exact duplicates are compared, block the confirmation until decided and never touch the existing entries', async ({

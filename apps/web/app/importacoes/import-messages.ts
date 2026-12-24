@@ -174,6 +174,13 @@ export function bankTemplateMessage(template: ImportBankTemplate): string {
   }`;
 }
 
+/** An invoice: what the search for duplicates does not reach (ADR-057). */
+export function invoiceMessage(template: ImportBankTemplate): string | null {
+  return template.template === 'nubank-card'
+    ? 'As compras já registradas em Cartões não são comparadas com esta fatura. Antes de confirmar, confira se alguma linha repete uma delas e exclua a repetida.'
+    : null;
+}
+
 /** What the printed balances say; null when there was nothing to compare. */
 export function balanceCheckMessage(
   template: ImportBankTemplate,

@@ -5,6 +5,7 @@ import {
   balanceCheckMessage,
   bankTemplateMessage,
   documentNotices,
+  invoiceMessage,
   failureMessage,
   importErrorMessage,
   rowErrorMessage,
@@ -116,6 +117,15 @@ describe('bank template messages (US-079)', () => {
         Array.from({ length: 11 }, (_, index) => index + 1),
       ),
     ).toContain('nas linhas 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 e outras da prévia');
+  });
+
+  it('warns that card purchases are not compared with an invoice', () => {
+    expect(invoiceMessage(template)).toBeNull();
+    for (const status of ['applied', 'layout_changed', 'refused'] as const) {
+      expect(
+        invoiceMessage({ ...template, status, template: 'nubank-card' }),
+      ).toContain('registradas em Cartões não são comparadas');
+    }
   });
 
   it('asks for a card account and for excluding the payment', () => {
