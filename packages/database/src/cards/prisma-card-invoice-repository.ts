@@ -1,4 +1,6 @@
 import type {
+  CardInvoiceDateReader,
+  CardInvoiceReference,
   CardInvoiceRepository,
   CardObligationReader,
   CardInvoiceView,
@@ -8,6 +10,7 @@ import {
   CardInvoice,
   Money,
   type CardClosingBoundary,
+  type CivilDate,
   type FinancialAuditEvent,
 } from '@seshat/domain';
 
@@ -53,7 +56,7 @@ export async function lockOrFormInvoice(
 }
 
 export class PrismaCardInvoiceRepository
-  implements CardInvoiceRepository, CardObligationReader
+  implements CardInvoiceDateReader, CardInvoiceRepository, CardObligationReader
 {
   private readonly transactions: PrismaTransactionRunner;
 
@@ -76,6 +79,27 @@ export class PrismaCardInvoiceRepository
     const sums = await purchaseSums(this.client, cardId, ownerId);
     const settled = await settlementSums(this.client, cardId, ownerId);
     return rows.map((row) => view(row, sums, settled));
+  }
+
+  /** Invoices of every card that close or fall due in `[from, to]`. */
+  public async listClosingOrDueBetween(
+    ownerId: string,
+    from: CivilDate,
+    to: CivilDate,
+  ): Promise<readonly CardInvoiceReference[]> {
+    const range = {
+      gte: civilDateToDate(from.toString()),
+      lte: civilDateToDate(to.toString()),
+    };
+    const rows = await this.client.cardInvoice.findMany({
+      orderBy: [{ closesOn: 'asc' }, { cardId: 'asc' }],
+      select: { cardId: true, closesOn: true },
+      where: { OR: [{ closesOn: range }, { dueOn: range }], ownerId },
+    });
+    return rows.map((row) => ({
+      cardId: row.cardId,
+      closesOn: dateToCivilDate(row.closesOn),
+    }));
   }
 
   public async listOutstanding(

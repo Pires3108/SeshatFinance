@@ -138,6 +138,7 @@ Cada campo aparece como `nome:tipo`, na ordem do arquivo. O `?` indica que aceit
 | `background_jobs`                                                                | Fila técnica do worker (ADR-053)                                            |
 | `notifications`, `notification_marks`                                            | Avisos de 90 dias derivados dos registros, e seu controle técnico (ADR-067) |
 | `notification_preferences`, `notification_preference_changes`                    | Configuração dos avisos e sua auditoria (ADR-067)                           |
+| `notification_launch_owners`                                                     | Controle técnico da estreia dos gatilhos (ADR-068)                          |
 | `security_events`                                                                | Auditoria de acesso (ADR-065)                                               |
 | `registration_intents`, `user_sessions` e estado de confirmação do cadastro      | Autenticação e segredos                                                     |
 | `family_groups`, `family_group_memberships`                                      | Dados de outras pessoas; a RII-022 está aberta                              |

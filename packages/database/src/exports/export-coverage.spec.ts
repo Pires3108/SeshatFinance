@@ -55,6 +55,9 @@ const treatments: Readonly<Record<string, Treatment>> = {
   BackgroundJob: { excluded: 'technical queue of the worker (ADR-053)' },
   NotificationMark: { excluded: 'technical control of notices (ADR-067)' },
   Notification: { excluded: 'notice kept for 90 days, not a record (ADR-067)' },
+  NotificationLaunchOwner: {
+    excluded: 'technical control of the first check (ADR-068)',
+  },
   NotificationPreferences: { excluded: 'setting of the notices (ADR-067)' },
   NotificationPreferenceChange: { excluded: 'audit (ADR-067)' },
   UserSession: { excluded: 'session secret' },
