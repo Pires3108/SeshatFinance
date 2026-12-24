@@ -10,11 +10,11 @@ import {
   type NotificationTargetResult,
 } from '@seshat/application';
 import {
+  noticeTypes,
   notificationTriggers,
-  notificationTypes,
+  type NoticeType,
   type Notification,
   type NotificationTrigger,
-  type NotificationType,
 } from '@seshat/domain';
 import {
   BadRequestException,
@@ -64,7 +64,7 @@ type ListQuery = z.infer<typeof listQuerySchema>;
 
 type NotificationResponse = Readonly<{
   id: string;
-  type: NotificationType;
+  type: NoticeType;
   trigger: NotificationTrigger;
   referenceDate: string;
   createdAt: string;
@@ -90,12 +90,12 @@ const notificationSchema: SchemaObject = {
     },
     referenceDate: {
       description:
-        'Civil date of the event: the closing or due date, the deadline, or the day the balance became negative.',
+        'Civil date of the event: the closing or due date, the deadline, the day the balance became negative, or the day of the access change in the time zone of the profile.',
       format: 'date',
       type: 'string',
     },
     trigger: { enum: [...notificationTriggers], type: 'string' },
-    type: { enum: [...notificationTypes], type: 'string' },
+    type: { enum: [...noticeTypes], type: 'string' },
   },
   required: ['id', 'type', 'trigger', 'referenceDate', 'createdAt', 'readAt'],
   type: 'object',
@@ -155,6 +155,7 @@ const targetSchema: SchemaObject = {
               occurrenceId: { type: 'string' },
             }),
             targetDoc('goal', { goalId: uuidDoc }),
+            targetDoc('security', {}),
           ],
         },
       },

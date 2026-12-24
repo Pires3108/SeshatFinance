@@ -18994,13 +18994,13 @@ export interface operations {
                             readonly readAt: string | null;
                             /**
                              * Format: date
-                             * @description Civil date of the event: the closing or due date, the deadline, or the day the balance became negative.
+                             * @description Civil date of the event: the closing or due date, the deadline, the day the balance became negative, or the day of the access change in the time zone of the profile.
                              */
                             readonly referenceDate: string;
                             /** @enum {string} */
-                            readonly trigger: "balance_negative" | "invoice_closing_soon" | "invoice_due_soon" | "obligation_due_soon" | "obligation_overdue" | "goal_deadline_soon";
+                            readonly trigger: "balance_negative" | "invoice_closing_soon" | "invoice_due_soon" | "obligation_due_soon" | "obligation_overdue" | "goal_deadline_soon" | "password_changed" | "all_sessions_revoked";
                             /** @enum {string} */
-                            readonly type: "negative_balance" | "card_invoice" | "obligation" | "goal";
+                            readonly type: "negative_balance" | "card_invoice" | "obligation" | "goal" | "security";
                         }[];
                         /** @description Opaque; null on the last page. Send it back as cursor. */
                         readonly nextCursor: string | null;
@@ -19080,13 +19080,13 @@ export interface operations {
                         readonly readAt: string | null;
                         /**
                          * Format: date
-                         * @description Civil date of the event: the closing or due date, the deadline, or the day the balance became negative.
+                         * @description Civil date of the event: the closing or due date, the deadline, the day the balance became negative, or the day of the access change in the time zone of the profile.
                          */
                         readonly referenceDate: string;
                         /** @enum {string} */
-                        readonly trigger: "balance_negative" | "invoice_closing_soon" | "invoice_due_soon" | "obligation_due_soon" | "obligation_overdue" | "goal_deadline_soon";
+                        readonly trigger: "balance_negative" | "invoice_closing_soon" | "invoice_due_soon" | "obligation_due_soon" | "obligation_overdue" | "goal_deadline_soon" | "password_changed" | "all_sessions_revoked";
                         /** @enum {string} */
-                        readonly type: "negative_balance" | "card_invoice" | "obligation" | "goal";
+                        readonly type: "negative_balance" | "card_invoice" | "obligation" | "goal" | "security";
                     };
                 };
             };
@@ -19167,6 +19167,9 @@ export interface operations {
                             readonly kind: "goal";
                             /** Format: uuid */
                             readonly goalId: string;
+                        } | {
+                            /** @enum {string} */
+                            readonly kind: "security";
                         };
                     } | {
                         /** @enum {string} */

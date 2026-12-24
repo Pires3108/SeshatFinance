@@ -5,6 +5,7 @@ import {
   InvalidRecoveryTokenError,
   PasswordRejectedError,
   type LoginAttemptRepository,
+  type RecoverySessionRevocation,
 } from '@seshat/application';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -17,6 +18,15 @@ const exclusive = (
   action: () => Promise<void>,
 ): Promise<void> => action();
 const safePassword = (): Promise<void> => Promise.resolve();
+
+type Side = 'before' | 'after';
+/** Names the side of the password change each closure is asked for. */
+const revocation = (
+  revoke: (side: Side, id: string) => Promise<void> = () => Promise.resolve(),
+): RecoverySessionRevocation => ({
+  afterChange: (id) => revoke('after', id),
+  beforeChange: (id) => revoke('before', id),
+});
 
 describe('Supabase password recovery completion', () => {
   it('cannot leave an old-password login session active across recovery', async () => {
@@ -90,10 +100,10 @@ describe('Supabase password recovery completion', () => {
     const recoveryResult = gateway.complete(
       'proof',
       'new-password',
-      () => {
-        events.push('sessions-revoked');
+      revocation((side) => {
+        events.push(`sessions-revoked-${side}`);
         return Promise.resolve();
-      },
+      }),
       (identityEmail, action) => {
         expect(identityEmail).toBe(email);
         return attempts.runExclusive(identityEmail, () => action());
@@ -104,9 +114,9 @@ describe('Supabase password recovery completion', () => {
     await Promise.all([loginResult, recoveryResult]);
     expect(events).toEqual([
       'session-issued',
-      'sessions-revoked',
+      'sessions-revoked-before',
       'password-updated',
-      'sessions-revoked',
+      'sessions-revoked-after',
     ]);
   });
 
@@ -164,7 +174,7 @@ describe('Supabase password recovery completion', () => {
     const recovery = gateway.complete(
       'proof',
       'new-password',
-      () => Promise.resolve(),
+      revocation(),
       (identityEmail, action) => {
         expect(identityEmail).toBe(email);
         return attempts.runExclusive(identityEmail, () => action());
@@ -206,8 +216,8 @@ describe('Supabase password recovery completion', () => {
       calls.push('update');
       return Promise.resolve({ error: null });
     });
-    const revoke = vi.fn(() => {
-      calls.push('revoke');
+    const revoke = vi.fn<(side: Side, id: string) => Promise<void>>((side) => {
+      calls.push(side);
       return Promise.resolve();
     });
     const gateway = new SupabasePasswordRecoveryCompletionGateway(() => ({
@@ -217,7 +227,7 @@ describe('Supabase password recovery completion', () => {
     await gateway.complete(
       'hash',
       'new password',
-      revoke,
+      revocation(revoke),
       exclusive,
       safePassword,
     );
@@ -227,8 +237,11 @@ describe('Supabase password recovery completion', () => {
       type: 'recovery',
     });
     expect(updateUser).toHaveBeenCalledWith({ password: 'new password' });
-    expect(revoke).toHaveBeenNthCalledWith(1, userId);
-    expect(calls).toEqual(['verify', 'revoke', 'update', 'revoke']);
+    expect(revoke.mock.calls).toEqual([
+      ['before', userId],
+      ['after', userId],
+    ]);
+    expect(calls).toEqual(['verify', 'before', 'update', 'after']);
   });
 
   it('does not change a password for an expired proof', async () => {
@@ -249,7 +262,7 @@ describe('Supabase password recovery completion', () => {
       gateway.complete(
         'expired',
         'new password',
-        revoke,
+        revocation(revoke),
         exclusive,
         checkPassword,
       ),
@@ -280,10 +293,10 @@ describe('Supabase password recovery completion', () => {
       gateway.complete(
         'proof',
         'compromised-password',
-        () => {
-          calls.push('revoke');
+        revocation((side) => {
+          calls.push(side);
           return Promise.resolve();
-        },
+        }),
         exclusive,
         () => {
           calls.push('check');
@@ -317,7 +330,7 @@ describe('Supabase password recovery completion', () => {
     await gateway.complete(
       'hash',
       'new password',
-      () => Promise.resolve(),
+      revocation(),
       exclusive,
       safePassword,
     );
@@ -325,7 +338,7 @@ describe('Supabase password recovery completion', () => {
       gateway.complete(
         'hash',
         'another password',
-        () => Promise.resolve(),
+        revocation(),
         exclusive,
         safePassword,
       ),
@@ -349,7 +362,7 @@ describe('Supabase password recovery completion', () => {
       gateway.complete(
         'hash',
         'new password',
-        () => Promise.reject(new Error('database unavailable')),
+        revocation(() => Promise.reject(new Error('database unavailable'))),
         exclusive,
         safePassword,
       ),
@@ -372,7 +385,7 @@ describe('Supabase password recovery completion', () => {
       gateway.complete(
         'hash',
         'new password',
-        () => Promise.resolve(),
+        revocation(),
         exclusive,
         safePassword,
       ),
@@ -380,6 +393,7 @@ describe('Supabase password recovery completion', () => {
   });
 
   it('maps provider weak or breached password rejection after token consumption', async () => {
+    const sides: Side[] = [];
     const gateway = new SupabasePasswordRecoveryCompletionGateway(() => ({
       auth: {
         verifyOtp: () =>
@@ -397,10 +411,43 @@ describe('Supabase password recovery completion', () => {
       gateway.complete(
         'hash',
         'compromised-password',
-        () => Promise.resolve(),
+        revocation((side) => {
+          sides.push(side);
+          return Promise.resolve();
+        }),
         exclusive,
         safePassword,
       ),
     ).rejects.toBeInstanceOf(PasswordRejectedError);
+    // The password did not change, so nothing is notified.
+    expect(sides).toEqual(['before']);
+  });
+
+  it('fails when the closure after the change cannot be stored', async () => {
+    const updateUser = vi.fn(() => Promise.resolve({ error: null }));
+    const gateway = new SupabasePasswordRecoveryCompletionGateway(() => ({
+      auth: {
+        verifyOtp: () =>
+          Promise.resolve({
+            data: { user: { id: userId, email } },
+            error: null,
+          }),
+        updateUser,
+      },
+    }));
+    await expect(
+      gateway.complete(
+        'hash',
+        'new password',
+        revocation((side) =>
+          side === 'before'
+            ? Promise.resolve()
+            : Promise.reject(new Error('database unavailable')),
+        ),
+        exclusive,
+        safePassword,
+      ),
+    ).rejects.toThrow('database unavailable');
+    expect(updateUser).toHaveBeenCalledOnce();
   });
 });

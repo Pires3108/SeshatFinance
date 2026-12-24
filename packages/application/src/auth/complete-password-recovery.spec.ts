@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { CompletePasswordRecoveryUseCase } from './complete-password-recovery.js';
+import {
+  CompletePasswordRecoveryUseCase,
+  type PasswordRecoveryCompletionGateway,
+  type RecoverySessionRevocation,
+} from './complete-password-recovery.js';
 import type { LoginAttemptRepository } from './authenticate-user.js';
 import type { OpaqueSessionService } from './opaque-session.js';
 
@@ -26,12 +30,41 @@ describe('CompletePasswordRecoveryUseCase', () => {
     expect(complete).not.toHaveBeenCalled();
   });
 
+  it('notifies only the closure that follows the password change', async () => {
+    const calls: string[] = [];
+    const sessions = {
+      ready: () => Promise.resolve(),
+      revokeAllAfterPasswordChange: (userId: string) => {
+        calls.push(`after ${userId}`);
+        return Promise.resolve();
+      },
+      revokeAllForUser: (userId: string) => {
+        calls.push(`before ${userId}`);
+        return Promise.resolve();
+      },
+    } as unknown as OpaqueSessionService;
+    const recovery: PasswordRecoveryCompletionGateway = {
+      complete: async (_tokenHash, _password, revokeSessions) => {
+        await revokeSessions.beforeChange('user');
+        calls.push('change');
+        await revokeSessions.afterChange('user');
+      },
+    };
+    await new CompletePasswordRecoveryUseCase(
+      recovery,
+      sessions,
+      { runExclusive: vi.fn() } as unknown as LoginAttemptRepository,
+      { isCompromised: () => Promise.resolve(false) },
+    ).execute('proof', 'new-password');
+    expect(calls).toEqual(['before user', 'change', 'after user']);
+  });
+
   it('checks the password only through the gateway after proof validation', async () => {
     const complete = vi.fn(
       async (
         _tokenHash: string,
         _password: string,
-        _revokeSessions: (userId: string) => Promise<void>,
+        _revokeSessions: RecoverySessionRevocation,
         _runExclusive: (
           email: string,
           action: () => Promise<void>,

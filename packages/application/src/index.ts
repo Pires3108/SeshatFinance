@@ -57,6 +57,7 @@ export {
   CompletePasswordRecoveryUseCase,
   InvalidRecoveryTokenError,
   type PasswordRecoveryCompletionGateway,
+  type RecoverySessionRevocation,
 } from './auth/complete-password-recovery.js';
 export { readCivilDate } from './ports/civil-date.js';
 export type { IdentifierGenerator } from './ports/identifier-generator.js';
@@ -1033,6 +1034,7 @@ export {
   type NotificationPreferenceChange,
   type NotificationPreferencesRepository,
 } from './notifications/notification-preferences.js';
+export type { SecurityNoticeBuilder } from './notifications/security-notice.js';
 export {
   defineJob,
   InvalidJobDefinitionError,

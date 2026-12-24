@@ -618,12 +618,14 @@ export {
   encodeNotificationSource,
   InvalidNotificationError,
   isEpisodicTrigger,
+  noticeTypes,
   notificationMarkStates,
   notificationTriggers,
   notificationTypeOf,
   notificationTypes,
   silentNotificationPreferences,
   type EnabledNotificationTypes,
+  type NoticeType,
   type Notification,
   type NotificationMark,
   type NotificationMarkKey,
@@ -634,6 +636,7 @@ export {
   type NotificationSourceReference,
   type NotificationTrigger,
   type NotificationType,
+  type SecurityNotificationTrigger,
 } from './notifications/notification.js';
 export {
   goalDeadlineCondition,

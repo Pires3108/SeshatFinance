@@ -4,9 +4,11 @@ import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 
 import {
+  CompletePasswordRecoveryUseCase,
   DeliverPendingNotificationUseCase,
   JobFactory,
   OpaqueSessionService,
+  PasswordRejectedError,
   RecordNotificationTriggerUseCase,
   type RecordNotificationTriggerCommand,
 } from '@seshat/application';
@@ -28,6 +30,7 @@ import { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { AppModule } from '../src/app.module.js';
+import { SupabasePasswordRecoveryCompletionGateway } from '../src/auth/supabase-password-recovery-completion.gateway.js';
 import { configureApplication } from '../src/platform/configure-application.js';
 import { PrivacySafeLogger } from '../src/platform/privacy-safe-logger.js';
 
@@ -48,7 +51,12 @@ type Owner = Readonly<{ id: string; token: string }>;
 type Source = RecordNotificationTriggerCommand['source'];
 type Trigger = RecordNotificationTriggerCommand['trigger'];
 type Answer = Readonly<{ statusCode: number; body: string }>;
-type Item = Readonly<{ id: string; readAt: string | null }>;
+type Item = Readonly<{
+  id: string;
+  readAt: string | null;
+  trigger: string;
+  type: string;
+}>;
 type Created = Readonly<{ id: string; version: number }>;
 type Sources = Readonly<{
   account: Extract<Source, { kind: 'account' }>;
@@ -164,7 +172,7 @@ describe('US-086 notification center across HTTP and PostgreSQL', () => {
 
   async function call(
     actor: Owner | null,
-    method: 'GET' | 'PATCH' | 'POST' | 'PUT',
+    method: 'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT',
     path: string,
     payload?: object,
     headers: Readonly<Record<string, string>> = {},
@@ -284,6 +292,8 @@ describe('US-086 notification center across HTTP and PostgreSQL', () => {
       case 'forecast_event':
       case 'recurrence_occurrence':
         return 'obligation_due_soon';
+      case 'security_event':
+        return 'password_changed';
     }
   }
 
@@ -631,6 +641,85 @@ describe('US-086 notification center across HTTP and PostgreSQL', () => {
     // Only the next event notifies.
     const next = await notify(owner, sources.goal, daysFromToday(1));
     expect(await ids()).toEqual([existing, next, obligation].sort());
+  });
+
+  /** The recovery of the API, with a synthetic identity provider. */
+  function recoverPassword(actor: Owner, error: object | null): Promise<void> {
+    const user = { email: 'synthetic@example.test', id: actor.id };
+    return new CompletePasswordRecoveryUseCase(
+      new SupabasePasswordRecoveryCompletionGateway(() => ({
+        auth: {
+          updateUser: () => Promise.resolve({ error }),
+          verifyOtp: () => Promise.resolve({ data: { user }, error: null }),
+        },
+      })),
+      sessions,
+      {
+        runExclusive: (_email, action) =>
+          action({
+            clear: () => Promise.resolve(),
+            isLocked: () => Promise.resolve(false),
+            recordFailure: () => Promise.resolve(),
+          }),
+      },
+      { isCompromised: () => Promise.resolve(false) },
+    ).execute('synthetic-proof', 'synthetic-password');
+  }
+
+  it('US-087: notifies the access changes with every type off, and leads to the security page', async () => {
+    const off = {
+      card_invoice: false,
+      goal: false,
+      negative_balance: false,
+      obligation: false,
+    };
+    expect((await putPreferences(owner, off, '"1"')).statusCode).toBe(200);
+    /** What the worker does with the queued marks. */
+    const deliverPending = async (): Promise<readonly string[]> => {
+      const { rows } = await sql.query<{ id: string; trigger: string }>(
+        `SELECT id, trigger FROM notification_marks
+         WHERE owner_id = $1 AND state = 'pending'`,
+        [owner.id],
+      );
+      for (const { id } of rows)
+        expect(await deliver.execute(id)).toBe('delivered');
+      return rows.map(({ trigger: code }) => code);
+    };
+
+    // A refused password closes the sessions, but changed nothing to notify.
+    await expect(
+      recoverPassword(owner, { code: 'weak_password' }),
+    ).rejects.toBeInstanceOf(PasswordRejectedError);
+    expect(await deliverPending()).toEqual([]);
+    await recoverPassword(owner, null);
+    expect(await deliverPending()).toEqual(['password_changed']);
+
+    const signInAgain = async (): Promise<Owner> => {
+      const { token } = await sessions.issue(owner.id);
+      secrets.add(token);
+      return { id: owner.id, token };
+    };
+    const closing = await signInAgain();
+    const closed = await call(closing, 'DELETE', '/auth/sessions/all');
+    expect(closed.statusCode).toBe(204);
+    expect((await call(closing, 'GET', '/notifications')).statusCode).toBe(401);
+    expect(await deliverPending()).toEqual(['all_sessions_revoked']);
+
+    const reader = await signInAgain();
+    const items = await list(reader);
+    expect(items.map(({ trigger: code, type }) => [code, type]).sort()).toEqual(
+      [
+        ['all_sessions_revoked', 'security'],
+        ['password_changed', 'security'],
+      ],
+    );
+    for (const { id } of items) {
+      expect(await target(reader, id)).toEqual({
+        body: '{"status":"available","target":{"kind":"security"}}',
+        statusCode: 200,
+      });
+      expect((await target(other, id)).statusCode).toBe(404);
+    }
   });
 
   it('refuses a preference change without the current version, or of security', async () => {

@@ -9,10 +9,12 @@ import {
   type OpaqueSession,
   type OpaqueSessionRepository,
   type SecurityEvent,
+  type SecurityNoticeBuilder,
   type SessionDevice,
 } from '@seshat/application';
 
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
+import { storeSecurityNotice } from '../notifications/security-notice-store.js';
 
 export class PrismaOpaqueSessionRepository implements OpaqueSessionRepository {
   public constructor(private readonly client: PrismaClient) {}
@@ -125,10 +127,13 @@ export class PrismaOpaqueSessionRepository implements OpaqueSessionRepository {
   public async revokeAll(
     actingId: string | null,
     event: SecurityEvent,
+    notice: SecurityNoticeBuilder | null,
   ): Promise<void> {
-    await this.client.$transaction((client) =>
-      closeOpen(client, actingId, event, () => true),
-    );
+    await this.client.$transaction(async (client) => {
+      await closeOpen(client, actingId, event, () => true);
+      if (notice !== null)
+        await storeSecurityNotice(client, event.userId, notice);
+    });
   }
 }
 

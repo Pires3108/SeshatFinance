@@ -1,8 +1,12 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 import {
+  DeliverPendingNotificationUseCase,
   InvalidOpaqueSessionError,
+  NOTIFICATION_RETENTION_DAYS,
+  OpaqueSessionService,
+  PurgeExpiredNotificationsUseCase,
   type OpaqueSession,
   type SecurityEvent,
   type SecurityEventAction,
@@ -12,6 +16,7 @@ import { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { PrismaNotificationRepository } from '../notifications/prisma-notification-repository.js';
 import { createPrismaClient } from '../prisma/create-prisma-client.js';
 import { PrismaOpaqueSessionRepository } from './prisma-opaque-session-repository.js';
 
@@ -43,8 +48,12 @@ describe('PrismaOpaqueSessionRepository', () => {
     sql = new Client({ connectionString });
     await sql.connect();
     for (const migration of [
+      '20260919210000_create_user_profiles',
       '20260929120000_create_user_sessions',
       '20261222150000_session_devices_and_security_events',
+      '20261222155000_create_background_jobs',
+      '20261222170000_notifications',
+      '20261224110000_security_notices',
     ]) {
       await sql.query(
         await readFile(
@@ -299,10 +308,12 @@ describe('PrismaOpaqueSessionRepository', () => {
     await repository.revokeAll(
       current.id,
       event('all_sessions_revoked', after(3)),
+      null,
     );
     await repository.revokeAll(
       null,
       event('recovery_sessions_revoked', after(4)),
+      null,
     );
     expect((await stored(current))?.revokedAt).toEqual(after(3));
     expect((await stored(foreign))?.revokedAt).toBeNull();
@@ -339,9 +350,9 @@ describe('PrismaOpaqueSessionRepository', () => {
     await expect(repository.revokeOthers(acting.id, duplicate)).rejects.toThrow(
       uniqueViolation,
     );
-    await expect(repository.revokeAll(acting.id, duplicate)).rejects.toThrow(
-      uniqueViolation,
-    );
+    await expect(
+      repository.revokeAll(acting.id, duplicate, null),
+    ).rejects.toThrow(uniqueViolation);
     await expect(
       repository.revokeCurrent(session.id, duplicate),
     ).rejects.toThrow(uniqueViolation);
@@ -410,6 +421,7 @@ describe('PrismaOpaqueSessionRepository', () => {
         repository.revokeAll(
           acting.id,
           event('all_sessions_revoked', after(2)),
+          null,
         ),
     ],
   ];
@@ -473,6 +485,7 @@ describe('PrismaOpaqueSessionRepository', () => {
         await repository.revokeAll(
           null,
           event('recovery_sessions_revoked', after(3)),
+          null,
         );
       }
     },
@@ -492,6 +505,199 @@ describe('PrismaOpaqueSessionRepository', () => {
     );
     expect(results).toEqual([true, true, true, true]);
     expect(await actions()).toEqual(['session_revoked']);
+  });
+
+  describe('with the notice of the change (US-087, ADR-067)', () => {
+    /** 13:00 in São Paulo, and already the 30th in Tokyo. */
+    const changedAt = new Date('2026-09-29T16:00:00.000Z');
+    let now: Date;
+    const clock = { now: (): Date => now };
+    const identifiers = { generate: (): string => randomUUID() };
+    let service: OpaqueSessionService;
+    let notifications: PrismaNotificationRepository;
+
+    beforeEach(() => {
+      now = changedAt;
+      notifications = new PrismaNotificationRepository(prisma);
+      service = new OpaqueSessionService(
+        repository,
+        {
+          generate: (): string => randomUUID(),
+          hash: (token): string =>
+            createHash('sha256').update(token).digest('hex'),
+        },
+        clock,
+        identifiers,
+        { currentCorrelationId: (): null => null },
+      );
+    });
+
+    const login = async (): Promise<string> =>
+      (await service.issue(userId)).token;
+    /** `trigger source type date state`, with ` ended` when it is closed. */
+    const marks = async (): Promise<readonly string[]> =>
+      (
+        await prisma.notificationMark.findMany({ where: { ownerId: userId } })
+      ).map((row) =>
+        [
+          row.trigger,
+          row.sourceType,
+          row.type,
+          row.referenceDate.toISOString().slice(0, 10),
+          row.state,
+          ...(row.conditionEndedAt === null ? [] : ['ended']),
+        ].join(' '),
+      );
+    const jobs = (): Promise<number> =>
+      prisma.backgroundJob.count({ where: { ownerId: userId } });
+    const noticeCount = (): Promise<number> =>
+      prisma.notification.count({ where: { ownerId: userId } });
+    const purge = (at: Date): Promise<unknown> =>
+      new PurgeExpiredNotificationsUseCase(notifications, {
+        now: (): Date => at,
+      }).execute();
+
+    it('stores one mark and one job when the user closes every session', async () => {
+      await sql.query(
+        `INSERT INTO user_profiles (id, time_zone, updated_at)
+         VALUES ($1, 'Asia/Tokyo', now())`,
+        [userId],
+      );
+      const token = await login();
+      await login();
+      await service.revokeAllSessions(token);
+      const { id } = await prisma.securityEvent.findFirstOrThrow({
+        where: { action: 'all_sessions_revoked', userId },
+      });
+      expect(await marks()).toEqual([
+        'all_sessions_revoked security_event security 2026-09-30 pending ended',
+      ]);
+      const mark = await prisma.notificationMark.findFirstOrThrow({
+        where: { ownerId: userId },
+      });
+      expect(mark.sourceId).toBe(id);
+      expect(mark.createdAt).toEqual(changedAt);
+      expect(mark.conditionEndedAt).toEqual(changedAt);
+      const queued = await prisma.backgroundJob.findMany({
+        where: { ownerId: userId },
+      });
+      expect(queued.map(({ kind, payload }) => ({ kind, payload }))).toEqual([
+        { kind: 'notification.deliver.v1', payload: { markId: mark.id } },
+      ]);
+
+      // The session is already closed: nothing more is stored.
+      await expect(service.revokeAllSessions(token)).rejects.toBeInstanceOf(
+        InvalidOpaqueSessionError,
+      );
+      expect(await marks()).toHaveLength(1);
+      expect(await jobs()).toBe(1);
+    });
+
+    it('gives none for the other closures, nor before a password change', async () => {
+      const token = await login();
+      await login();
+      await service.revokeOtherSessions(token);
+      const target = await createSession({
+        createdAt: changedAt,
+        lastSeenAt: changedAt,
+      });
+      await service.revokeOwnedSession(token, target.id);
+      await service.revoke(token);
+      await login();
+      await service.revokeAllForUser(userId);
+      expect(await actions()).toContain('recovery_sessions_revoked');
+      expect(await marks()).toEqual([]);
+      expect(await jobs()).toBe(0);
+    });
+
+    it('stores the password notice even with no session open and no profile', async () => {
+      await service.revokeAllAfterPasswordChange(userId);
+      expect(await actions()).toEqual([]);
+      expect(await marks()).toEqual([
+        'password_changed security_event security 2026-09-29 pending ended',
+      ]);
+      expect(await jobs()).toBe(1);
+    });
+
+    it.each(['notification_marks', 'background_jobs'])(
+      'undoes the closure, its event and the notice when %s cannot be written',
+      async (table) => {
+        const token = await login();
+        await sql.query(`ALTER TABLE ${table} RENAME TO table_offline`);
+        try {
+          await expect(service.revokeAllSessions(token)).rejects.toThrow();
+        } finally {
+          await sql.query(`ALTER TABLE table_offline RENAME TO ${table}`);
+        }
+        await expect(service.resolve(token)).resolves.toBe(userId);
+        expect(await actions()).toEqual([]);
+        expect(await marks()).toEqual([]);
+        expect(await jobs()).toBe(0);
+      },
+    );
+
+    it('stores one notice when two sessions close all at the same time', async () => {
+      const tokens = [await login(), await login()];
+      const results = await Promise.allSettled(
+        tokens.map((token) => service.revokeAllSessions(token)),
+      );
+      expect(
+        results.filter(({ status }) => status === 'fulfilled'),
+      ).toHaveLength(1);
+      expect(await marks()).toHaveLength(1);
+      expect(await jobs()).toBe(1);
+    });
+
+    it('is delivered with every type off, and purged with its mark at 90 days', async () => {
+      await prisma.notificationPreferences.create({
+        data: {
+          cardInvoice: false,
+          goal: false,
+          negativeBalance: false,
+          obligation: false,
+          ownerId: userId,
+          updatedAt: changedAt,
+          version: 2,
+        },
+      });
+      await service.revokeAllAfterPasswordChange(userId);
+      // The hourly check reads open marks only.
+      expect(
+        await notifications.listOpenMarks({
+          after: null,
+          limit: 10,
+          ownerId: userId,
+          through: null,
+        }),
+      ).toEqual([]);
+      const mark = await prisma.notificationMark.findFirstOrThrow({
+        where: { ownerId: userId },
+      });
+      expect(
+        await new DeliverPendingNotificationUseCase(
+          notifications,
+          clock,
+          identifiers,
+        ).execute(mark.id),
+      ).toBe('delivered');
+      expect(
+        await notifications.listForOwner({
+          after: null,
+          limit: 10,
+          ownerId: userId,
+          unreadOnly: true,
+        }),
+      ).toMatchObject([{ trigger: 'password_changed', type: 'security' }]);
+
+      const expiry =
+        changedAt.getTime() + NOTIFICATION_RETENTION_DAYS * 24 * HOUR;
+      await purge(new Date(expiry - 1));
+      expect(await noticeCount()).toBe(1);
+      expect(await marks()).toHaveLength(1);
+      await purge(new Date(expiry));
+      expect(await noticeCount()).toBe(0);
+      expect(await marks()).toEqual([]);
+    });
   });
 
   it('refuses updates to security events and allows the retention purge', async () => {
