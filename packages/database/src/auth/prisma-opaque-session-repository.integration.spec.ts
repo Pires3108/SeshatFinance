@@ -45,6 +45,7 @@ describe('PrismaOpaqueSessionRepository', () => {
     for (const migration of [
       '20260929120000_create_user_sessions',
       '20261222150000_session_devices_and_security_events',
+      '20261222190100_export_security_events',
     ]) {
       await sql.query(
         await readFile(

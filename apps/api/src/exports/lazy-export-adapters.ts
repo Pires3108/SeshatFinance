@@ -1,3 +1,4 @@
+import { ExportAuditEvents, type ExportAuditEvent } from '@seshat/application';
 import type {
   ExportAccessReader,
   ExportDownloadSigner,
@@ -15,9 +16,24 @@ import {
   readExportConfiguration,
   type ExportConfiguration,
 } from '@seshat/database';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
+import { CorrelationContext } from '../platform/correlation-context.js';
 import { LazyPrismaClient } from '../platform/lazy-prisma-client.js';
+import { SystemIdentifierGenerator } from '../platform/system-identifier-generator.js';
+
+/** Audit events with the correlation id of the current request. */
+@Injectable()
+export class RequestExportAuditEvents extends ExportAuditEvents {
+  public constructor(
+    @Inject(CorrelationContext) correlation: CorrelationContext,
+  ) {
+    super(new SystemIdentifierGenerator(), {
+      currentCorrelationId: (): string | null =>
+        correlation.getCorrelationId() ?? null,
+    });
+  }
+}
 
 @Injectable()
 export class LazyExportRequestRepository implements ExportRequestRepository {
@@ -47,6 +63,10 @@ export class LazyExportRequestRepository implements ExportRequestRepository {
     limit: number,
   ): Promise<readonly StoredExport[]> {
     return this.repository().listForOwner(ownerId, limit);
+  }
+
+  public recordAccess(event: ExportAuditEvent): Promise<void> {
+    return this.repository().recordAccess(event);
   }
 
   private repository(): PrismaExportRequestRepository {

@@ -4,6 +4,7 @@ import {
   ExportLimitError,
   exportStatuses,
   type ClosedExports,
+  type ExportAuditEvent,
   type ExportFailureCode,
   type ExportFileReference,
   type ExportGenerationRepository,
@@ -16,6 +17,7 @@ import {
   type StoredExport,
 } from '@seshat/application';
 
+import { appendExportSecurityEvent } from '../auth/append-export-security-event.js';
 import type { Prisma, PrismaClient } from '../generated/prisma/client.js';
 import {
   claimIdempotencyKey,
@@ -47,6 +49,7 @@ export class PrismaExportRequestRepository
     request: IdempotencyRequest,
     created: StoredExport,
     job: NewJob,
+    event: ExportAuditEvent,
     limits: ExportLimits,
     response: string,
   ): Promise<string> {
@@ -68,6 +71,7 @@ export class PrismaExportRequestRepository
           status: created.status,
         },
       });
+      await appendExportSecurityEvent(client, event);
       await enqueueBackgroundJob(client, job);
       await storeIdempotentResponse(client, request, response);
       return response;
@@ -94,6 +98,10 @@ export class PrismaExportRequestRepository
       where: { ownerId },
     });
     return rows.map(restore);
+  }
+
+  public recordAccess(event: ExportAuditEvent): Promise<void> {
+    return appendExportSecurityEvent(this.client, event);
   }
 
   public begin(

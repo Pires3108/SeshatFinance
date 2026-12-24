@@ -20,6 +20,7 @@ import {
   ExportNotFoundError,
   ExportScopeUnavailableError,
   type ClosedExports,
+  type ExportAuditEvent,
   type ExportDownloadSigner,
   type ExportFailureCode,
   type ExportFileReference,
@@ -32,6 +33,7 @@ import {
 } from './export-request.js';
 import { GenerateExportUseCase } from './generate-export.js';
 import {
+  ExportAuditEvents,
   GetOwnedExportUseCase,
   IssueExportDownloadLinkUseCase,
   ListOwnedExportsUseCase,
@@ -58,6 +60,8 @@ class MemoryExports
   public readonly rows = new Map<string, StoredExport>();
   public readonly jobs: NewJob[] = [];
   public readonly progress: number[] = [];
+  public readonly events: ExportAuditEvent[] = [];
+  public auditFails = false;
   /** Runs right after the publication was stored, before its answer. */
   public afterPublish: () => void = () => undefined;
   private readonly responses = new Map<string, string>();
@@ -69,12 +73,13 @@ class MemoryExports
   }
 
   public createAtomically(
-    ...[request, created, job, , response]: Parameters<
+    ...[request, created, job, event, , response]: Parameters<
       ExportRequestRepository['createAtomically']
     >
   ): Promise<string> {
     this.rows.set(created.id, created);
     this.jobs.push(job);
+    this.events.push(event);
     this.responses.set(request.key, response);
     return Promise.resolve(response);
   }
@@ -91,6 +96,12 @@ class MemoryExports
     return Promise.resolve(
       [...this.rows.values()].filter((row) => row.ownerId === ownerId),
     );
+  }
+
+  public recordAccess(event: ExportAuditEvent): Promise<void> {
+    if (this.auditFails) return Promise.reject(new Error('synthetic'));
+    this.events.push(event);
+    return Promise.resolve();
   }
 
   public begin(
@@ -296,6 +307,9 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
   let records: readonly ExportRecord[];
   const clock = { now: (): Date => new Date(now) };
   const identifiers = { generate: (): string => uuid(1000 + next++) };
+  const audit = new ExportAuditEvents(identifiers, {
+    currentCorrelationId: () => uuid(99),
+  });
   const access = {
     isAvailable: (): Promise<boolean> => Promise.resolve(allowed),
   };
@@ -319,6 +333,7 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
       new JobFactory(clock, identifiers),
       clock,
       identifiers,
+      audit,
     ).execute({ format, idempotencyKey, ownerId: owner, selection });
 
   const generate = (
@@ -368,6 +383,7 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
       files,
       signer,
       clock,
+      audit,
     ).execute({ exportId, ownerId });
 
   const openWith = (
@@ -381,6 +397,7 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
       files,
       signer,
       clock,
+      audit,
     ).execute({ exportId, link, ownerId });
 
   const download = async (
@@ -422,6 +439,41 @@ describe('asynchronous exports (US-085, ADR-062)', () => {
     });
     expect(await request()).toEqual(view);
     expect(exports.jobs).toHaveLength(1);
+  });
+
+  it('audits the request, the link and the download, and nothing refused', async () => {
+    const { id } = await request();
+    await request();
+    await expect(issue(id)).rejects.toThrow(ExportNotFoundError);
+    await generate(id);
+    const link = await issue(id);
+    await expect(openWith(id, link, other)).rejects.toThrow();
+    now += 1_000;
+    await openWith(id, link);
+    expect(exports.events.map(({ action }) => action)).toEqual([
+      'export_requested',
+      'export_link_issued',
+      'export_downloaded',
+    ]);
+    // Exactly these fields: no filter, count, link or value.
+    expect({ ...exports.events[2], id: null }).toEqual({
+      action: 'export_downloaded',
+      correlationId: uuid(99),
+      exportId: id,
+      id: null,
+      occurredAt: new Date(now),
+      ownerId: owner,
+      result: 'succeeded',
+    });
+  });
+
+  it('hands over no link and no file without its audit event', async () => {
+    const { id } = await request();
+    await generate(id);
+    const link = await issue(id);
+    exports.auditFails = true;
+    await expect(issue(id)).rejects.toThrow('synthetic');
+    await expect(openWith(id, link)).rejects.toThrow('synthetic');
   });
 
   it('refuses a scope that is not available, storing nothing', async () => {

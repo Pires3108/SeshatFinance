@@ -1,5 +1,6 @@
 import { civilDateAt } from '@seshat/domain';
 
+import type { SecurityEventCorrelation } from '../auth/security-event.js';
 import type { JobFactory } from '../jobs/job-factory.js';
 import type { Clock } from '../ports/clock.js';
 import {
@@ -21,6 +22,8 @@ import {
   MAX_LISTED_EXPORTS,
   type ClosedExports,
   type ExportAccessReader,
+  type ExportAuditAction,
+  type ExportAuditEvent,
   type ExportDownloadSigner,
   type ExportFileReference,
   type ExportFileStore,
@@ -35,6 +38,30 @@ import {
   type ExportSelectionInput,
 } from './export-selection.js';
 
+/** Builds the audit events of the exports of a holder (INV-041). */
+export class ExportAuditEvents {
+  public constructor(
+    private readonly identifiers: IdentifierGenerator,
+    private readonly correlation: SecurityEventCorrelation,
+  ) {}
+
+  public create(
+    action: ExportAuditAction,
+    { exportId, ownerId }: Readonly<{ exportId: string; ownerId: string }>,
+    occurredAt: Date,
+  ): ExportAuditEvent {
+    return {
+      action,
+      correlationId: this.correlation.currentCorrelationId(),
+      exportId,
+      id: this.identifiers.generate(),
+      occurredAt,
+      ownerId,
+      result: 'succeeded',
+    };
+  }
+}
+
 /** Freezes the scope and queues the generation (US-085, ADR-062). */
 export class RequestExportUseCase {
   public constructor(
@@ -43,6 +70,7 @@ export class RequestExportUseCase {
     private readonly jobs: JobFactory,
     private readonly clock: Clock,
     private readonly identifiers: IdentifierGenerator,
+    private readonly audit: ExportAuditEvents,
     private readonly limits: ExportLimits = defaultExportLimits,
   ) {}
 
@@ -97,6 +125,11 @@ export class RequestExportUseCase {
       request,
       created,
       job,
+      this.audit.create(
+        'export_requested',
+        { exportId: id, ownerId },
+        requestedAt,
+      ),
       this.limits,
       JSON.stringify(exportView(created, requestedAt)),
     );
@@ -164,6 +197,7 @@ export class IssueExportDownloadLinkUseCase {
     private readonly files: Pick<ExportFileStore, 'existing'>,
     private readonly signer: ExportDownloadSigner,
     private readonly clock: Clock,
+    private readonly audit: ExportAuditEvents,
   ) {}
 
   public async execute(
@@ -184,7 +218,11 @@ export class IssueExportDownloadLinkUseCase {
         fileExpiresAt.getTime(),
       ),
     );
-    return { expiresAt, signature: this.signer.sign(file, expiresAt) };
+    const signature = this.signer.sign(file, expiresAt);
+    await this.exports.recordAccess(
+      this.audit.create('export_link_issued', file, now),
+    );
+    return { expiresAt, signature };
   }
 }
 
@@ -200,6 +238,7 @@ export class OpenOwnedExportFileUseCase {
     private readonly files: Pick<ExportFileStore, 'open'>,
     private readonly signer: ExportDownloadSigner,
     private readonly clock: Clock,
+    private readonly audit: ExportAuditEvents,
   ) {}
 
   public async execute(
@@ -219,6 +258,9 @@ export class OpenOwnedExportFileUseCase {
       throw new ExportNotFoundError();
     const content = await this.files.open(file);
     if (content === null) throw new ExportNotFoundError();
+    await this.exports.recordAccess(
+      this.audit.create('export_downloaded', file, now),
+    );
     const { contentType, extension } = exportFormatWriters[format];
     return {
       content: untilExpiry(content, expiresAt, this.clock),

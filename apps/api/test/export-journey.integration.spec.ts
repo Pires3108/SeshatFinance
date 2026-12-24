@@ -208,6 +208,19 @@ describe('US-085 export journey', () => {
     expect(file.body).toContain('Etiqueta da titular');
     expect(file.body).not.toContain('Etiqueta alheia');
     expect(Buffer.byteLength(file.body)).toBe(status.sizeBytes);
+    // INV-041: each step has its event, with the correlation of its request.
+    const { rows } = await sql.query<{ action: string; correlation: string }>(
+      `SELECT action, correlation_id AS correlation FROM security_events
+       WHERE user_id = $1 AND export_id = $2 ORDER BY occurred_at, action DESC`,
+      [owner, id],
+    );
+    expect(rows.map(({ action }) => action)).toEqual([
+      'export_requested',
+      'export_link_issued',
+      'export_downloaded',
+    ]);
+    expect(new Set(rows.map(({ correlation }) => correlation)).size).toBe(3);
+    expect(rows.every(({ correlation }) => correlation !== null)).toBe(true);
   });
 
   it('gives one safe answer to a foreign, revoked, expired or closed file', async () => {

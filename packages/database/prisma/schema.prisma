@@ -112,6 +112,7 @@ model SecurityEvent {
   userId        String   @map("user_id") @db.Uuid
   action        String   @db.VarChar(40)
   sessionId     String?  @map("session_id") @db.Uuid
+  exportId      String?  @map("export_id") @db.Uuid
   result        String   @db.VarChar(16)
   occurredAt    DateTime @map("occurred_at") @db.Timestamptz(6)
   correlationId String?  @map("correlation_id") @db.Uuid

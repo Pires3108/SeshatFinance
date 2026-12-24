@@ -352,6 +352,7 @@ import {
   LazyExportDownloadSigner,
   LazyExportFileReader,
   LazyExportRequestRepository,
+  RequestExportAuditEvents,
 } from './exports/lazy-export-adapters.js';
 import { LazyManualExchangeQuoteRepository } from './money/lazy-manual-exchange-quote-repository.js';
 import { ManualExchangeQuoteController } from './money/manual-exchange-quote.controller.js';
@@ -460,12 +461,18 @@ function statementParsers(): StatementParserRegistry {
     LazyExportAccessReader,
     LazyExportFileReader,
     LazyExportDownloadSigner,
+    RequestExportAuditEvents,
     {
-      inject: [LazyExportRequestRepository, LazyExportAccessReader],
+      inject: [
+        LazyExportRequestRepository,
+        LazyExportAccessReader,
+        RequestExportAuditEvents,
+      ],
       provide: RequestExportUseCase,
       useFactory: (
         exports: LazyExportRequestRepository,
         access: LazyExportAccessReader,
+        audit: RequestExportAuditEvents,
       ): RequestExportUseCase =>
         new RequestExportUseCase(
           exports,
@@ -473,6 +480,7 @@ function statementParsers(): StatementParserRegistry {
           new JobFactory(new SystemClock(), new SystemIdentifierGenerator()),
           new SystemClock(),
           new SystemIdentifierGenerator(),
+          audit,
         ),
     },
     {
@@ -499,6 +507,7 @@ function statementParsers(): StatementParserRegistry {
         LazyExportAccessReader,
         LazyExportFileReader,
         LazyExportDownloadSigner,
+        RequestExportAuditEvents,
       ],
       provide: IssueExportDownloadLinkUseCase,
       useFactory: (
@@ -506,6 +515,7 @@ function statementParsers(): StatementParserRegistry {
         access: LazyExportAccessReader,
         files: LazyExportFileReader,
         signer: LazyExportDownloadSigner,
+        audit: RequestExportAuditEvents,
       ): IssueExportDownloadLinkUseCase =>
         new IssueExportDownloadLinkUseCase(
           exports,
@@ -513,6 +523,7 @@ function statementParsers(): StatementParserRegistry {
           files,
           signer,
           new SystemClock(),
+          audit,
         ),
     },
     {
@@ -521,6 +532,7 @@ function statementParsers(): StatementParserRegistry {
         LazyExportAccessReader,
         LazyExportFileReader,
         LazyExportDownloadSigner,
+        RequestExportAuditEvents,
       ],
       provide: OpenOwnedExportFileUseCase,
       useFactory: (
@@ -528,6 +540,7 @@ function statementParsers(): StatementParserRegistry {
         access: LazyExportAccessReader,
         files: LazyExportFileReader,
         signer: LazyExportDownloadSigner,
+        audit: RequestExportAuditEvents,
       ): OpenOwnedExportFileUseCase =>
         new OpenOwnedExportFileUseCase(
           exports,
@@ -535,6 +548,7 @@ function statementParsers(): StatementParserRegistry {
           files,
           signer,
           new SystemClock(),
+          audit,
         ),
     },
     OwnedRecordSearchReaders,

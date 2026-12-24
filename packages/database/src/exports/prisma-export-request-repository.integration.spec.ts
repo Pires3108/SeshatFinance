@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   EXPORT_DEADLINE_MS,
   EXPORT_LIFETIME_MS,
+  ExportAuditEvents,
   exportGenerationJob,
   ExportFileTooLargeError,
   ExportLimitError,
@@ -14,6 +15,7 @@ import {
   GetOwnedExportUseCase,
   IdempotencyConflictError,
   IssueExportDownloadLinkUseCase,
+  JobDedupeConflictError,
   JobFactory,
   OpenOwnedExportFileUseCase,
   PurgeExportsUseCase,
@@ -28,6 +30,7 @@ import { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { enqueueBackgroundJob } from '../jobs/enqueue-background-job.js';
 import { createPrismaClient } from '../prisma/create-prisma-client.js';
 import { HmacExportDownloadSigner } from './export-download-signer.js';
 import { PrismaExportAccessReader } from './prisma-export-access-reader.js';
@@ -52,6 +55,11 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
   let other: string;
   const clock = { now: (): Date => new Date(now) };
   const identifiers = { generate: (): string => randomUUID() };
+
+  const correlationId = randomUUID();
+  const audit = new ExportAuditEvents(identifiers, {
+    currentCorrelationId: () => correlationId,
+  });
 
   beforeAll(async (): Promise<void> => {
     const container = await new PostgreSqlContainer('postgres:17-alpine')
@@ -117,6 +125,7 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
         key: string;
         format: ExportFormat;
         limits: ExportLimits;
+        exportId: string;
         selection: Readonly<Record<string, unknown>>;
       }>
     > = {},
@@ -126,7 +135,8 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
       new PrismaExportAccessReader(prisma()),
       new JobFactory(clock, identifiers),
       clock,
-      identifiers,
+      { generate: () => input.exportId ?? randomUUID() },
+      audit,
       input.limits,
     ).execute({
       format: input.format ?? 'json',
@@ -177,6 +187,7 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
       store(),
       signer,
       clock,
+      audit,
     ).execute({ exportId, ownerId });
     const { content } = await new OpenOwnedExportFileUseCase(
       repository(),
@@ -184,6 +195,7 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
       store(),
       signer,
       clock,
+      audit,
     ).execute({ exportId, link, ownerId });
     const parts: Uint8Array[] = [];
     for await (const chunk of content) parts.push(chunk);
@@ -257,6 +269,81 @@ describe('asynchronous exports in PostgreSQL (US-085)', () => {
       IdempotencyConflictError,
     );
     expect((await request(other, { key })).id).not.toBe(views[0]);
+  });
+
+  const eventsOf = (
+    userId: string,
+  ): ReturnType<PrismaClient['securityEvent']['findMany']> =>
+    prisma().securityEvent.findMany({
+      orderBy: [{ occurredAt: 'asc' }, { action: 'desc' }],
+      where: { userId },
+    });
+
+  it('keeps an append-only trail that outlives the export (INV-041, RNF-058)', async () => {
+    const key = randomUUID();
+    const { id } = await request(owner, { key });
+    await request(owner, { key });
+    await generate(id, owner);
+    now += 1_000;
+    await download(id, owner);
+    await expect(download(id, other)).rejects.toThrow(ExportNotFoundError);
+    const events = await eventsOf(owner);
+    expect(events.map(({ action }) => action)).toEqual([
+      'export_requested',
+      'export_link_issued',
+      'export_downloaded',
+    ]);
+    for (const event of events)
+      expect(event).toMatchObject({
+        correlationId,
+        exportId: id,
+        result: 'succeeded',
+        sessionId: null,
+      });
+    expect(events[0]?.occurredAt).toEqual(start);
+    expect(await eventsOf(other)).toEqual([]);
+
+    // The export is deleted after 7 days; its trail is not.
+    now += 9 * EXPORT_LIFETIME_MS;
+    await purge().execute();
+    await purge().execute();
+    expect(await prisma().exportRequest.count({ where: { id } })).toBe(0);
+    expect(await eventsOf(owner)).toEqual(events);
+    await expect(
+      prisma().securityEvent.updateMany({
+        data: { result: 'failed' },
+        where: { userId: owner },
+      }),
+    ).rejects.toThrow('append-only');
+    // Deleting stays possible for the 12-month retention (US-101).
+    await expect(
+      prisma().securityEvent.deleteMany({ where: { userId: owner } }),
+    ).resolves.toEqual({ count: 3 });
+  });
+
+  it('undoes the audit event together with the request', async () => {
+    const exportId = randomUUID();
+    // A job of another holder already has the key of this one.
+    await enqueueBackgroundJob(
+      prisma(),
+      new JobFactory(clock, identifiers).create(exportGenerationJob, {
+        dedupe: ['export', exportId],
+        ownerId: other,
+        payload: { exportId },
+      }),
+    );
+    await expect(request(owner, { exportId })).rejects.toThrow(
+      JobDedupeConflictError,
+    );
+    await request(owner);
+    await expect(request(owner)).rejects.toThrow(ExportLimitError);
+    expect(
+      await prisma().exportRequest.count({ where: { id: exportId } }),
+    ).toBe(0);
+    expect(
+      (await eventsOf(owner)).filter((event) => event.exportId === exportId),
+    ).toEqual([]);
+    expect(await eventsOf(owner)).toHaveLength(1);
   });
 
   it('holds the limits under concurrency, by holder and overall', async () => {

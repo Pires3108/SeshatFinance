@@ -99,6 +99,27 @@ export type ExportView = Readonly<{
   expiresAt: string | null;
 }>;
 
+export const exportAuditActions = [
+  'export_requested',
+  'export_link_issued',
+  'export_downloaded',
+] as const;
+export type ExportAuditAction = (typeof exportAuditActions)[number];
+
+/**
+ * Append-only record of who exported what and when (INV-041). It has no field
+ * for filters, counts, links or values, so none can be stored (INV-042).
+ */
+export type ExportAuditEvent = Readonly<{
+  id: string;
+  ownerId: string;
+  exportId: string;
+  action: ExportAuditAction;
+  result: 'succeeded';
+  occurredAt: Date;
+  correlationId: string | null;
+}>;
+
 export type ExportFileReference = Readonly<{
   exportId: string;
   ownerId: string;
@@ -109,14 +130,15 @@ export type ExportFileReference = Readonly<{
 export interface ExportRequestRepository {
   findIdempotentResponse(request: IdempotencyRequest): Promise<string | null>;
   /**
-   * Stores the export, its job and the idempotent response in one
-   * transaction, or returns the response of an identical request. Throws
+   * Stores the export, its job, the audit event and the idempotent response
+   * in one transaction, or returns the response of an identical request. Throws
    * ExportLimitError without storing anything when a limit is reached.
    */
   createAtomically(
     request: IdempotencyRequest,
     created: StoredExport,
     job: NewJob,
+    event: ExportAuditEvent,
     limits: ExportLimits,
     response: string,
   ): Promise<string>;
@@ -126,6 +148,8 @@ export interface ExportRequestRepository {
     ownerId: string,
     limit: number,
   ): Promise<readonly StoredExport[]>;
+  /** The link or the file is only handed over after this is stored. */
+  recordAccess(event: ExportAuditEvent): Promise<void>;
 }
 
 /**

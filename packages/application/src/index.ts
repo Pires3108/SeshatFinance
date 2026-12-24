@@ -1054,6 +1054,7 @@ export {
   EXPORT_DEADLINE_MS,
   EXPORT_LIFETIME_MS,
   EXPORT_LINK_LIFETIME_MS,
+  exportAuditActions,
   exportFailureCodes,
   ExportFileTooLargeError,
   exportGenerationJob,
@@ -1063,6 +1064,8 @@ export {
   exportStatuses,
   type ClosedExports,
   type ExportAccessReader,
+  type ExportAuditAction,
+  type ExportAuditEvent,
   type ExportDownloadSigner,
   type ExportFailureCode,
   type ExportFileReference,
@@ -1081,6 +1084,7 @@ export {
   type GenerateExportCommand,
 } from './exports/generate-export.js';
 export {
+  ExportAuditEvents,
   GetOwnedExportUseCase,
   IssueExportDownloadLinkUseCase,
   ListOwnedExportsUseCase,
