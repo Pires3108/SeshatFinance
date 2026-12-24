@@ -6,7 +6,7 @@ import { importUploadCodes } from './codes';
 /** Sends the file with an account and a mapping (or template) for preview. */
 export function POST(request: Request): Promise<NextResponse> {
   return forwardMultipartToApi(request, '/api/v1/imports', {
-    fields: ['accountId', 'format', 'mapping', 'templateId'],
+    fields: ['accountId', 'bankTemplate', 'format', 'mapping', 'templateId'],
     idempotent: true,
     publicCodes: importUploadCodes,
   });

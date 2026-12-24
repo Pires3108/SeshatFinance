@@ -109,6 +109,7 @@ describe('S12 import invariants in PostgreSQL (US-076, INV-030, INV-031, INV-032
   const transactions = (): PrismaTransactionRepository =>
     new PrismaTransactionRepository(prisma());
   const accountsDirectory = {
+    isCardAccount: () => Promise.resolve(false),
     activeAccountCurrency: (owner: string): Promise<Currency | null> =>
       Promise.resolve(owner === ownerId ? brl : null),
   };

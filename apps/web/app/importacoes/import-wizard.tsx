@@ -44,7 +44,12 @@ import {
   type MappingDraft,
   type MappingIssue,
 } from './import-mapping';
-import { importErrorMessage, failureMessage } from './import-messages';
+import {
+  bankTemplateMessage,
+  directionMessage,
+  failureMessage,
+  importErrorMessage,
+} from './import-messages';
 import { acceptedExtensions, fileProblem } from './import-presentation';
 import {
   confirmBlocker,
@@ -135,6 +140,8 @@ export function ImportWizard(): ReactNode {
   const [inspecting, setInspecting] = useState(false);
   const [inspection, setInspection] = useState<ImportInspection | null>(null);
   const [draft, setDraft] = useState<MappingDraft | null>(null);
+  /** Whether the bank template found in the file may read it (US-079). */
+  const [useBankTemplate, setUseBankTemplate] = useState(true);
   const [issues, setIssues] = useState<readonly MappingIssue[]>([]);
   const [templates, setTemplates] = useState<readonly ImportMappingTemplate[]>(
     [],
@@ -278,6 +285,7 @@ export function ImportWizard(): ReactNode {
     setFile(next);
     setChooseError(next === null ? null : fileProblem(next));
     setInspection(null);
+    setUseBankTemplate(true);
     setDraft(null);
     setIssues([]);
     setAppliedTemplate(null);
@@ -336,6 +344,7 @@ export function ImportWizard(): ReactNode {
       }
       newAttempt();
       setInspection(data);
+      setUseBankTemplate(true);
       setIssues([]);
       setAppliedTemplate(null);
       setTemplateFeedback(null);
@@ -508,12 +517,18 @@ export function ImportWizard(): ReactNode {
     }
   }
 
+  /** A CSV of a known bank needs no mapping unless the holder refuses. */
+  const csvTemplate = inspection?.bankTemplate ?? null;
+  const readsWithTemplate =
+    useBankTemplate && csvTemplate?.status === 'applied';
+
   async function send(): Promise<void> {
     if (uploading || file === null || inspection === null) return;
     setSendError(null);
     const form = new FormData();
     form.append('accountId', accountId);
-    if (inspection.mappingApplicable) {
+    if (!useBankTemplate) form.append('bankTemplate', 'none');
+    if (inspection.mappingApplicable && !readsWithTemplate) {
       if (draft === null) return;
       const checked = validateDraft(draft);
       if (!checked.ok) {
@@ -580,8 +595,10 @@ export function ImportWizard(): ReactNode {
     }
   }
 
-  function changeMapping(): void {
+  /** Back to step 2; the preview is replaced once the file is sent again. */
+  function changeReading(withBankTemplate: boolean): void {
     if (details === null) return;
+    setUseBankTemplate(withBankTemplate);
     replacedBatchRef.current = details.batch.id;
     newAttempt();
     resetReview();
@@ -889,6 +906,8 @@ export function ImportWizard(): ReactNode {
   const blocker =
     details === null ? null : confirmBlocker(details.batch, details.summary);
 
+  const batchTemplate = details?.batch.bankTemplate ?? null;
+
   const selectedAccount = accounts.find(
     (item) => item.account.id === accountId,
   );
@@ -1055,9 +1074,46 @@ export function ImportWizard(): ReactNode {
         {access === 'ok' && phase === 'mapping' && inspection !== null && (
           <section aria-labelledby={`${id}-mapping`}>
             <h2 id={`${id}-mapping`} ref={mappingHeadingRef} tabIndex={-1}>
-              2. {inspection.mappingApplicable ? 'Mapear colunas' : 'Enviar'}
+              2.{' '}
+              {inspection.mappingApplicable && !readsWithTemplate
+                ? 'Mapear colunas'
+                : 'Enviar'}
             </h2>
-            {inspection.mappingApplicable && draft !== null ? (
+            {(csvTemplate !== null || !useBankTemplate) && (
+              // One region for both messages, so that switching is announced.
+              <p
+                className={
+                  csvTemplate?.status === 'layout_changed'
+                    ? 'form-message warning'
+                    : 'form-message'
+                }
+                role="status"
+              >
+                {useBankTemplate && csvTemplate !== null
+                  ? bankTemplateMessage(csvTemplate)
+                  : 'O arquivo será lido sem o modelo do banco.'}
+                {csvTemplate !== null &&
+                  !readsWithTemplate &&
+                  directionMessage(csvTemplate) !== null &&
+                  ` ${directionMessage(csvTemplate) ?? ''}`}
+              </p>
+            )}
+            {(readsWithTemplate || !useBankTemplate) && (
+              <button
+                disabled={uploading}
+                onClick={() => {
+                  newAttempt();
+                  setUseBankTemplate(!useBankTemplate);
+                }}
+                type="button"
+              >
+                {useBankTemplate
+                  ? 'Não usar o modelo do banco'
+                  : 'Usar o modelo do banco'}
+              </button>
+            )}
+            {readsWithTemplate ? null : inspection.mappingApplicable &&
+              draft !== null ? (
               <MappingStep
                 appliedTemplateName={appliedTemplate?.name ?? null}
                 busy={uploading}
@@ -1214,11 +1270,32 @@ export function ImportWizard(): ReactNode {
               />
             )}
             <div className="account-filters">
+              {inspection !== null &&
+                details.batch.status !== 'confirmed' &&
+                batchTemplate !== null &&
+                batchTemplate.status !== 'layout_changed' &&
+                // Refusing the template does not make up for the account.
+                details.batch.failureCode !== 'card_account_required' && (
+                  <button
+                    disabled={discarding || confirming}
+                    onClick={() => {
+                      changeReading(batchTemplate.status === 'refused');
+                    }}
+                    type="button"
+                  >
+                    {batchTemplate.status === 'refused'
+                      ? 'Usar o modelo do banco'
+                      : 'Não usar o modelo do banco'}
+                  </button>
+                )}
               {inspection?.mappingApplicable === true &&
+                batchTemplate?.status !== 'applied' &&
                 details.batch.status !== 'confirmed' && (
                   <button
                     disabled={discarding || confirming}
-                    onClick={changeMapping}
+                    onClick={() => {
+                      changeReading(useBankTemplate);
+                    }}
                     type="button"
                   >
                     Alterar mapeamento

@@ -106,6 +106,10 @@ export class Account {
     return this.state.lifecycle;
   }
 
+  public get type(): AccountSnapshot['type'] {
+    return this.state.type;
+  }
+
   public get initialBalance(): Money {
     return Money.restore(this.state.initialBalance);
   }

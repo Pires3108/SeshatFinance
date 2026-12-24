@@ -56,6 +56,44 @@ const parse = (
 ): Promise<unknown> => parserOf(options).parse({ bytes, maxRows: 10_000 });
 const refused = (reason: string): unknown => ({ ok: false, reason });
 
+describe('bank templates in the reading thread (US-079)', () => {
+  it('reads the encoded text of the bank, and honours a refusal', async () => {
+    const bytes = pdfFixture([
+      {
+        texts: [
+          { text: 'Instituição: Banco Inter,', x: 40, y: 54 },
+          {
+            text: '5 de Dezembro de 2026 Saldo do dia: R$ 100,00',
+            x: 40,
+            y: 130,
+          },
+          { text: 'Valor', x: 400, y: 130 },
+          { text: 'Saldo por transação', x: 460, y: 130 },
+          {
+            text: 'Pix recebido: "Cp :00000000-Origem Sintetica"',
+            x: 40,
+            y: 144,
+          },
+          { text: 'R$ 100,00', x: 385, y: 144 },
+          { text: 'R$ 100,00', x: 500, y: 144 },
+        ],
+      },
+    ]);
+    expect(await parse(bytes)).toMatchObject({
+      bankTemplate: {
+        balanceCheck: { result: 'matched' },
+        status: 'applied',
+        template: 'inter-account',
+      },
+      ok: true,
+      rows: [{ amount: '100.00', date: '2026-12-05' }],
+    });
+    expect(
+      await parserOf().parse({ bankTemplate: 'none', bytes, maxRows: 100 }),
+    ).toMatchObject({ bankTemplate: { status: 'refused' } });
+  });
+});
+
 describe('PdfStatementParser (US-077)', () => {
   it.each<[string, PdfFixtureOptions]>([
     ['plain', {}],

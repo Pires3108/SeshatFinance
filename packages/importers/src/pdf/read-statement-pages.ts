@@ -1,17 +1,33 @@
-import type { StatementParseResult } from '@seshat/application';
-import type { ImportDocumentNotice } from '@seshat/domain';
+import type {
+  ImportBankTemplateChoice,
+  StatementParseResult,
+} from '@seshat/application';
+import type {
+  ImportBankTemplateReading,
+  ImportDocumentNotice,
+} from '@seshat/domain';
 
+import {
+  appliedTemplate,
+  unusedTemplate,
+} from '../bank-templates/bank-template.js';
 import { genericPdfLayout } from './generic-pdf-layout.js';
+import { interAccountPdf } from './inter-account-pdf.js';
+import { mercadoPagoAccountPdf } from './mercado-pago-account-pdf.js';
+import { nubankAccountPdf } from './nubank-account-pdf.js';
+import { printedPages, type PdfBankTemplate } from './pdf-bank-template.js';
 import type { PdfDocumentText, PdfPageText } from './pdf-document.js';
 import type {
-  PdfLayoutProfile,
+  PdfLayoutReading,
   PdfLeftOutLines,
 } from './pdf-layout-profile.js';
 import { PDF_RELEVANT_IMAGE_SHARE } from './pdf-limits.js';
 
-/** US-079: institution profiles go here, before the generic one. */
-export const pdfLayoutProfiles: readonly PdfLayoutProfile[] = [
-  genericPdfLayout,
+/** One per institution (US-079); a document is from one of them at most. */
+const pdfBankTemplates: readonly PdfBankTemplate[] = [
+  interAccountPdf,
+  mercadoPagoAccountPdf,
+  nubankAccountPdf,
 ];
 
 type LeftOutByPage = ReadonlyMap<number, PdfLeftOutLines>;
@@ -45,22 +61,63 @@ function noticesFor(
   return notices;
 }
 
-/** Text and positions into raw rows, through the first matching profile. */
+/**
+ * The bank template of the document when there is exactly one, its layout is
+ * the known one and the holder accepts it; the generic profile otherwise.
+ */
+function readLayout(
+  document: PdfDocumentText,
+  choice: ImportBankTemplateChoice,
+): Readonly<{
+  reading: PdfLayoutReading;
+  bankTemplate?: ImportBankTemplateReading;
+}> {
+  const pages = printedPages(document);
+  const found = pdfBankTemplates.flatMap((template) => {
+    const detection = template.detect(pages);
+    return detection === null ? [] : [{ detection, template }];
+  });
+  const [match] = found;
+  if (match === undefined || found.length > 1) {
+    return { reading: genericPdfLayout.read(document) };
+  }
+  const { detection, template } = match;
+  if (detection.known && choice === 'auto') {
+    const reading = template.read(pages);
+    if (reading !== null) {
+      return {
+        bankTemplate: appliedTemplate(detection, reading.check),
+        reading,
+      };
+    }
+    return {
+      bankTemplate: unusedTemplate({ ...detection, known: false }),
+      reading: genericPdfLayout.read(document),
+    };
+  }
+  return {
+    bankTemplate: unusedTemplate(detection),
+    reading: genericPdfLayout.read(document),
+  };
+}
+
+/** Text and positions into raw rows (ADR-056, ADR-057). */
 export function readStatementPages(
   document: PdfDocumentText,
   maxRows: number,
-  profiles: readonly PdfLayoutProfile[] = pdfLayoutProfiles,
+  choice: ImportBankTemplateChoice = 'auto',
 ): StatementParseResult {
-  const profile = profiles.find((candidate) => candidate.matches(document));
-  const reading = profile?.read(document);
-  if (reading === undefined || reading.rows.length === 0) {
+  const { bankTemplate, reading } = readLayout(document, choice);
+  const template = bankTemplate === undefined ? {} : { bankTemplate };
+  if (reading.rows.length === 0) {
     // The movements may be on the page that failed.
     if (document.pages.some((page) => page.unreadable)) {
-      return { ok: false, reason: 'unreadable_content' };
+      return { ok: false, reason: 'unreadable_content', ...template };
     }
     return {
       ok: false,
-      reason: reading?.recognized === true ? 'no_rows' : 'unrecognized_layout',
+      reason: reading.recognized ? 'no_rows' : 'unrecognized_layout',
+      ...template,
     };
   }
   if (reading.rows.length > maxRows) {
@@ -73,6 +130,7 @@ export function readStatementPages(
     reading.leftOut.map((lines) => [lines.page, lines]),
   );
   return {
+    ...template,
     document: {
       notices: document.pages.flatMap((page) =>
         noticesFor(page, pagesWithRows, leftOut),

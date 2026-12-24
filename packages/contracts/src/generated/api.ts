@@ -7279,6 +7279,31 @@ export interface operations {
                         readonly items: readonly {
                             /** Format: uuid */
                             readonly accountId: string;
+                            /** @description Bank template found in the file (US-079); null when none matches. */
+                            readonly bankTemplate: {
+                                /** @description Printed balances and totals against the rows read; rows: where they stop matching (at most 50, may be empty). */
+                                readonly balanceCheck: {
+                                    /** @enum {string} */
+                                    readonly result: "matched" | "mismatched" | "unavailable";
+                                    readonly rows: readonly number[];
+                                };
+                                /**
+                                 * @description high: the file names the institution. medium: only its layout tells.
+                                 * @enum {string}
+                                 */
+                                readonly confidence: "high" | "medium";
+                                /** @description What identified the layout; codes only. */
+                                readonly evidence: readonly ("institution_name" | "document_title" | "header_fields" | "column_titles" | "day_headings" | "statement_type" | "value_format")[];
+                                /**
+                                 * @description applied: the template read the rows. layout_changed: the file resembles the institution but not the known layout, so the generic reader was used. refused: the holder chose not to use it.
+                                 * @enum {string}
+                                 */
+                                readonly status: "applied" | "layout_changed" | "refused";
+                                /** @enum {string} */
+                                readonly template: "inter-account" | "mercado-pago-account" | "nubank-account" | "nubank-card";
+                                /** @description Layout version of the template. */
+                                readonly version: number;
+                            } | null;
                             /** Format: date-time */
                             readonly createdAt: string;
                             readonly currencyCode: string;
@@ -7303,7 +7328,7 @@ export interface operations {
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | "card_account_required" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
@@ -7382,6 +7407,11 @@ export interface operations {
                     /** Format: uuid */
                     readonly accountId: string;
                     /**
+                     * @description auto (default) uses the bank template found in the file; none refuses it. A mapping or a templateId also refuses it.
+                     * @enum {string}
+                     */
+                    readonly bankTemplate?: "auto" | "none";
+                    /**
                      * Format: binary
                      * @description One .ofx, .csv, .json, .xlsx or digital .pdf file up to 5 MiB.
                      */
@@ -7410,6 +7440,31 @@ export interface operations {
                     readonly "application/json": {
                         /** Format: uuid */
                         readonly accountId: string;
+                        /** @description Bank template found in the file (US-079); null when none matches. */
+                        readonly bankTemplate: {
+                            /** @description Printed balances and totals against the rows read; rows: where they stop matching (at most 50, may be empty). */
+                            readonly balanceCheck: {
+                                /** @enum {string} */
+                                readonly result: "matched" | "mismatched" | "unavailable";
+                                readonly rows: readonly number[];
+                            };
+                            /**
+                             * @description high: the file names the institution. medium: only its layout tells.
+                             * @enum {string}
+                             */
+                            readonly confidence: "high" | "medium";
+                            /** @description What identified the layout; codes only. */
+                            readonly evidence: readonly ("institution_name" | "document_title" | "header_fields" | "column_titles" | "day_headings" | "statement_type" | "value_format")[];
+                            /**
+                             * @description applied: the template read the rows. layout_changed: the file resembles the institution but not the known layout, so the generic reader was used. refused: the holder chose not to use it.
+                             * @enum {string}
+                             */
+                            readonly status: "applied" | "layout_changed" | "refused";
+                            /** @enum {string} */
+                            readonly template: "inter-account" | "mercado-pago-account" | "nubank-account" | "nubank-card";
+                            /** @description Layout version of the template. */
+                            readonly version: number;
+                        } | null;
                         /** Format: date-time */
                         readonly createdAt: string;
                         readonly currencyCode: string;
@@ -7434,7 +7489,7 @@ export interface operations {
                          * @description Why a readable file produced no staged rows.
                          * @enum {string|null}
                          */
-                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | "card_account_required" | null;
                         /** @description Base name only; the file itself is never stored. */
                         readonly fileName: string;
                         /** @enum {string} */
@@ -7575,11 +7630,36 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": {
+                        /** @description Bank template an upload without a mapping would use, for a CSV; null when none. Other formats tell it in the batch. */
+                        readonly bankTemplate: {
+                            /** @description Printed balances and totals against the rows read; rows: where they stop matching (at most 50, may be empty). */
+                            readonly balanceCheck: {
+                                /** @enum {string} */
+                                readonly result: "matched" | "mismatched" | "unavailable";
+                                readonly rows: readonly number[];
+                            };
+                            /**
+                             * @description high: the file names the institution. medium: only its layout tells.
+                             * @enum {string}
+                             */
+                            readonly confidence: "high" | "medium";
+                            /** @description What identified the layout; codes only. */
+                            readonly evidence: readonly ("institution_name" | "document_title" | "header_fields" | "column_titles" | "day_headings" | "statement_type" | "value_format")[];
+                            /**
+                             * @description applied: the template read the rows. layout_changed: the file resembles the institution but not the known layout, so the generic reader was used. refused: the holder chose not to use it.
+                             * @enum {string}
+                             */
+                            readonly status: "applied" | "layout_changed" | "refused";
+                            /** @enum {string} */
+                            readonly template: "inter-account" | "mercado-pago-account" | "nubank-account" | "nubank-card";
+                            /** @description Layout version of the template. */
+                            readonly version: number;
+                        } | null;
                         /**
                          * @description Why the content could not be read; null when it was.
                          * @enum {string|null}
                          */
-                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | "card_account_required" | null;
                         /** @enum {string} */
                         readonly format: "ofx" | "csv" | "json" | "xlsx" | "pdf";
                         /** @description Whether a column mapping applies (CSV, XLSX). */
@@ -7672,6 +7752,31 @@ export interface operations {
                         readonly batch: {
                             /** Format: uuid */
                             readonly accountId: string;
+                            /** @description Bank template found in the file (US-079); null when none matches. */
+                            readonly bankTemplate: {
+                                /** @description Printed balances and totals against the rows read; rows: where they stop matching (at most 50, may be empty). */
+                                readonly balanceCheck: {
+                                    /** @enum {string} */
+                                    readonly result: "matched" | "mismatched" | "unavailable";
+                                    readonly rows: readonly number[];
+                                };
+                                /**
+                                 * @description high: the file names the institution. medium: only its layout tells.
+                                 * @enum {string}
+                                 */
+                                readonly confidence: "high" | "medium";
+                                /** @description What identified the layout; codes only. */
+                                readonly evidence: readonly ("institution_name" | "document_title" | "header_fields" | "column_titles" | "day_headings" | "statement_type" | "value_format")[];
+                                /**
+                                 * @description applied: the template read the rows. layout_changed: the file resembles the institution but not the known layout, so the generic reader was used. refused: the holder chose not to use it.
+                                 * @enum {string}
+                                 */
+                                readonly status: "applied" | "layout_changed" | "refused";
+                                /** @enum {string} */
+                                readonly template: "inter-account" | "mercado-pago-account" | "nubank-account" | "nubank-card";
+                                /** @description Layout version of the template. */
+                                readonly version: number;
+                            } | null;
                             /** Format: date-time */
                             readonly createdAt: string;
                             readonly currencyCode: string;
@@ -7696,7 +7801,7 @@ export interface operations {
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | "card_account_required" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
@@ -7788,9 +7893,9 @@ export interface operations {
                                 /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                                 readonly errors: readonly {
                                     /** @enum {string} */
-                                    readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
+                                    readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency" | "exclude_row";
                                     /** @enum {string} */
-                                    readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
+                                    readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency" | "card_payment" | "card_credit" | "card_entry_unclear";
                                     /** @enum {string} */
                                     readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                                 }[];
@@ -7889,6 +7994,31 @@ export interface operations {
                     readonly "application/json": {
                         /** Format: uuid */
                         readonly accountId: string;
+                        /** @description Bank template found in the file (US-079); null when none matches. */
+                        readonly bankTemplate: {
+                            /** @description Printed balances and totals against the rows read; rows: where they stop matching (at most 50, may be empty). */
+                            readonly balanceCheck: {
+                                /** @enum {string} */
+                                readonly result: "matched" | "mismatched" | "unavailable";
+                                readonly rows: readonly number[];
+                            };
+                            /**
+                             * @description high: the file names the institution. medium: only its layout tells.
+                             * @enum {string}
+                             */
+                            readonly confidence: "high" | "medium";
+                            /** @description What identified the layout; codes only. */
+                            readonly evidence: readonly ("institution_name" | "document_title" | "header_fields" | "column_titles" | "day_headings" | "statement_type" | "value_format")[];
+                            /**
+                             * @description applied: the template read the rows. layout_changed: the file resembles the institution but not the known layout, so the generic reader was used. refused: the holder chose not to use it.
+                             * @enum {string}
+                             */
+                            readonly status: "applied" | "layout_changed" | "refused";
+                            /** @enum {string} */
+                            readonly template: "inter-account" | "mercado-pago-account" | "nubank-account" | "nubank-card";
+                            /** @description Layout version of the template. */
+                            readonly version: number;
+                        } | null;
                         /** Format: date-time */
                         readonly createdAt: string;
                         readonly currencyCode: string;
@@ -7913,7 +8043,7 @@ export interface operations {
                          * @description Why a readable file produced no staged rows.
                          * @enum {string|null}
                          */
-                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
+                        readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | "card_account_required" | null;
                         /** @description Base name only; the file itself is never stored. */
                         readonly fileName: string;
                         /** @enum {string} */
@@ -8032,6 +8162,31 @@ export interface operations {
                         readonly batch: {
                             /** Format: uuid */
                             readonly accountId: string;
+                            /** @description Bank template found in the file (US-079); null when none matches. */
+                            readonly bankTemplate: {
+                                /** @description Printed balances and totals against the rows read; rows: where they stop matching (at most 50, may be empty). */
+                                readonly balanceCheck: {
+                                    /** @enum {string} */
+                                    readonly result: "matched" | "mismatched" | "unavailable";
+                                    readonly rows: readonly number[];
+                                };
+                                /**
+                                 * @description high: the file names the institution. medium: only its layout tells.
+                                 * @enum {string}
+                                 */
+                                readonly confidence: "high" | "medium";
+                                /** @description What identified the layout; codes only. */
+                                readonly evidence: readonly ("institution_name" | "document_title" | "header_fields" | "column_titles" | "day_headings" | "statement_type" | "value_format")[];
+                                /**
+                                 * @description applied: the template read the rows. layout_changed: the file resembles the institution but not the known layout, so the generic reader was used. refused: the holder chose not to use it.
+                                 * @enum {string}
+                                 */
+                                readonly status: "applied" | "layout_changed" | "refused";
+                                /** @enum {string} */
+                                readonly template: "inter-account" | "mercado-pago-account" | "nubank-account" | "nubank-card";
+                                /** @description Layout version of the template. */
+                                readonly version: number;
+                            } | null;
                             /** Format: date-time */
                             readonly createdAt: string;
                             readonly currencyCode: string;
@@ -8056,7 +8211,7 @@ export interface operations {
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | "card_account_required" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
@@ -8115,9 +8270,9 @@ export interface operations {
                             /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                             readonly errors: readonly {
                                 /** @enum {string} */
-                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency" | "exclude_row";
                                 /** @enum {string} */
-                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency" | "card_payment" | "card_credit" | "card_entry_unclear";
                                 /** @enum {string} */
                                 readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                             }[];
@@ -8274,6 +8429,31 @@ export interface operations {
                         readonly batch: {
                             /** Format: uuid */
                             readonly accountId: string;
+                            /** @description Bank template found in the file (US-079); null when none matches. */
+                            readonly bankTemplate: {
+                                /** @description Printed balances and totals against the rows read; rows: where they stop matching (at most 50, may be empty). */
+                                readonly balanceCheck: {
+                                    /** @enum {string} */
+                                    readonly result: "matched" | "mismatched" | "unavailable";
+                                    readonly rows: readonly number[];
+                                };
+                                /**
+                                 * @description high: the file names the institution. medium: only its layout tells.
+                                 * @enum {string}
+                                 */
+                                readonly confidence: "high" | "medium";
+                                /** @description What identified the layout; codes only. */
+                                readonly evidence: readonly ("institution_name" | "document_title" | "header_fields" | "column_titles" | "day_headings" | "statement_type" | "value_format")[];
+                                /**
+                                 * @description applied: the template read the rows. layout_changed: the file resembles the institution but not the known layout, so the generic reader was used. refused: the holder chose not to use it.
+                                 * @enum {string}
+                                 */
+                                readonly status: "applied" | "layout_changed" | "refused";
+                                /** @enum {string} */
+                                readonly template: "inter-account" | "mercado-pago-account" | "nubank-account" | "nubank-card";
+                                /** @description Layout version of the template. */
+                                readonly version: number;
+                            } | null;
                             /** Format: date-time */
                             readonly createdAt: string;
                             readonly currencyCode: string;
@@ -8298,7 +8478,7 @@ export interface operations {
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | "card_account_required" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
@@ -8357,9 +8537,9 @@ export interface operations {
                             /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                             readonly errors: readonly {
                                 /** @enum {string} */
-                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency" | "exclude_row";
                                 /** @enum {string} */
-                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency" | "card_payment" | "card_credit" | "card_entry_unclear";
                                 /** @enum {string} */
                                 readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                             }[];
@@ -8509,6 +8689,31 @@ export interface operations {
                         readonly batch: {
                             /** Format: uuid */
                             readonly accountId: string;
+                            /** @description Bank template found in the file (US-079); null when none matches. */
+                            readonly bankTemplate: {
+                                /** @description Printed balances and totals against the rows read; rows: where they stop matching (at most 50, may be empty). */
+                                readonly balanceCheck: {
+                                    /** @enum {string} */
+                                    readonly result: "matched" | "mismatched" | "unavailable";
+                                    readonly rows: readonly number[];
+                                };
+                                /**
+                                 * @description high: the file names the institution. medium: only its layout tells.
+                                 * @enum {string}
+                                 */
+                                readonly confidence: "high" | "medium";
+                                /** @description What identified the layout; codes only. */
+                                readonly evidence: readonly ("institution_name" | "document_title" | "header_fields" | "column_titles" | "day_headings" | "statement_type" | "value_format")[];
+                                /**
+                                 * @description applied: the template read the rows. layout_changed: the file resembles the institution but not the known layout, so the generic reader was used. refused: the holder chose not to use it.
+                                 * @enum {string}
+                                 */
+                                readonly status: "applied" | "layout_changed" | "refused";
+                                /** @enum {string} */
+                                readonly template: "inter-account" | "mercado-pago-account" | "nubank-account" | "nubank-card";
+                                /** @description Layout version of the template. */
+                                readonly version: number;
+                            } | null;
                             /** Format: date-time */
                             readonly createdAt: string;
                             readonly currencyCode: string;
@@ -8533,7 +8738,7 @@ export interface operations {
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | "card_account_required" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
@@ -8592,9 +8797,9 @@ export interface operations {
                             /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                             readonly errors: readonly {
                                 /** @enum {string} */
-                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency" | "exclude_row";
                                 /** @enum {string} */
-                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency" | "card_payment" | "card_credit" | "card_entry_unclear";
                                 /** @enum {string} */
                                 readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                             }[];
@@ -8748,6 +8953,31 @@ export interface operations {
                         readonly batch: {
                             /** Format: uuid */
                             readonly accountId: string;
+                            /** @description Bank template found in the file (US-079); null when none matches. */
+                            readonly bankTemplate: {
+                                /** @description Printed balances and totals against the rows read; rows: where they stop matching (at most 50, may be empty). */
+                                readonly balanceCheck: {
+                                    /** @enum {string} */
+                                    readonly result: "matched" | "mismatched" | "unavailable";
+                                    readonly rows: readonly number[];
+                                };
+                                /**
+                                 * @description high: the file names the institution. medium: only its layout tells.
+                                 * @enum {string}
+                                 */
+                                readonly confidence: "high" | "medium";
+                                /** @description What identified the layout; codes only. */
+                                readonly evidence: readonly ("institution_name" | "document_title" | "header_fields" | "column_titles" | "day_headings" | "statement_type" | "value_format")[];
+                                /**
+                                 * @description applied: the template read the rows. layout_changed: the file resembles the institution but not the known layout, so the generic reader was used. refused: the holder chose not to use it.
+                                 * @enum {string}
+                                 */
+                                readonly status: "applied" | "layout_changed" | "refused";
+                                /** @enum {string} */
+                                readonly template: "inter-account" | "mercado-pago-account" | "nubank-account" | "nubank-card";
+                                /** @description Layout version of the template. */
+                                readonly version: number;
+                            } | null;
                             /** Format: date-time */
                             readonly createdAt: string;
                             readonly currencyCode: string;
@@ -8772,7 +9002,7 @@ export interface operations {
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | "card_account_required" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */
@@ -8831,9 +9061,9 @@ export interface operations {
                             /** @description Row errors: the field, the reason and the suggested action. Codes only; never values from the file. */
                             readonly errors: readonly {
                                 /** @enum {string} */
-                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency";
+                                readonly action: "provide_value" | "fix_format" | "fix_value" | "quote_amount" | "keep_single_amount" | "shorten_text" | "choose_matching_account" | "replace_formula_with_value" | "confirm_currency" | "exclude_row";
                                 /** @enum {string} */
-                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency";
+                                readonly code: "missing_date" | "invalid_date" | "missing_amount" | "invalid_amount" | "zero_amount" | "amount_must_be_string" | "conflicting_amount" | "missing_kind" | "invalid_kind" | "conflicting_kind" | "missing_description" | "invalid_description" | "description_too_long" | "invalid_external_id" | "external_id_too_long" | "invalid_counterparty_name" | "counterparty_name_too_long" | "currency_mismatch" | "invalid_row" | "formula_cell" | "ambiguous_date" | "ambiguous_amount" | "ambiguous_sign" | "ambiguous_currency" | "card_payment" | "card_credit" | "card_entry_unclear";
                                 /** @enum {string} */
                                 readonly field: "row" | "date" | "amount" | "kind" | "description" | "externalId" | "counterpartyName" | "currency";
                             }[];
@@ -8992,6 +9222,31 @@ export interface operations {
                         readonly batch: {
                             /** Format: uuid */
                             readonly accountId: string;
+                            /** @description Bank template found in the file (US-079); null when none matches. */
+                            readonly bankTemplate: {
+                                /** @description Printed balances and totals against the rows read; rows: where they stop matching (at most 50, may be empty). */
+                                readonly balanceCheck: {
+                                    /** @enum {string} */
+                                    readonly result: "matched" | "mismatched" | "unavailable";
+                                    readonly rows: readonly number[];
+                                };
+                                /**
+                                 * @description high: the file names the institution. medium: only its layout tells.
+                                 * @enum {string}
+                                 */
+                                readonly confidence: "high" | "medium";
+                                /** @description What identified the layout; codes only. */
+                                readonly evidence: readonly ("institution_name" | "document_title" | "header_fields" | "column_titles" | "day_headings" | "statement_type" | "value_format")[];
+                                /**
+                                 * @description applied: the template read the rows. layout_changed: the file resembles the institution but not the known layout, so the generic reader was used. refused: the holder chose not to use it.
+                                 * @enum {string}
+                                 */
+                                readonly status: "applied" | "layout_changed" | "refused";
+                                /** @enum {string} */
+                                readonly template: "inter-account" | "mercado-pago-account" | "nubank-account" | "nubank-card";
+                                /** @description Layout version of the template. */
+                                readonly version: number;
+                            } | null;
                             /** Format: date-time */
                             readonly createdAt: string;
                             readonly currencyCode: string;
@@ -9016,7 +9271,7 @@ export interface operations {
                              * @description Why a readable file produced no staged rows.
                              * @enum {string|null}
                              */
-                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | null;
+                            readonly failureCode: "unreadable_content" | "unrecognized_layout" | "unknown_columns" | "unsupported_version" | "unsafe_content" | "no_rows" | "password_protected" | "no_extractable_text" | "resource_limit_exceeded" | "card_account_required" | null;
                             /** @description Base name only; the file itself is never stored. */
                             readonly fileName: string;
                             /** @enum {string} */

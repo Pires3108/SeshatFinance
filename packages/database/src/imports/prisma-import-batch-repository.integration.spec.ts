@@ -80,6 +80,7 @@ describe('import batches in PostgreSQL (US-071, US-072, RN-038, INV-030)', () =>
     new CreateImportBatchUseCase(
       repository(),
       {
+        isCardAccount: () => Promise.resolve(false),
         activeAccountCurrency: (owner: string) =>
           Promise.resolve(owner === ownerId ? brl : null),
       },
@@ -280,6 +281,66 @@ describe('import batches in PostgreSQL (US-071, US-072, RN-038, INV-030)', () =>
     ).toEqual(balanceBefore);
   });
 
+  it('keeps the bank template of a batch as codes, applied or not (US-079, ADR-057)', async () => {
+    const accountId = await account();
+    const bankTemplate = {
+      balanceCheck: { result: 'mismatched', rows: [1] },
+      confidence: 'medium',
+      evidence: ['document_title', 'header_fields', 'column_titles'],
+      status: 'applied',
+      template: 'inter-account',
+      version: 1,
+    } as const;
+    parsed = {
+      bankTemplate,
+      ok: true,
+      rows: [
+        {
+          amount: '-82.35',
+          currency: 'BRL',
+          date: '2026-12-05',
+          description: 'Synthetic market',
+          rowNumber: 1,
+        },
+      ],
+    };
+    digest = '7'.repeat(64);
+    const batch = await useCase().execute(command(accountId));
+    expect(batch.toSnapshot()).toMatchObject({
+      bankTemplate,
+      status: 'preview',
+    });
+    const stored = await repository().findByIdForOwner(batch.id, ownerId);
+    expect(stored?.toSnapshot()).toEqual(batch.toSnapshot());
+
+    // A file that was not read still tells which layout it resembles.
+    const changed = {
+      ...bankTemplate,
+      balanceCheck: { result: 'unavailable', rows: [] },
+      status: 'layout_changed',
+    } as const;
+    parsed = {
+      bankTemplate: changed,
+      ok: false,
+      reason: 'unknown_columns',
+    };
+    digest = '6'.repeat(64);
+    const failed = await useCase().execute({
+      ...command(accountId),
+      idempotencyKey: randomUUID(),
+    });
+    expect(
+      (await repository().findByIdForOwner(failed.id, ownerId))?.toSnapshot(),
+    ).toMatchObject({ bankTemplate: changed, status: 'failed' });
+    // The database refuses a template on a format that has none.
+    await expect(
+      prisma().importBatch.update({
+        data: { format: 'json' },
+        where: { id: batch.id },
+      }),
+    ).rejects.toThrow();
+  });
+
   it('stages a PDF with the pages and positions read, and nothing else of it (US-077, ADR-052)', async () => {
     const accountId = await account();
     const before = await transactionCount();
@@ -455,7 +516,10 @@ describe('import batches in PostgreSQL (US-071, US-072, RN-038, INV-030)', () =>
     digest = '7'.repeat(64);
     const bypass = new CreateImportBatchUseCase(
       repository(),
-      { activeAccountCurrency: () => Promise.resolve(brl) },
+      {
+        isCardAccount: () => Promise.resolve(false),
+        activeAccountCurrency: () => Promise.resolve(brl),
+      },
       { inspect: () => ({ format, ok: true }) },
       new StatementParserRegistry([
         { format: 'csv', parse: () => parsed },

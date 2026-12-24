@@ -43,6 +43,8 @@ export type ImportMapping = NonNullable<ImportBatch['mapping']>;
 export type ImportFormat = ImportBatch['format'];
 /** Pages of a PDF statement and the ones to check (US-077). */
 export type ImportDocument = NonNullable<ImportBatch['document']>;
+/** Bank template found in the file (US-079). */
+export type ImportBankTemplate = NonNullable<ImportBatch['bankTemplate']>;
 export type ImportFailureCode = NonNullable<ImportBatch['failureCode']>;
 export type ImportStatus = ImportBatch['status'];
 export type ImportMappingTemplate = Json<
@@ -139,6 +141,26 @@ function isDuplicate(value: unknown): value is ImportRowDuplicate {
   );
 }
 
+const templateStatuses = new Set(['applied', 'layout_changed', 'refused']);
+const templateChecks = new Set(['matched', 'mismatched', 'unavailable']);
+
+function isBankTemplate(value: unknown): value is ImportBankTemplate {
+  return (
+    isRecord(value) &&
+    typeof value.template === 'string' &&
+    isCount(value.version) &&
+    typeof value.status === 'string' &&
+    templateStatuses.has(value.status) &&
+    (value.confidence === 'high' || value.confidence === 'medium') &&
+    isStringArray(value.evidence) &&
+    isRecord(value.balanceCheck) &&
+    typeof value.balanceCheck.result === 'string' &&
+    templateChecks.has(value.balanceCheck.result) &&
+    Array.isArray(value.balanceCheck.rows) &&
+    value.balanceCheck.rows.every(isCount)
+  );
+}
+
 export function isInspection(value: unknown): value is ImportInspection {
   return (
     isRecord(value) &&
@@ -154,6 +176,7 @@ export function isInspection(value: unknown): value is ImportInspection {
         Array.isArray(sheet.sampleRows) &&
         sheet.sampleRows.every(isStringArray),
     ) &&
+    (value.bankTemplate === null || isBankTemplate(value.bankTemplate)) &&
     (value.suggestedMapping === null || isRecord(value.suggestedMapping)) &&
     (value.failureCode === null || typeof value.failureCode === 'string')
   );
@@ -201,6 +224,7 @@ export function isBatch(value: unknown): value is ImportBatch {
   return (
     isRecord(value) &&
     typeof value.id === 'string' &&
+    (value.bankTemplate === null || isBankTemplate(value.bankTemplate)) &&
     typeof value.status === 'string' &&
     statuses.has(value.status) &&
     typeof value.format === 'string' &&

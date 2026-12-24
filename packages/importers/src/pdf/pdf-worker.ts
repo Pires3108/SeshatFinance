@@ -33,7 +33,11 @@ async function read(request: PdfWorkerRequest): Promise<PdfWorkerResponse> {
   const extraction = await extractPdfText(request.bytes);
   if (!extraction.ok) return extraction;
   const { readStatementPages } = await import('./read-statement-pages.js');
-  return readStatementPages(extraction.document, request.maxRows);
+  return readStatementPages(
+    extraction.document,
+    request.maxRows,
+    request.bankTemplate,
+  );
 }
 
 read(workerData as PdfWorkerRequest)

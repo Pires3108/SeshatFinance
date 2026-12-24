@@ -1,9 +1,20 @@
 import type {
+  StatementParseInput,
   StatementParser,
   StatementParseResult,
 } from '@seshat/application';
 import type { ImportFormat, RawStatementRow } from '@seshat/domain';
 
+import {
+  appliedTemplate,
+  nothingToCheck,
+  unusedTemplate,
+  withoutDirection,
+} from '../bank-templates/bank-template.js';
+import {
+  detectOfxTemplate,
+  readOfxTemplate,
+} from '../bank-templates/ofx-bank-templates.js';
 import {
   child,
   childValue,
@@ -89,9 +100,7 @@ function transactionCurrency(transaction: OfxElement): string | null {
 export class OfxStatementParser implements StatementParser {
   public readonly format: ImportFormat = 'ofx';
 
-  public parse(
-    input: Readonly<{ bytes: Uint8Array; maxRows: number }>,
-  ): StatementParseResult {
+  public parse(input: StatementParseInput): StatementParseResult {
     const document = readOfxDocument(decodeOfx(input.bytes));
     if (!document.ok) return document;
     const rows: RawStatementRow[] = [];
@@ -125,8 +134,26 @@ export class OfxStatementParser implements StatementParser {
       }
     }
     if (sets === 0) return { ok: false, reason: 'unrecognized_layout' };
-    return rows.length === 0
-      ? { ok: false, reason: 'no_rows' }
-      : { ok: true, rows };
+    if (rows.length === 0) return { ok: false, reason: 'no_rows' };
+    const detection = detectOfxTemplate(document.root, rows);
+    if (detection === null) return { ok: true, rows };
+    if (detection.known && input.bankTemplate !== 'none') {
+      return {
+        // The file prints a closing balance but no opening one to add up.
+        bankTemplate: appliedTemplate(detection, nothingToCheck),
+        ok: true,
+        rows: readOfxTemplate(detection, rows),
+      };
+    }
+    return {
+      bankTemplate: unusedTemplate(detection),
+      ok: true,
+      rows:
+        // The file itself says it is an invoice: refusing the template does
+        // not turn a payment or a credit into income (RN-083).
+        !detection.known && detection.template === 'nubank-card'
+          ? withoutDirection(rows)
+          : readOfxTemplate(detection, rows),
+    };
   }
 }

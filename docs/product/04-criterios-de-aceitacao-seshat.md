@@ -112,9 +112,11 @@ Os critérios validam as jornadas críticas sem repetir cada requisito funcional
 **Dado** arquivo suportado, **quando** for processado, **então** nenhuma linha afetará saldos antes da confirmação; erros, mapeamentos e duplicidades serão exibidos.  
 **Dado** um PDF com qualquer texto extraível, **quando** for importado, **então** será tratado como digital, seus bytes não serão armazenados e o usuário será informado, antes da confirmação, das páginas não lidas ou possivelmente incompletas: toda página sem linhas de movimentação reconhecidas, mesmo que tenha algum texto, e toda página com linhas reconhecidas em que imagens cobrem uma parte relevante (definição técnica da ADR-052; limiar de 10% da área da página, aprovado pelo product owner em 24/12/2026, ADR-056).  
 **Dado** um PDF digital com sinal, moeda, data ou valor que não esteja claro, **quando** a prévia for exibida, **então** a linha mostrará o problema, nada será presumido e a confirmação ficará bloqueada até o titular corrigir ou excluir a linha.  
+**Dado** um extrato da conta Inter, Nubank ou Mercado Pago, ou uma fatura do Nubank, num layout conhecido, **quando** a prévia for exibida, **então** ela mostrará o modelo usado, a conferência com os saldos impressos, quando houver, e a opção de não usá-lo; saldo que não confere só gera aviso; num layout alterado, a leitura será a genérica, com aviso.  
+**Dado** uma fatura do Nubank, **quando** for enviada para uma conta que não é de cartão de crédito, **então** será recusada; numa conta de cartão, pagamento, crédito, parcela e total ficarão bloqueados até o titular decidir.  
 **Dado** um PDF com senha, corrompido, só com imagens, sem movimentações reconhecidas ou acima dos limites, **quando** for enviado, **então** será recusado com o motivo e nenhuma linha será criada.  
 **Dado** um PDF escaneado em que nenhuma página tem texto extraível, **quando** for enviado, **então** seus bytes ficarão somente cifrados e serão apagados ao fim do processamento, com sucesso ou falha, e em no máximo 1 hora, salvo enquanto os serviços ou o banco estiverem fora do ar (aprovado pelo product owner em 24/12/2026, ADR-052).  
-**Referências:** RF-074 a RF-079; RN-038 a RN-040, RN-044, RN-081 (aprovada pelo product owner em 24/12/2026); ADR-051, ADR-052, ADR-056.
+**Referências:** RF-074 a RF-079; RN-038 a RN-040, RN-044, RN-081 a RN-083 (aprovadas pelo product owner em 24/12/2026); ADR-051, ADR-052, ADR-056, ADR-057.
 
 ### CA-016 — Reversão
 

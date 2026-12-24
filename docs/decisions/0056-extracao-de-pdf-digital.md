@@ -83,7 +83,7 @@ A página atingida vira `unreadable` e nenhuma linha dela entra na prévia. Um d
 
 ### Leitura genérica
 
-Um único perfil lê qualquer extrato impresso como tabela, ou como linhas com data e valor, só pelas posições. Perfis por instituição entram na US-079, antes do genérico, pela interface `PdfLayoutProfile`.
+Um único perfil lê qualquer extrato impresso como tabela, ou como linhas com data e valor, só pelas posições. Os modelos por instituição são lidos antes do genérico (US-079, [ADR-057](0057-modelos-de-importacao-por-instituicao.md)).
 
 **O que não está escrito não é adivinhado.** A linha vai para a prévia com um erro, que bloqueia a confirmação até o titular corrigir ou excluir a linha:
 

@@ -138,7 +138,10 @@ describe('import batch use cases (US-071)', () => {
     await create().execute(command);
     const other = new CreateImportBatchUseCase(
       repository,
-      { activeAccountCurrency: () => Promise.resolve(brl) },
+      {
+        isCardAccount: () => Promise.resolve(false),
+        activeAccountCurrency: () => Promise.resolve(brl),
+      },
       { inspect: () => inspection },
       new StatementParserRegistry([{ format: 'csv', parse: () => parsed }]),
       { sha256Hex: () => 'c'.repeat(64) },
@@ -222,7 +225,10 @@ describe('import batch use cases (US-071)', () => {
     inspection = { format: 'pdf', ok: true };
     const started: (() => void)[] = [];
     const useCase = create(
-      { activeAccountCurrency: () => Promise.resolve(brl) },
+      {
+        isCardAccount: () => Promise.resolve(false),
+        activeAccountCurrency: () => Promise.resolve(brl),
+      },
       new StatementParserRegistry([
         {
           format: 'pdf',
@@ -272,6 +278,109 @@ describe('import batch use cases (US-071)', () => {
     });
     started[3]?.();
     await last;
+  });
+
+  const invoice = {
+    balanceCheck: { result: 'unavailable', rows: [] },
+    confidence: 'medium',
+    evidence: ['column_titles', 'value_format'],
+    status: 'applied',
+    template: 'nubank-card',
+    version: 1,
+  } as const;
+  const accountOf = (typeKey: string): OwnedImportAccountDirectory =>
+    new OwnedImportAccountDirectory({
+      execute: () =>
+        Promise.resolve({
+          initialBalance: { currency: brl },
+          lifecycle: 'active',
+          type: { key: typeKey },
+        } as never),
+    });
+
+  it('stages a card invoice only in a card account (US-079, INV-014)', async () => {
+    parsed = { bankTemplate: invoice, ok: true, rows: rows(1) };
+    const refused = await create(accountOf('checking-account')).execute(
+      command,
+    );
+    expect(refused.toSnapshot()).toMatchObject({
+      bankTemplate: invoice,
+      failureCode: 'card_account_required',
+      status: 'failed',
+      totals: { rows: 0 },
+    });
+    expect(repository.rows.get(refused.id)).toEqual([]);
+
+    repository = new InMemoryImportBatches();
+    const useCase = create(accountOf('credit-card'));
+    const staged = await useCase.execute(command);
+    expect(staged.toSnapshot()).toMatchObject({
+      bankTemplate: invoice,
+      status: 'preview',
+    });
+    // The replay answers with the same template.
+    expect((await useCase.execute(command)).toSnapshot()).toEqual(
+      staged.toSnapshot(),
+    );
+  });
+
+  it.each([
+    ['ofx', 'refused', 'failed'],
+    ['ofx', 'layout_changed', 'failed'],
+    ['csv', 'refused', 'preview'],
+    ['csv', 'layout_changed', 'preview'],
+  ] as const)(
+    'leaves an %s invoice %s by its template %s in a checking account (RN-083)',
+    async (format, status, expected) => {
+      inspection = { format, ok: true };
+      const registry = new StatementParserRegistry([
+        {
+          format,
+          parse: () => ({
+            bankTemplate: { ...invoice, status },
+            ok: true,
+            rows: rows(1),
+          }),
+        },
+      ]);
+      const batch = await create(
+        accountOf('checking-account'),
+        registry,
+      ).execute(command);
+      expect(batch.toSnapshot()).toMatchObject({
+        failureCode: expected === 'failed' ? 'card_account_required' : null,
+        status: expected,
+      });
+      const card = await create(accountOf('credit-card'), registry).execute({
+        ...command,
+        idempotencyKey: key.slice(0, -1) + '9',
+      });
+      expect(card.status).toBe('preview');
+    },
+  );
+
+  it('passes on the refusal of the template, as another request (US-079)', async () => {
+    const choices: unknown[] = [];
+    const registry = new StatementParserRegistry([
+      {
+        format: 'csv',
+        parse: ({ bankTemplate }) => {
+          choices.push(bankTemplate);
+          return { ok: true, rows: rows(1) };
+        },
+      },
+    ]);
+    const useCase = create(undefined, registry);
+    await useCase.execute(command);
+    await expect(
+      useCase.execute({ ...command, bankTemplate: 'none' }),
+    ).rejects.toBeInstanceOf(IdempotencyConflictError);
+    await useCase.execute({
+      ...command,
+      bankTemplate: 'none',
+      idempotencyKey: key.slice(0, -1) + '9',
+    });
+    expect(choices).toEqual([undefined, 'none']);
   });
 
   it('fails a batch with no data rows', async () => {

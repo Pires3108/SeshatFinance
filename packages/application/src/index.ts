@@ -950,6 +950,7 @@ export {
 export type {
   ContentDigest,
   ImportAccountDirectory,
+  ImportBankTemplateChoice,
   ImportBatchRepository,
   ImportConfirmationWrite,
   ImportDuplicateRevalidation,
@@ -970,7 +971,10 @@ export type {
   StatementPreviewResult,
   StatementSheetPreview,
 } from './imports/import-ports.js';
-export { StatementReaderBusyError } from './imports/import-ports.js';
+export {
+  importBankTemplateChoices,
+  StatementReaderBusyError,
+} from './imports/import-ports.js';
 export {
   ClearNotificationMarkUseCase,
   DeliverPendingNotificationUseCase,

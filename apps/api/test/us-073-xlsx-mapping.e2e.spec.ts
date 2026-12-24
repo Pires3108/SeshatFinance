@@ -419,6 +419,7 @@ describe('US-073 XLSX and column mapping (HTTP)', () => {
     ]);
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
+      bankTemplate: null,
       failureCode: null,
       format: 'xlsx',
       mappingApplicable: true,

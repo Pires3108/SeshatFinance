@@ -5,9 +5,11 @@ import {
   IMPORT_MAX_ROWS,
   IMPORT_STAGING_RETENTION_DAYS,
   isStagedRowValid,
+  requiresCardAccount,
   stageImportRow,
   type Account,
   type Currency,
+  type ImportBankTemplateReading,
   type ImportBatchSnapshot,
   type ImportFormat,
   type ImportMapping,
@@ -22,6 +24,7 @@ import {
 import type {
   ContentDigest,
   ImportAccountDirectory,
+  ImportBankTemplateChoice,
   ImportBatchRepository,
   ImportFileInspector,
   ImportFileRejection,
@@ -147,6 +150,14 @@ export class OwnedImportAccountDirectory implements ImportAccountDirectory {
     if (account?.lifecycle !== 'active') return null;
     return account.initialBalance.currency;
   }
+
+  public async isCardAccount(
+    ownerId: string,
+    accountId: string,
+  ): Promise<boolean> {
+    const account = await this.accounts.execute(accountId, ownerId);
+    return account?.type.key === 'credit-card';
+  }
 }
 
 export type CreateImportBatchCommand = Readonly<{
@@ -161,6 +172,8 @@ export type CreateImportBatchCommand = Readonly<{
   mapping?: ImportMapping | undefined;
   /** Saved template whose mapping applies; owner-scoped. */
   templateId?: string | undefined;
+  /** `none` refuses the bank template found in the file (US-079). */
+  bankTemplate?: ImportBankTemplateChoice | undefined;
 }>;
 
 export type ImportPageQuery = Readonly<{ offset?: number; limit?: number }>;
@@ -229,6 +242,7 @@ export class CreateImportBatchUseCase {
         ...(tabular && command.templateId !== undefined
           ? { templateId: command.templateId.toLowerCase() }
           : {}),
+        ...(command.bankTemplate === 'none' ? { bankTemplate: 'none' } : {}),
       },
       requestedAt: at,
     };
@@ -258,10 +272,12 @@ export class CreateImportBatchUseCase {
     });
     batch.startValidation(at);
     const parsed = await this.parseInTurn(command.actorId, parser, {
+      bankTemplate: command.bankTemplate,
       bytes: command.bytes,
       mapping,
       maxRows: IMPORT_MAX_ROWS,
     });
+    const bankTemplate = parsed.bankTemplate ?? null;
     let rows: StagedRowRecord[] = [];
     if (!parsed.ok) {
       if (parsed.reason === 'too_many_rows') {
@@ -269,11 +285,19 @@ export class CreateImportBatchUseCase {
       }
       // US-078: `no_extractable_text` is where a scanned PDF leaves for OCR
       // instead of failing (ADR-052). Until then it is a safe refusal.
-      batch.fail(parsed.reason, at);
+      batch.fail(parsed.reason, at, bankTemplate);
     } else if (parsed.rows.length > IMPORT_MAX_ROWS) {
       throw new ImportRowLimitExceededError();
     } else if (parsed.rows.length === 0) {
-      batch.fail('no_rows', at);
+      batch.fail('no_rows', at, bankTemplate);
+    } else if (
+      bankTemplate !== null &&
+      requiresCardAccount(bankTemplate, format) &&
+      !(await this.accounts.isCardAccount(command.actorId, command.accountId))
+    ) {
+      // INV-014: a purchase does not reduce the paying account, and the
+      // payment of the invoice already does (ADR-057).
+      batch.fail('card_account_required', at, bankTemplate);
     } else {
       const staged: StagedRowRecord[] = parsed.rows.map((raw) => ({
         ...stageImportRow(raw, currency),
@@ -298,6 +322,7 @@ export class CreateImportBatchUseCase {
         { invalid: rows.length - valid, rows: rows.length, valid },
         at,
         parsed.document ?? null,
+        bankTemplate,
       );
     }
     const stored = await this.batches.stageAtomically(
@@ -363,6 +388,8 @@ export type ImportFileInspectionResult = Readonly<{
   mappingApplicable: boolean;
   sheets: readonly StatementSheetPreview[];
   suggestedMapping: ImportMapping | null;
+  /** Bank template found in a CSV (US-079); others are read on upload. */
+  bankTemplate: ImportBankTemplateReading | null;
   /** Why the content could not be read; null when it was. */
   failureCode: StatementParseFailure | null;
 }>;
@@ -397,13 +424,14 @@ export class InspectImportFileUseCase {
     const parser = this.parsers.get(format);
     if (parser === null) throw new ImportFormatUnavailableError();
     const mappingApplicable = tabularFormats.includes(format);
-    const empty = { sheets: [], suggestedMapping: null };
+    const empty = { bankTemplate: null, sheets: [], suggestedMapping: null };
     if (!mappingApplicable || parser.preview === undefined) {
       return { ...empty, failureCode: null, format, mappingApplicable };
     }
     const preview = parser.preview({ bytes: command.bytes });
     return preview.ok
       ? {
+          bankTemplate: preview.bankTemplate ?? null,
           failureCode: null,
           format,
           mappingApplicable,

@@ -17,7 +17,7 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 | Investimentos  | RF-051 a RF-056       | RN-034 a RN-037                                  | CA-014                                 | RNF-047 a RNF-054                    |
 | Projeções      | RF-057 a RF-063       | RN-025 a RN-030                                  | CA-010 a CA-012                        | RNF-006 a RNF-012, RNF-057           |
 | Painéis        | RF-064 a RF-073       | RN-003 a RN-005                                  | CA-018, CA-021, CA-022                 | RNF-006 a RNF-012, RNF-041 a RNF-046 |
-| Importação     | RF-074 a RF-080       | RN-038 a RN-044                                  | CA-015, CA-016                         | RNF-010, RNF-030, RNF-049            |
+| Importação     | RF-074 a RF-080       | RN-038 a RN-044, RN-081 a RN-083                 | CA-015, CA-016                         | RNF-010, RNF-030, RNF-049            |
 | Exportação     | RF-081 a RF-084       | RN-045, RN-076 a RN-079                          | CA-017                                 | RNF-011, RNF-035, RNF-039            |
 | Notificações   | RF-085 a RF-090       | RN-046 a RN-057                                  | CA-007, CA-011, CA-020, CA-026         | RNF-019, RNF-032, RNF-055 a RNF-058  |
 | Acessibilidade | RF-001 a RF-090       | RN-024, RN-054                                   | CA-021                                 | RNF-041 a RNF-046                    |
@@ -42,6 +42,7 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 | Baselines mensuráveis                                  | Substitui itens indefinidos                                                            | RNF-006 a RNF-012                                                                                  |
 | PDF escaneado cifrado por no máximo 1 hora             | Permite o OCR no worker sem conservar o arquivo original                               | RF-074, RF-079; RN-044; CA-015; INV-044; ADR-052; US-077, US-078                                   |
 | PDF digital sem presunção de sinal, moeda ou data      | O extrato impresso omite dados que mudariam o saldo                                    | RF-074, RF-077; RN-038, RN-081 (aprovada em 24/12/2026); CA-015; INV-030; RNF-030; ADR-056; US-077 |
+| Modelos de importação por instituição, com recusa      | O layout do banco diz o que a linha não diz; na dúvida, leitura genérica               | RF-074; RN-082, RN-083 (aprovadas em 24/12/2026); CA-015; INV-014, INV-030; ADR-057; US-079        |
 | Notificações internas com quatro tipos e 90 dias       | Fecha o RII-023 sem expor valores financeiros                                          | RF-085 a RF-087; RN-054; CA-011, CA-026; INV-044; ADR-054; US-063, US-086, US-087                  |
 | Visão do período inclui movimentações arquivadas       | Alinha as visões ao diário, às séries e ao saldo; implementação pendente               | RF-067 a RF-069; CA-004; INV-010; RII-012; ADR-034; US-030                                         |
 

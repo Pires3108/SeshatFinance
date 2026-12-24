@@ -1,4 +1,5 @@
 import type {
+  ImportBankTemplate,
   ImportDocument,
   ImportFailureCode,
   ImportRowError,
@@ -68,6 +69,8 @@ export function importErrorMessage(
 }
 
 const failureMessages: Readonly<Record<ImportFailureCode, string>> = {
+  card_account_required:
+    'Este arquivo é uma fatura de cartão. Descarte e envie de novo escolhendo uma conta do tipo cartão de crédito: em outra conta, as compras e o pagamento da fatura contariam a mesma despesa duas vezes.',
   no_extractable_text:
     'Este PDF só tem imagens, como um documento escaneado. Baixe no banco o extrato em PDF digital ou em outro formato.',
   no_rows: 'O arquivo não tem linhas para importar.',
@@ -128,6 +131,79 @@ const lineNoticeReasons = {
 } as const;
 
 const MAX_LISTED_LINES = 10;
+
+const templateNames: Readonly<Record<ImportBankTemplate['template'], string>> =
+  {
+    'inter-account': 'Inter, conta corrente',
+    'mercado-pago-account': 'Mercado Pago, conta',
+    'nubank-account': 'Nubank, conta',
+    'nubank-card': 'Nubank, fatura do cartão',
+  };
+
+const evidenceLabels: Readonly<
+  Record<ImportBankTemplate['evidence'][number], string>
+> = {
+  column_titles: 'títulos das colunas',
+  day_headings: 'títulos de cada dia',
+  document_title: 'título do extrato',
+  header_fields: 'campos do cabeçalho',
+  institution_name: 'nome da instituição',
+  statement_type: 'tipo do extrato',
+  value_format: 'formato dos valores',
+};
+
+/** "Nubank, conta (versão 1)". */
+export function bankTemplateName(template: ImportBankTemplate): string {
+  return `${templateNames[template.template]} (versão ${String(template.version)})`;
+}
+
+/** Which bank template was found, why, and whether it read the file. */
+export function bankTemplateMessage(template: ImportBankTemplate): string {
+  const name = bankTemplateName(template);
+  if (template.status === 'refused')
+    return `O modelo ${name} foi reconhecido, mas não foi usado, como você escolheu.`;
+  if (template.status === 'layout_changed')
+    return `O arquivo parece ser de ${templateNames[template.template]}, mas o layout não é o que o modelo conhece. Foi usada a leitura genérica: confira cada linha, principalmente se é receita ou despesa.`;
+  const signs = template.evidence
+    .map((sign) => evidenceLabels[sign])
+    .join(', ');
+  return `Modelo usado: ${name}. Reconhecido por: ${signs}.${
+    template.confidence === 'medium'
+      ? ' O arquivo não traz o nome da instituição: se ele for de outra, não use este modelo.'
+      : ''
+  }`;
+}
+
+/** An invoice: what the search for duplicates does not reach (ADR-057). */
+export function invoiceMessage(template: ImportBankTemplate): string | null {
+  return template.template === 'nubank-card'
+    ? 'As compras já registradas em Cartões não são comparadas com esta fatura. Antes de confirmar, confira se alguma linha repete uma delas e exclua a repetida.'
+    : null;
+}
+
+/** Step 2, for a CSV like an invoice that its template will not read. */
+export function directionMessage(template: ImportBankTemplate): string | null {
+  return template.template === 'nubank-card'
+    ? 'Cada linha pedirá se é receita ou despesa. Para evitar isso, se o arquivo tiver uma coluna de tipo, mapeie-a em “Tipo” (valores aceitos: despesa ou receita, débito ou crédito, expense ou income, debit ou credit, D ou C).'
+    : null;
+}
+
+/** What the printed balances say; null when there was nothing to compare. */
+export function balanceCheckMessage(
+  template: ImportBankTemplate,
+): string | null {
+  const { result, rows } = template.balanceCheck;
+  if (result === 'unavailable') return null;
+  if (result === 'matched')
+    return 'Os saldos e totais impressos conferem com as linhas lidas.';
+  const listed = rows.slice(0, MAX_LISTED_LINES).map(String).join(', ');
+  const more = rows.length > MAX_LISTED_LINES ? ' e outras' : '';
+  const where =
+    rows.length === 0
+      ? ''
+      : ` ${rows.length === 1 ? 'na linha' : 'nas linhas'} ${listed}${more} da prévia`;
+  return `Os saldos ou totais impressos não conferem com o que foi lido${where}. Pode faltar um lançamento ou haver um valor errado: confira com o extrato.`;
+}
 
 /** "linhas 3, 5 e 9, contando do topo", never what is printed on them. */
 function linePositions(lines: readonly number[]): string {
@@ -200,6 +276,10 @@ const rowCodeMessages: Readonly<Record<string, string>> = {
   ambiguous_date: 'o extrato não informa a data completa',
   ambiguous_sign: 'o extrato não informa se é entrada ou saída',
   amount_must_be_string: 'valor numérico sem formato de texto',
+  card_credit: 'crédito na fatura, que pode ser um estorno; não é uma compra',
+  card_entry_unclear:
+    'pode ser total, parcela ou ajuste, que o modelo da fatura não conhece',
+  card_payment: 'pagamento da fatura, que não é receita nem despesa',
   conflicting_amount: 'débito e crédito preenchidos ao mesmo tempo',
   conflicting_kind: 'o tipo contradiz o sinal do valor',
   counterparty_name_too_long: 'nome muito longo',
@@ -225,6 +305,7 @@ const rowActionMessages: Readonly<Record<string, string>> = {
   confirm_currency:
     'Confira se o valor está na moeda da conta e exclua a linha se não estiver.',
   choose_matching_account: 'Importe na conta da mesma moeda.',
+  exclude_row: 'Exclua a linha.',
   fix_format: 'Corrija o formato no arquivo.',
   fix_value: 'Corrija o valor no arquivo.',
   keep_single_amount: 'Mantenha só débito ou só crédito.',
@@ -256,7 +337,9 @@ export function rowErrorMessage(
   const action =
     editable && error.code === 'ambiguous_currency'
       ? 'Se o valor está na moeda da conta, use “Corrigir” e salve; senão, exclua a linha.'
-      : editable && editableFields.has(error.field)
+      : editable &&
+          editableFields.has(error.field) &&
+          error.action !== 'exclude_row'
         ? 'Use “Corrigir” nesta linha.'
         : rowActionMessages[error.action];
   return `${field}: ${reason}.${action === undefined ? '' : ` ${action}`}`;

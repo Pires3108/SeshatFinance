@@ -62,6 +62,7 @@ describe('import preview review and confirmation (US-074)', () => {
     },
   };
   const accounts: ImportAccountDirectory = {
+    isCardAccount: () => Promise.resolve(false),
     activeAccountCurrency: (actor, id) =>
       Promise.resolve(actor === ownerId && id === accountId ? account : null),
   };

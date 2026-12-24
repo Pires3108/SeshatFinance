@@ -551,6 +551,24 @@ export {
   type StagedRowExtraction,
 } from './imports/import-document.js';
 export {
+  bankTemplateCovers,
+  IMPORT_TEMPLATE_CHECK_MAX_ROWS,
+  importBankTemplateChecks,
+  importBankTemplateConfidences,
+  importBankTemplateEvidences,
+  importBankTemplateIds,
+  importBankTemplateStatuses,
+  isCardBankTemplate,
+  requiresCardAccount,
+  validImportBankTemplate,
+  type ImportBankTemplateCheck,
+  type ImportBankTemplateConfidence,
+  type ImportBankTemplateEvidence,
+  type ImportBankTemplateId,
+  type ImportBankTemplateReading,
+  type ImportBankTemplateStatus,
+} from './imports/import-bank-template.js';
+export {
   canonicalImportMappingJson,
   IMPORT_MAPPING_MAX_COLUMNS,
   IMPORT_MAPPING_MAX_HEADER_ROW,

@@ -12,6 +12,11 @@ import {
   validImportDocument,
   type ImportDocumentReading,
 } from './import-document.js';
+import {
+  bankTemplateCovers,
+  validImportBankTemplate,
+  type ImportBankTemplateReading,
+} from './import-bank-template.js';
 
 export const importFormats = ['ofx', 'csv', 'json', 'xlsx', 'pdf'] as const;
 export type ImportFormat = (typeof importFormats)[number];
@@ -38,6 +43,8 @@ export const importFailureCodes = [
   'password_protected',
   'no_extractable_text',
   'resource_limit_exceeded',
+  // US-079 (ADR-057): a card invoice sent to an account of another type.
+  'card_account_required',
 ] as const;
 export type ImportFailureCode = (typeof importFailureCodes)[number];
 
@@ -64,6 +71,8 @@ export type ImportBatchSnapshot = Readonly<{
   mappingTemplateId: string | null;
   /** Pages read from a PDF (US-077); absent or null for other formats. */
   document?: ImportDocumentReading | null;
+  /** Bank template found in the file (US-079); absent or null when none. */
+  bankTemplate?: ImportBankTemplateReading | null;
   createdAt: Date;
   updatedAt: Date;
   discardedAt: Date | null;
@@ -199,12 +208,18 @@ export class ImportBatch {
     totals: ImportBatchTotals,
     at: Date,
     document: ImportDocumentReading | null = null,
+    bankTemplate: ImportBankTemplateReading | null = null,
   ): void {
-    this.move('preview', at, { document, totals });
+    this.move('preview', at, { bankTemplate, document, totals });
   }
 
-  public fail(code: ImportFailureCode, at: Date): void {
+  public fail(
+    code: ImportFailureCode,
+    at: Date,
+    bankTemplate: ImportBankTemplateReading | null = null,
+  ): void {
     this.move('failed', at, {
+      bankTemplate,
       failureCode: code,
       totals: { invalid: 0, rows: 0, valid: 0 },
     });
@@ -288,6 +303,22 @@ function validDocument(
   return valid;
 }
 
+function validBankTemplate(
+  snapshot: ImportBatchSnapshot,
+): ImportBankTemplateReading | null {
+  const reading = snapshot.bankTemplate ?? null;
+  if (reading === null) return null;
+  const valid = validImportBankTemplate(reading);
+  if (
+    valid === null ||
+    !bankTemplateCovers(valid.template, snapshot.format) ||
+    (valid.status === 'applied' && snapshot.mapping !== null)
+  ) {
+    throw new InvalidImportBatchError('Invalid import bank template.');
+  }
+  return valid;
+}
+
 function validated(snapshot: ImportBatchSnapshot): ImportBatchSnapshot {
   for (const [field, value] of [
     ['id', snapshot.id],
@@ -362,6 +393,7 @@ function validated(snapshot: ImportBatchSnapshot): ImportBatchSnapshot {
   }
   return {
     ...snapshot,
+    bankTemplate: validBankTemplate(snapshot),
     currency: { ...snapshot.currency },
     document: validDocument(snapshot),
     mapping:

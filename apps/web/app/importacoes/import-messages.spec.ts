@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import type { ImportBankTemplate } from './import-contract';
 import {
+  balanceCheckMessage,
+  bankTemplateMessage,
+  directionMessage,
   documentNotices,
+  invoiceMessage,
   failureMessage,
   importErrorMessage,
   rowErrorMessage,
@@ -66,6 +71,81 @@ describe('import error messages', () => {
   it('never echoes a code it does not know', () => {
     const message = importErrorMessage('inspect', 500, '<b>raw</b>');
     expect(message).not.toContain('raw');
+  });
+});
+
+describe('bank template messages (US-079)', () => {
+  const template: ImportBankTemplate = {
+    balanceCheck: { result: 'matched', rows: [] },
+    confidence: 'high',
+    evidence: ['institution_name', 'day_headings'],
+    status: 'applied',
+    template: 'nubank-account',
+    version: 1,
+  };
+
+  it('names the template used and what identified it', () => {
+    expect(bankTemplateMessage(template)).toBe(
+      'Modelo usado: Nubank, conta (versão 1). Reconhecido por: nome da instituição, títulos de cada dia.',
+    );
+    expect(
+      bankTemplateMessage({ ...template, confidence: 'medium' }),
+    ).toContain('O arquivo não traz o nome da instituição');
+  });
+
+  it('warns that a changed layout went to the generic reader', () => {
+    expect(
+      bankTemplateMessage({ ...template, status: 'layout_changed' }),
+    ).toContain('Foi usada a leitura genérica');
+    expect(bankTemplateMessage({ ...template, status: 'refused' })).toContain(
+      'não foi usado, como você escolheu',
+    );
+  });
+
+  it('says where the printed balances stop matching', () => {
+    const check = (
+      result: ImportBankTemplate['balanceCheck']['result'],
+      rows: number[] = [],
+    ): string | null =>
+      balanceCheckMessage({ ...template, balanceCheck: { result, rows } });
+    expect(check('unavailable')).toBeNull();
+    expect(check('matched')).toContain('conferem');
+    expect(check('mismatched')).toContain('não conferem com o que foi lido.');
+    expect(check('mismatched', [3])).toContain('na linha 3 da prévia');
+    expect(
+      check(
+        'mismatched',
+        Array.from({ length: 11 }, (_, index) => index + 1),
+      ),
+    ).toContain('nas linhas 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 e outras da prévia');
+  });
+
+  it('warns that card purchases are not compared with an invoice', () => {
+    expect(invoiceMessage(template)).toBeNull();
+    for (const status of ['applied', 'layout_changed', 'refused'] as const) {
+      expect(
+        invoiceMessage({ ...template, status, template: 'nubank-card' }),
+      ).toContain('registradas em Cartões não são comparadas');
+    }
+  });
+
+  it('tells that a kind column settles the direction of a CSV like an invoice', () => {
+    expect(directionMessage(template)).toBeNull();
+    expect(
+      directionMessage({ ...template, template: 'nubank-card' }),
+    ).toContain('mapeie-a em “Tipo”');
+  });
+
+  it('asks for a card account and for excluding the payment', () => {
+    expect(failureMessage('card_account_required')).toContain(
+      'conta do tipo cartão de crédito',
+    );
+    expect(
+      rowErrorMessage(
+        { action: 'exclude_row', code: 'card_payment', field: 'kind' },
+        true,
+      ),
+    ).toContain('Exclua a linha.');
   });
 });
 

@@ -46,6 +46,7 @@ import {
 
 const batch: ImportBatch = {
   accountId: 'c15a5404-7f4e-4f4b-a2d8-cb00f406d63a',
+  bankTemplate: null,
   confirmedAt: null,
   createdAt: '2026-12-09T10:00:00.000Z',
   currencyCode: 'BRL',

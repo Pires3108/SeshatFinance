@@ -50,6 +50,14 @@ const stagedRowErrorCatalog = {
   ambiguous_amount: { action: 'provide_value', field: 'amount' },
   ambiguous_sign: { action: 'provide_value', field: 'kind' },
   ambiguous_currency: { action: 'confirm_currency', field: 'currency' },
+  /**
+   * US-079: entries of a card invoice that are not purchases. A payment
+   * settles the invoice and is neither income nor expense; a credit may be a
+   * refund; an unclear one may repeat other entries (a total, an installment).
+   */
+  card_payment: { action: 'exclude_row', field: 'kind' },
+  card_credit: { action: 'provide_value', field: 'kind' },
+  card_entry_unclear: { action: 'provide_value', field: 'kind' },
 } as const satisfies Record<
   string,
   Readonly<{ field: string; action: string }>
@@ -82,6 +90,7 @@ export const stagedRowErrorActions = [
   'choose_matching_account',
   'replace_formula_with_value',
   'confirm_currency',
+  'exclude_row',
 ] as const;
 export type StagedRowErrorAction = (typeof stagedRowErrorActions)[number];
 
