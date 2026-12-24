@@ -41,6 +41,7 @@ Esta matriz relaciona áreas funcionais, requisitos, regras e critérios de acei
 | Idempotency-Key UUID v4 com repetição por 24 horas     | Evita par ou ajuste duplicado quando a resposta se perde, sem deduplicar por valores   | RF-028, RF-029; CA-005, CA-006; RNF-049; INV-007, INV-008; RII-017; ADR-035; US-032, US-033 |
 | Baselines mensuráveis                                  | Substitui itens indefinidos                                                            | RNF-006 a RNF-012                                                                           |
 | PDF escaneado cifrado por no máximo 1 hora             | Permite o OCR no worker sem conservar o arquivo original                               | RF-074, RF-079; RN-044; CA-015; INV-044; ADR-052; US-077, US-078                            |
+| PDF digital sem presunção de sinal, moeda ou data      | O extrato impresso omite dados que mudariam o saldo                                    | RF-074, RF-077; RN-038, RN-081; CA-015; INV-030; RNF-030; ADR-056; US-077                   |
 | Notificações internas com quatro tipos e 90 dias       | Fecha o RII-023 sem expor valores financeiros                                          | RF-085 a RF-087; RN-054; CA-011, CA-026; INV-044; ADR-054; US-063, US-086, US-087           |
 | Visão do período inclui movimentações arquivadas       | Alinha as visões ao diário, às séries e ao saldo; implementação pendente               | RF-067 a RF-069; CA-004; INV-010; RII-012; ADR-034; US-030                                  |
 
