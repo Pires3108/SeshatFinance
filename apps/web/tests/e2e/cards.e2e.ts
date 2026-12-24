@@ -10,6 +10,7 @@ import {
 } from '@testcontainers/postgresql';
 import { Client } from 'pg';
 
+import { ownerToday } from './support/owner-time-zone';
 import { acquireSharedApiPort, stopSharedApi } from './support/shared-api-port';
 
 const apiUrl = 'http://localhost:3101';
@@ -860,10 +861,7 @@ test('a declared loan keeps the balance after a partial payment and a corrected 
       sameSite: 'Lax',
     },
   ]);
-  const today = new Date();
-  const iso = new Date(today.getTime() - today.getTimezoneOffset() * 60_000)
-    .toISOString()
-    .slice(0, 10);
+  const iso = ownerToday();
 
   await page.goto('/emprestimos');
   await page.getByRole('button', { name: 'Registrar empréstimo' }).click();
