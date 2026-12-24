@@ -2,7 +2,7 @@
 
 ## Status
 
-Aceita em 22/12/2026, para a US-086 (SESHAT-102). Implementa a ADR-054. Domínio, persistência, API, entrega e limpeza pelo worker implementados. Falta a decisão de quando cada gatilho ocorre (US-087). Até lá, nenhum aviso real é criado.
+Aceita em 22/12/2026, para a US-086 (SESHAT-102). Implementa a ADR-054. Domínio, persistência, API, entrega e limpeza pelo worker implementados. Quando cada gatilho ocorre e termina está na ADR-068 (US-087).
 
 ## Contexto
 
@@ -23,7 +23,7 @@ Quatro tipos, antecedência de 3 dias, estados não lida e lida, retenção de 9
 - **Entrega.** Um único comando muda a marca de `pending` para `delivered` e cria o aviso na mesma transação. Repetições e execuções simultâneas geram um só aviso. A garantia está nessas tabelas, não na fila, que apaga a própria chave de deduplicação (ADR-053).
 - **Job.** Uma marca pendente cria, na mesma transação, o job `notification.deliver.v1`, cujo único dado é o id da marca. Marca suprimida não cria job. Se a transação falha, não ficam nem marca nem job.
 - **Isolamento.** As escritas usam Read Committed, chaves únicas e atualizações condicionais. Nenhuma precisa ser repetida por falha de serialização.
-- **Limites de tempo.** A transação de entrega espera até 2 s por conexão, e o Prisma a desfaz depois de 5 s. Esse limite não interrompe um comando já preso no banco; no job, valem então o limite dele e a saída do processo (ADR-053). A recuperação e a limpeza de hora em hora não têm essa proteção: um comando preso nelas as suspende até o worker reiniciar. O job tem 30 s por tentativa, acima da soma de 7 s. O handler abre a transação logo no início e não começa se já foi abortado.
+- **Limites de tempo.** A transação de entrega espera até 2 s por conexão, e o Prisma a desfaz depois de 5 s. Esse limite não interrompe um comando já preso no banco; no job, valem então o limite dele e a saída do processo (ADR-053). As rotinas de notificação do worker (gatilhos, recuperação, limpeza e entrega) usam um cliente próprio: 5 s para conectar e 10 s por comando, contados pelo servidor. Ele não tem limite de resposta no cliente, que devolveria ao pool uma conexão ainda ocupada no meio de uma transação. Resta um caso: se a rede para de responder sem derrubar a conexão, a verificação de hora em hora fica suspensa até a conexão cair ou o worker reiniciar. O job tem 30 s por tentativa, acima da soma de 7 s. O handler abre a transação logo no início e não começa se já foi abortado.
 - **Texto.** Não é gravado. A API devolve tipo, gatilho e data; o web monta o texto em pt-BR.
 
 ### Quando a condição termina
@@ -41,9 +41,9 @@ Quatro tipos, antecedência de 3 dias, estados não lida e lida, retenção de 9
 
 `GET /notifications/:id/target` consulta de novo a origem pelo buscador do titular que cada módulo já oferece. Devolve os ids para montar o link ou apenas `unavailable`, sem dizer o que era nem o motivo. Registro na lixeira conta como indisponível; restaurado, volta a abrir. Abrir não marca como lida. A lista não informa a origem. Fatura, evento futuro e recorrência abrem a página da lista, não o item; um evento arquivado pode não aparecer na visão inicial dela.
 
-### Exigências para a US-087
+### Fim da condição
 
-Chamar `ClearNotificationMarkUseCase` quando a condição termina e também quando a origem é eliminada da lixeira, como pede a ADR-054. Nada chama esse caso de uso ainda, porque nenhum aviso real é criado.
+A verificação de hora em hora da ADR-068 chama `ClearNotificationMarkUseCase` quando a condição termina e quando a origem é eliminada.
 
 ### Preferências e auditoria
 
@@ -53,7 +53,7 @@ Chamar `ClearNotificationMarkUseCase` quando a condição termina e também quan
 ### Retenção e recuperação
 
 - A limpeza apaga avisos criados há 90 dias ou mais, em lotes de 200 e até 25 lotes por execução.
-- A fila não tem agendamento recorrente. A limpeza e a recuperação rodam na verificação de hora em hora do worker. Os gatilhos por data (US-087) também precisarão dela.
+- A fila não tem agendamento recorrente. A limpeza e a recuperação rodam na verificação de hora em hora do worker. Os gatilhos (ADR-068) também, em um laço separado do da retenção dos demais dados.
 - Marcas pendentes há uma hora ou mais são entregues direto pela recuperação, até 100 por vez. Reenfileirar com a mesma chave só devolveria o job morto. As tentativas do job terminam em cerca de 10 minutos.
 - Os logs levam só categoria e quantidades.
 
@@ -75,6 +75,6 @@ Chamar `ClearNotificationMarkUseCase` quando a condição termina e também quan
 
 ## Referências e rastreabilidade
 
-RF-085 a RF-087; RN-001, RN-054 a RN-056; CA-026; INV-036, INV-042, INV-044; ADR-036, ADR-045, ADR-053, ADR-054, ADR-065; US-063, US-086, US-087, US-101.
+RF-085 a RF-087; RN-001, RN-054 a RN-056; CA-026; INV-036, INV-042, INV-044; ADR-036, ADR-045, ADR-053, ADR-054, ADR-065, ADR-068; US-063, US-086, US-087, US-101.
 
 Testes: `notification.spec.ts`, `deliver-notification.spec.ts`, `notification-center.spec.ts`, `notification-preferences.spec.ts`, `prisma-notification-repository.integration.spec.ts` (concorrência, reversão de marca e job, tipo desligado, 90 dias exatos, marca após a limpeza, isolamento e corrida de preferência em PostgreSQL), `notification-http.e2e.spec.ts` e `notifications.integration.spec.ts` do worker (job repetido, recuperação e limpeza).
