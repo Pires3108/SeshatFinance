@@ -12326,6 +12326,7 @@
                         "validating",
                         "preview",
                         "confirmed",
+                        "reversed",
                         "failed",
                         "discarded"
                       ],
@@ -12359,6 +12360,12 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "reversedAt": {
+                      "description": "When the confirmed batch was reversed; null otherwise.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "version": {
                       "description": "Staging version: send it back to edit, exclude, include or confirm.",
                       "minimum": 1,
@@ -12382,6 +12389,7 @@
                     "totals",
                     "updatedAt",
                     "confirmedAt",
+                    "reversedAt",
                     "version"
                   ],
                   "type": "object"
@@ -12663,6 +12671,7 @@
                               "validating",
                               "preview",
                               "confirmed",
+                              "reversed",
                               "failed",
                               "discarded"
                             ],
@@ -12696,6 +12705,12 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "reversedAt": {
+                            "description": "When the confirmed batch was reversed; null otherwise.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "version": {
                             "description": "Staging version: send it back to edit, exclude, include or confirm.",
                             "minimum": 1,
@@ -12719,6 +12734,7 @@
                           "totals",
                           "updatedAt",
                           "confirmedAt",
+                          "reversedAt",
                           "version"
                         ],
                         "type": "object"
@@ -13192,6 +13208,7 @@
                             "validating",
                             "preview",
                             "confirmed",
+                            "reversed",
                             "failed",
                             "discarded"
                           ],
@@ -13225,6 +13242,12 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "reversedAt": {
+                          "description": "When the confirmed batch was reversed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "version": {
                           "description": "Staging version: send it back to edit, exclude, include or confirm.",
                           "minimum": 1,
@@ -13248,6 +13271,7 @@
                         "totals",
                         "updatedAt",
                         "confirmedAt",
+                        "reversedAt",
                         "version"
                       ],
                       "type": "object"
@@ -13904,6 +13928,7 @@
                         "validating",
                         "preview",
                         "confirmed",
+                        "reversed",
                         "failed",
                         "discarded"
                       ],
@@ -13937,6 +13962,12 @@
                       "nullable": true,
                       "type": "string"
                     },
+                    "reversedAt": {
+                      "description": "When the confirmed batch was reversed; null otherwise.",
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "version": {
                       "description": "Staging version: send it back to edit, exclude, include or confirm.",
                       "minimum": 1,
@@ -13960,6 +13991,7 @@
                     "totals",
                     "updatedAt",
                     "confirmedAt",
+                    "reversedAt",
                     "version"
                   ],
                   "type": "object"
@@ -14265,6 +14297,7 @@
                             "validating",
                             "preview",
                             "confirmed",
+                            "reversed",
                             "failed",
                             "discarded"
                           ],
@@ -14298,6 +14331,12 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "reversedAt": {
+                          "description": "When the confirmed batch was reversed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "version": {
                           "description": "Staging version: send it back to edit, exclude, include or confirm.",
                           "minimum": 1,
@@ -14321,6 +14360,7 @@
                         "totals",
                         "updatedAt",
                         "confirmedAt",
+                        "reversedAt",
                         "version"
                       ],
                       "type": "object"
@@ -14989,6 +15029,7 @@
                             "validating",
                             "preview",
                             "confirmed",
+                            "reversed",
                             "failed",
                             "discarded"
                           ],
@@ -15022,6 +15063,12 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "reversedAt": {
+                          "description": "When the confirmed batch was reversed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "version": {
                           "description": "Staging version: send it back to edit, exclude, include or confirm.",
                           "minimum": 1,
@@ -15045,6 +15092,7 @@
                         "totals",
                         "updatedAt",
                         "confirmedAt",
+                        "reversedAt",
                         "version"
                       ],
                       "type": "object"
@@ -15710,6 +15758,7 @@
                             "validating",
                             "preview",
                             "confirmed",
+                            "reversed",
                             "failed",
                             "discarded"
                           ],
@@ -15743,6 +15792,12 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "reversedAt": {
+                          "description": "When the confirmed batch was reversed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "version": {
                           "description": "Staging version: send it back to edit, exclude, include or confirm.",
                           "minimum": 1,
@@ -15766,6 +15821,7 @@
                         "totals",
                         "updatedAt",
                         "confirmedAt",
+                        "reversedAt",
                         "version"
                       ],
                       "type": "object"
@@ -16440,6 +16496,7 @@
                             "validating",
                             "preview",
                             "confirmed",
+                            "reversed",
                             "failed",
                             "discarded"
                           ],
@@ -16473,6 +16530,12 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "reversedAt": {
+                          "description": "When the confirmed batch was reversed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "version": {
                           "description": "Staging version: send it back to edit, exclude, include or confirm.",
                           "minimum": 1,
@@ -16496,6 +16559,7 @@
                         "totals",
                         "updatedAt",
                         "confirmedAt",
+                        "reversedAt",
                         "version"
                       ],
                       "type": "object"
@@ -17165,6 +17229,7 @@
                             "validating",
                             "preview",
                             "confirmed",
+                            "reversed",
                             "failed",
                             "discarded"
                           ],
@@ -17198,6 +17263,12 @@
                           "nullable": true,
                           "type": "string"
                         },
+                        "reversedAt": {
+                          "description": "When the confirmed batch was reversed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
                         "version": {
                           "description": "Staging version: send it back to edit, exclude, include or confirm.",
                           "minimum": 1,
@@ -17221,6 +17292,7 @@
                         "totals",
                         "updatedAt",
                         "confirmedAt",
+                        "reversedAt",
                         "version"
                       ],
                       "type": "object"
@@ -17264,6 +17336,822 @@
           }
         ],
         "summary": "Confirm a reviewed batch: records its included valid rows as entries, all or nothing",
+        "tags": ["imports"]
+      }
+    },
+    "/api/v1/imports/{batchId}/reversal-impact": {
+      "get": {
+        "operationId": "ImportReversalController_impact",
+        "parameters": [
+          {
+            "name": "batchId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "batch": {
+                      "description": "An import batch. Staged rows never affect balances before confirmation.",
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "discardedAt": {
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "document": {
+                          "description": "Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files.",
+                          "nullable": true,
+                          "properties": {
+                            "notices": {
+                              "items": {
+                                "properties": {
+                                  "lines": {
+                                    "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                    "items": {
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "page": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "reason": {
+                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
+                                    "enum": [
+                                      "unreadable",
+                                      "no_rows",
+                                      "images",
+                                      "slanted_text",
+                                      "summary_lines",
+                                      "unmatched_lines"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["page", "reason"],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "pageCount": {
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["pageCount", "notices"],
+                          "type": "object"
+                        },
+                        "failureCode": {
+                          "description": "Why a readable file produced no staged rows.",
+                          "enum": [
+                            "unreadable_content",
+                            "unrecognized_layout",
+                            "unknown_columns",
+                            "unsupported_version",
+                            "unsafe_content",
+                            "no_rows",
+                            "password_protected",
+                            "no_extractable_text",
+                            "resource_limit_exceeded"
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "fileName": {
+                          "description": "Base name only; the file itself is never stored.",
+                          "maxLength": 120,
+                          "type": "string"
+                        },
+                        "format": {
+                          "enum": ["ofx", "csv", "json", "xlsx", "pdf"],
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "mapping": {
+                          "description": "Column mapping the rows were staged with (CSV, XLSX).",
+                          "properties": {
+                            "columns": {
+                              "properties": {
+                                "date": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "description": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "amount": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "debit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "credit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "kind": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "externalId": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "counterparty": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": ["date", "description"],
+                              "type": "object"
+                            },
+                            "dateFormat": {
+                              "enum": [
+                                "auto",
+                                "dd/mm/yyyy",
+                                "yyyy-mm-dd",
+                                "mm/dd/yyyy"
+                              ],
+                              "type": "string"
+                            },
+                            "decimalConvention": {
+                              "enum": ["auto", "pt-BR", "dot"],
+                              "type": "string"
+                            },
+                            "headerRow": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "sheet": {
+                              "description": "XLSX sheet name; the first sheet when absent.",
+                              "maxLength": 100,
+                              "type": "string"
+                            },
+                            "version": {
+                              "enum": [1],
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "headerRow",
+                            "columns",
+                            "decimalConvention",
+                            "dateFormat"
+                          ],
+                          "type": "object",
+                          "nullable": true
+                        },
+                        "mappingTemplateId": {
+                          "description": "Template the mapping came from, kept for traceability.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "received",
+                            "validating",
+                            "preview",
+                            "confirmed",
+                            "reversed",
+                            "failed",
+                            "discarded"
+                          ],
+                          "type": "string"
+                        },
+                        "totals": {
+                          "properties": {
+                            "invalid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rows": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "valid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["rows", "valid", "invalid"],
+                          "type": "object"
+                        },
+                        "updatedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "confirmedAt": {
+                          "description": "When the batch was confirmed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "reversedAt": {
+                          "description": "When the confirmed batch was reversed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Staging version: send it back to edit, exclude, include or confirm.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "createdAt",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "discardedAt",
+                        "document",
+                        "failureCode",
+                        "fileName",
+                        "format",
+                        "id",
+                        "mapping",
+                        "mappingTemplateId",
+                        "status",
+                        "totals",
+                        "updatedAt",
+                        "confirmedAt",
+                        "reversedAt",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "dependencies": {
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "properties": {
+                              "dependentEntry": {
+                                "description": "The entry written by the balance adjustment or refund, to be handled to resolve it; null for the other kinds.",
+                                "nullable": true,
+                                "properties": {
+                                  "id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "occurredOn": {
+                                    "format": "date",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["id", "occurredOn"],
+                                "type": "object"
+                              },
+                              "entry": {
+                                "description": "The entry of the batch it rests on; null when it rests on the account balance.",
+                                "nullable": true,
+                                "properties": {
+                                  "description": {
+                                    "nullable": true,
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "occurredOn": {
+                                    "format": "date",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["id", "description", "occurredOn"],
+                                "type": "object"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "reconciliation",
+                                  "transfer",
+                                  "refund",
+                                  "card-settlement",
+                                  "goal-contribution",
+                                  "investment-event",
+                                  "forecast-realization"
+                                ],
+                                "type": "string"
+                              },
+                              "resourceId": {
+                                "description": "Id of the dependent record: balance adjustment, transfer, refund link, invoice settlement, goal, investment event or occurrence resolution.",
+                                "format": "uuid",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "resourceId",
+                              "entry",
+                              "dependentEntry"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 100,
+                          "type": "array"
+                        },
+                        "totalCount": {
+                          "description": "Every blocking dependency, listed or not.",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["totalCount", "items"],
+                      "type": "object"
+                    },
+                    "entries": {
+                      "properties": {
+                        "active": {
+                          "description": "Entries of the batch in use.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "archived": {
+                          "description": "Archived entries; they still count in the balance.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "editedCount": {
+                          "description": "Entries to reverse whose amount, kind, date or description was edited after the import; they are withdrawn too.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "eliminated": {
+                          "description": "Entries already eliminated; left untouched.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "totalCount": {
+                          "description": "Every entry recorded by the batch.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "toReverse": {
+                          "description": "Entries the reversal withdraws.",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "trashed": {
+                          "description": "Entries in the trash; they stop being restorable.",
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "active",
+                        "archived",
+                        "editedCount",
+                        "eliminated",
+                        "totalCount",
+                        "toReverse",
+                        "trashed"
+                      ],
+                      "type": "object"
+                    },
+                    "reversible": {
+                      "description": "No blocking dependency at the moment; the command checks again.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "batch",
+                    "dependencies",
+                    "entries",
+                    "reversible"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned import batch not found"
+          },
+          "422": {
+            "description": "IMPORT_BATCH_NOT_REVERSIBLE: the batch is not confirmed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Read what reversing a confirmed batch would withdraw and which later financial links prevent it",
+        "tags": ["imports"]
+      }
+    },
+    "/api/v1/imports/{batchId}/reverse": {
+      "post": {
+        "operationId": "ImportReversalController_reverse",
+        "parameters": [
+          {
+            "name": "batchId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "UUID v4 unique per user and operation. An identical repetition within 24 hours returns the original response; a different payload or a concurrent repetition returns 409.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirmedCount": {
+                    "description": "Reinforced confirmation: the number of entries to reverse, as typed by the owner. Must equal entries.toReverse of reversal-impact.",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "version": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": ["version", "confirmedCount"],
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "alreadyEliminatedCount": {
+                      "description": "Entries eliminated before the reversal and left untouched.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "batch": {
+                      "description": "An import batch. Staged rows never affect balances before confirmation.",
+                      "properties": {
+                        "accountId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "currencyCode": {
+                          "pattern": "^[A-Z]{3}$",
+                          "type": "string"
+                        },
+                        "currencyMinorUnitScale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "discardedAt": {
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "document": {
+                          "description": "Pages read from a PDF and the ones to check before confirming (US-077); null for other formats and failed files.",
+                          "nullable": true,
+                          "properties": {
+                            "notices": {
+                              "items": {
+                                "properties": {
+                                  "lines": {
+                                    "description": "Printed lines left out, counted from the top of the page; only with summary_lines and unmatched_lines.",
+                                    "items": {
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "page": {
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "reason": {
+                                    "description": "unreadable: the page could not be read. no_rows: no entry was recognized on it. images: images cover a relevant part beside the recognized rows. slanted_text: text drawn at an angle was left out. summary_lines: lines labelled like a balance or a total, which may be entries, were left out. unmatched_lines: other lines that look like entries became no row.",
+                                    "enum": [
+                                      "unreadable",
+                                      "no_rows",
+                                      "images",
+                                      "slanted_text",
+                                      "summary_lines",
+                                      "unmatched_lines"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": ["page", "reason"],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "pageCount": {
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["pageCount", "notices"],
+                          "type": "object"
+                        },
+                        "failureCode": {
+                          "description": "Why a readable file produced no staged rows.",
+                          "enum": [
+                            "unreadable_content",
+                            "unrecognized_layout",
+                            "unknown_columns",
+                            "unsupported_version",
+                            "unsafe_content",
+                            "no_rows",
+                            "password_protected",
+                            "no_extractable_text",
+                            "resource_limit_exceeded"
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "fileName": {
+                          "description": "Base name only; the file itself is never stored.",
+                          "maxLength": 120,
+                          "type": "string"
+                        },
+                        "format": {
+                          "enum": ["ofx", "csv", "json", "xlsx", "pdf"],
+                          "type": "string"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "mapping": {
+                          "description": "Column mapping the rows were staged with (CSV, XLSX).",
+                          "properties": {
+                            "columns": {
+                              "properties": {
+                                "date": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "description": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "amount": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "debit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "credit": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "kind": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "externalId": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "counterparty": {
+                                  "maximum": 99,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": ["date", "description"],
+                              "type": "object"
+                            },
+                            "dateFormat": {
+                              "enum": [
+                                "auto",
+                                "dd/mm/yyyy",
+                                "yyyy-mm-dd",
+                                "mm/dd/yyyy"
+                              ],
+                              "type": "string"
+                            },
+                            "decimalConvention": {
+                              "enum": ["auto", "pt-BR", "dot"],
+                              "type": "string"
+                            },
+                            "headerRow": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "sheet": {
+                              "description": "XLSX sheet name; the first sheet when absent.",
+                              "maxLength": 100,
+                              "type": "string"
+                            },
+                            "version": {
+                              "enum": [1],
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "headerRow",
+                            "columns",
+                            "decimalConvention",
+                            "dateFormat"
+                          ],
+                          "type": "object",
+                          "nullable": true
+                        },
+                        "mappingTemplateId": {
+                          "description": "Template the mapping came from, kept for traceability.",
+                          "format": "uuid",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "received",
+                            "validating",
+                            "preview",
+                            "confirmed",
+                            "reversed",
+                            "failed",
+                            "discarded"
+                          ],
+                          "type": "string"
+                        },
+                        "totals": {
+                          "properties": {
+                            "invalid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rows": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "valid": {
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["rows", "valid", "invalid"],
+                          "type": "object"
+                        },
+                        "updatedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "confirmedAt": {
+                          "description": "When the batch was confirmed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "reversedAt": {
+                          "description": "When the confirmed batch was reversed; null otherwise.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "version": {
+                          "description": "Staging version: send it back to edit, exclude, include or confirm.",
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "accountId",
+                        "createdAt",
+                        "currencyCode",
+                        "currencyMinorUnitScale",
+                        "discardedAt",
+                        "document",
+                        "failureCode",
+                        "fileName",
+                        "format",
+                        "id",
+                        "mapping",
+                        "mappingTemplateId",
+                        "status",
+                        "totals",
+                        "updatedAt",
+                        "confirmedAt",
+                        "reversedAt",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "reversedCount": {
+                      "description": "Entries withdrawn by the reversal.",
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "alreadyEliminatedCount",
+                    "batch",
+                    "reversedCount"
+                  ],
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload or idempotency key"
+          },
+          "401": {
+            "description": "Bearer token missing or invalid"
+          },
+          "404": {
+            "description": "Owned import batch not found"
+          },
+          "409": {
+            "description": "IMPORT_BATCH_VERSION_CONFLICT (stale version or a concurrent change), or idempotency key reused or in use"
+          },
+          "422": {
+            "description": "IMPORT_BATCH_NOT_REVERSIBLE (not confirmed, or already reversed), IMPORT_BATCH_HAS_DEPENDENCIES (reversal-impact lists them) or IMPORT_BATCH_COUNT_MISMATCH (confirmedCount is not the number of entries to reverse). Nothing was written and the key can be used again"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reverse a confirmed batch: withdraws all its entries from the balances, or none (records only; nothing is undone outside Seshat)",
         "tags": ["imports"]
       }
     },

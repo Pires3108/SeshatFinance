@@ -1,3 +1,4 @@
+import { databaseContention } from '@seshat/database';
 import {
   ArgumentsHost,
   Catch,
@@ -21,6 +22,8 @@ type ErrorEnvelope = Readonly<{
   }>;
 }>;
 
+const RETRY_AFTER_SECONDS = '5';
+
 @Catch()
 export class ApiExceptionFilter implements ExceptionFilter {
   public constructor(
@@ -31,10 +34,16 @@ export class ApiExceptionFilter implements ExceptionFilter {
   public catch(exception: unknown, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<FastifyReply>();
     const request = host.switchToHttp().getRequest<FastifyRequest>();
+    const contention =
+      exception instanceof HttpException ? null : databaseContention(exception);
     const status =
       exception instanceof HttpException
         ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
+        : contention === 'conflict'
+          ? HttpStatus.CONFLICT
+          : contention === 'timeout'
+            ? HttpStatus.SERVICE_UNAVAILABLE
+            : HttpStatus.INTERNAL_SERVER_ERROR;
     const correlationId =
       this.context.getRequestCorrelationId(request) ??
       this.context.getCorrelationId() ??
@@ -65,8 +74,20 @@ export class ApiExceptionFilter implements ExceptionFilter {
       correlationId,
     });
 
+    // Only the transaction that failed is known to be rolled back, so the
+    // header invites a retry only where repeating the whole request is safe.
+    if (contention === 'timeout' && isRepeatable(request)) {
+      void response.header('retry-after', RETRY_AFTER_SECONDS);
+    }
     void response.status(status).send(envelope);
   }
+}
+
+function isRepeatable(request: FastifyRequest): boolean {
+  return (
+    ['GET', 'HEAD', 'OPTIONS'].includes(request.method) ||
+    request.headers['idempotency-key'] !== undefined
+  );
 }
 
 function publicErrorCode(status: number): string {

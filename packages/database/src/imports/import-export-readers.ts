@@ -39,6 +39,7 @@ const importBatches: ExportSetReader = async (client, query) => {
       id: row.id,
       invalid_rows: row.invalidRows,
       mapping: row.mapping === null ? null : mappingDocument(row.mapping),
+      reversed_at: optionalInstant(row.reversedAt),
       status: row.status,
       total_rows: row.totalRows,
       updated_at: instant(row.updatedAt),

@@ -203,6 +203,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   replaced_by_id: 'ID da resolução substituta',
   reported_balance: 'Saldo informado',
   rescheduled_on: 'Reagendado para',
+  reversed_at: 'Revertido em',
   reversed_change_id: 'ID da mudança desfeita',
   reversed_event_id: 'ID do evento desfeito',
   rule_id: 'ID da recorrência',

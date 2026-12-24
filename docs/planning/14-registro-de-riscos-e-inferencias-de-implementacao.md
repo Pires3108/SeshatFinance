@@ -85,6 +85,7 @@ Este registro preserva decisões que não podem ser inferidas com segurança dur
     - transferência sempre pelo par inteiro;
     - perna de transferência só pela transferência.
   - **Fora da elegibilidade:** itens com reembolso ou ajuste permanecem na lixeira, preservando o histórico financeiro, até que o vínculo seja resolvido por compensação, conforme a RII-014.
+- **Reversão de lote (US-080):** em 24/12/2026, o product owner aprovou a mesma confirmação reforçada para reverter uma importação. O titular digita a quantidade de lançamentos, conferida no servidor. A reversão leva também os itens do lote que estavam na lixeira ([ADR-055](../decisions/0055-reversao-de-lote-de-importacao.md)).
 - **Limite atual:** contas na lixeira não são eliminadas automaticamente. A eliminação de conta exige decidir o destino dos lançamentos dela.
 
 ### RII-009 — Captura e armazenamento de número de conta mascarado

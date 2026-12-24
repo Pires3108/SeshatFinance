@@ -189,4 +189,47 @@ describe('ImportBatch (RF-079, ADR-051)', () => {
       ImportBatch.restore({ ...value.toSnapshot(), confirmedAt: null }),
     ).toThrow(InvalidImportBatchError);
   });
+
+  it('reverses only a confirmed batch, once, and keeps its history (US-080)', () => {
+    const reversedAt = new Date('2026-12-22T10:00:00.000Z');
+    const value = batch();
+    value.startValidation(receivedAt);
+    value.presentPreview({ invalid: 0, rows: 1, valid: 1 }, receivedAt);
+    expect(() => {
+      value.reverse(later);
+    }).toThrow(ImportBatchStateError);
+    value.confirm(later);
+    const confirmed = value.toSnapshot();
+    value.reverse(reversedAt);
+    expect(value.toSnapshot()).toEqual({
+      ...confirmed,
+      reversedAt,
+      status: 'reversed',
+      updatedAt: reversedAt,
+      version: confirmed.version + 1,
+    });
+    expect(ImportBatch.restore(value.toSnapshot()).status).toBe('reversed');
+    for (const change of [
+      (): void => {
+        value.reverse(reversedAt);
+      },
+      (): void => {
+        value.confirm(reversedAt);
+      },
+      (): void => {
+        value.discard(reversedAt);
+      },
+    ]) {
+      expect(change).toThrow(ImportBatchStateError);
+    }
+    expect(() => ImportBatch.restore({ ...confirmed, reversedAt })).toThrow(
+      InvalidImportBatchError,
+    );
+    expect(() =>
+      ImportBatch.restore({ ...value.toSnapshot(), reversedAt: null }),
+    ).toThrow(InvalidImportBatchError);
+    expect(() =>
+      ImportBatch.restore({ ...value.toSnapshot(), confirmedAt: null }),
+    ).toThrow(InvalidImportBatchError);
+  });
 });
